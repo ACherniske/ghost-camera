@@ -1,0 +1,173 @@
+package ghostcam.core.zone;
+
+import com.google.gson.Gson;
+import com.google.gson.GsonBuilder;
+import com.google.gson.JsonArray;
+import com.google.gson.JsonElement;
+import com.google.gson.JsonObject;
+import com.google.gson.JsonParser;
+import ghostcam.core.geom.Box3i;
+import ghostcam.core.geom.Pos;
+import java.util.ArrayList;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Optional;
+import java.util.Set;
+import java.util.UUID;
+
+/** Zone storage format: {@code {"version":1,"zones":[...]}}. */
+public final class ZoneJson {
+	public static final int VERSION = 1;
+	private static final Gson GSON = new GsonBuilder().setPrettyPrinting().create();
+
+	private ZoneJson() {
+	}
+
+	public static String toJson(List<Zone> zones) {
+		JsonObject root = new JsonObject();
+		root.addProperty("version", VERSION);
+		JsonArray arr = new JsonArray();
+		zones.forEach(z -> arr.add(zone(z)));
+		root.add("zones", arr);
+		return GSON.toJson(root);
+	}
+
+	public static List<Zone> fromJson(String json) {
+		JsonObject root = JsonParser.parseString(json).getAsJsonObject();
+		int version = root.get("version").getAsInt();
+		if (version != VERSION) {
+			throw new IllegalArgumentException("unsupported zone file version " + version);
+		}
+		List<Zone> zones = new ArrayList<>();
+		root.getAsJsonArray("zones").forEach(e -> zones.add(zone(e.getAsJsonObject())));
+		return zones;
+	}
+
+	private static JsonObject zone(Zone z) {
+		JsonObject o = new JsonObject();
+		o.addProperty("id", z.id());
+		o.addProperty("name", z.name());
+		o.addProperty("dimension", z.dimension());
+		o.add("boxes", boxes(z.boxes()));
+		o.add("owners", uuids(z.owners()));
+		o.add("viewers", access(z.viewers()));
+		JsonArray areas = new JsonArray();
+		for (Area a : z.areas()) {
+			JsonObject ao = new JsonObject();
+			ao.addProperty("id", a.id());
+			ao.addProperty("name", a.name());
+			ao.add("boxes", boxes(a.boxes()));
+			JsonArray ids = new JsonArray();
+			a.cameraIds().forEach(ids::add);
+			ao.add("cameraIds", ids);
+			areas.add(ao);
+		}
+		o.add("areas", areas);
+		JsonArray cams = new JsonArray();
+		for (Camera c : z.cameras()) {
+			JsonObject co = new JsonObject();
+			co.addProperty("id", c.id());
+			co.addProperty("name", c.name());
+			co.addProperty("x", c.pos().x());
+			co.addProperty("y", c.pos().y());
+			co.addProperty("z", c.pos().z());
+			co.addProperty("yaw", c.yaw());
+			co.addProperty("pitch", c.pitch());
+			if (c.fov() != null) {
+				co.addProperty("fov", c.fov());
+			}
+			co.addProperty("kind", c.kind().name());
+			cams.add(co);
+		}
+		o.add("cameras", cams);
+		JsonObject s = new JsonObject();
+		s.addProperty("holdSeconds", z.settings().holdSeconds());
+		s.addProperty("defaultAudioMode", z.settings().defaultAudioMode().name());
+		z.settings().broadcastGroup().ifPresent(g -> s.addProperty("broadcastGroup", g));
+		o.add("settings", s);
+		return o;
+	}
+
+	private static Zone zone(JsonObject o) {
+		List<Area> areas = new ArrayList<>();
+		for (JsonElement e : o.getAsJsonArray("areas")) {
+			JsonObject ao = e.getAsJsonObject();
+			List<String> ids = new ArrayList<>();
+			ao.getAsJsonArray("cameraIds").forEach(i -> ids.add(i.getAsString()));
+			areas.add(new Area(ao.get("id").getAsString(), ao.get("name").getAsString(), boxes(ao.getAsJsonArray("boxes")), ids));
+		}
+		List<Camera> cams = new ArrayList<>();
+		for (JsonElement e : o.getAsJsonArray("cameras")) {
+			JsonObject co = e.getAsJsonObject();
+			cams.add(new Camera(co.get("id").getAsString(), co.get("name").getAsString(),
+					new Pos(co.get("x").getAsDouble(), co.get("y").getAsDouble(), co.get("z").getAsDouble()),
+					co.get("yaw").getAsFloat(), co.get("pitch").getAsFloat(),
+					co.has("fov") ? co.get("fov").getAsDouble() : null,
+					CameraKind.valueOf(co.get("kind").getAsString())));
+		}
+		JsonObject s = o.getAsJsonObject("settings");
+		ZoneSettings settings = new ZoneSettings(s.get("holdSeconds").getAsDouble(),
+				AudioMode.valueOf(s.get("defaultAudioMode").getAsString()),
+				s.has("broadcastGroup") ? Optional.of(s.get("broadcastGroup").getAsString()) : Optional.empty());
+		return new Zone(o.get("id").getAsString(), o.get("name").getAsString(), o.get("dimension").getAsString(),
+				boxes(o.getAsJsonArray("boxes")), uuids(o.getAsJsonArray("owners")), access(o.getAsJsonObject("viewers")),
+				areas, cams, settings);
+	}
+
+	private static JsonArray boxes(List<Box3i> boxes) {
+		JsonArray arr = new JsonArray();
+		for (Box3i b : boxes) {
+			JsonArray a = new JsonArray();
+			a.add(b.minX());
+			a.add(b.minY());
+			a.add(b.minZ());
+			a.add(b.maxX());
+			a.add(b.maxY());
+			a.add(b.maxZ());
+			arr.add(a);
+		}
+		return arr;
+	}
+
+	private static List<Box3i> boxes(JsonArray arr) {
+		List<Box3i> out = new ArrayList<>();
+		for (JsonElement e : arr) {
+			JsonArray a = e.getAsJsonArray();
+			out.add(new Box3i(a.get(0).getAsInt(), a.get(1).getAsInt(), a.get(2).getAsInt(),
+					a.get(3).getAsInt(), a.get(4).getAsInt(), a.get(5).getAsInt()));
+		}
+		return out;
+	}
+
+	private static JsonArray uuids(Set<UUID> ids) {
+		JsonArray arr = new JsonArray();
+		ids.stream().map(UUID::toString).sorted().forEach(arr::add);
+		return arr;
+	}
+
+	private static Set<UUID> uuids(JsonArray arr) {
+		Set<UUID> out = new HashSet<>();
+		arr.forEach(e -> out.add(UUID.fromString(e.getAsString())));
+		return out;
+	}
+
+	private static JsonObject access(Access a) {
+		JsonObject o = new JsonObject();
+		switch (a) {
+			case Access.Everyone e -> o.addProperty("type", "everyone");
+			case Access.Listed l -> {
+				o.addProperty("type", "listed");
+				o.add("players", uuids(l.players()));
+			}
+		}
+		return o;
+	}
+
+	private static Access access(JsonObject o) {
+		return switch (o.get("type").getAsString()) {
+			case "everyone" -> new Access.Everyone();
+			case "listed" -> new Access.Listed(uuids(o.getAsJsonArray("players")));
+			default -> throw new IllegalArgumentException("unknown access type " + o.get("type"));
+		};
+	}
+}

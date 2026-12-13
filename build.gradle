@@ -1,0 +1,119 @@
+plugins {
+	id 'net.fabricmc.fabric-loom' version "${loom_version}"
+	id 'maven-publish'
+}
+
+repositories {
+	// Modrinth maven: dev-runtime copies of the mods Hermitcraft runs, so the
+	// local test server matches the real one (see docs/dev-setup.md).
+	exclusiveContent {
+		forRepository {
+			maven {
+				name = "Modrinth"
+				url = "https://api.modrinth.com/maven"
+			}
+		}
+		filter {
+			includeGroup "maven.modrinth"
+		}
+	}
+}
+
+loom {
+	splitEnvironmentSourceSets()
+
+	runs {
+		client {
+			programArgs "--username", "Tango"
+		}
+		clientRunner {
+			client()
+			configName = "Minecraft Client (Runner1)"
+			programArgs "--username", "Runner1"
+			runDir "run/runner"
+		}
+	}
+
+	mods {
+		"ghostcam" {
+			sourceSet sourceSets.main
+			sourceSet sourceSets.client
+		}
+	}
+}
+
+dependencies {
+	// To change the versions see the gradle.properties file
+	minecraft "com.mojang:minecraft:${project.minecraft_version}"
+	implementation "net.fabricmc:fabric-loader:${project.loader_version}"
+
+	// Fabric API. This is technically optional, but you probably want it anyway.
+	implementation "net.fabricmc.fabric-api:fabric-api:${project.fabric_api_version}"
+
+	// Dev runtime only: mirrors the Hermitcraft server mod list (never shipped).
+	localRuntime "maven.modrinth:carpet:${project.carpet_version}"
+	localRuntime "maven.modrinth:lithium:${project.lithium_version}"
+	localRuntime "maven.modrinth:simple-voice-chat:${project.voicechat_version}"
+	localRuntime "maven.modrinth:audioplayer:${project.audioplayer_version}"
+	// Client-side helpers for the M0 spike. Sodium only with -Pwith_sodium.
+	localRuntime "maven.modrinth:freecam:${project.freecam_version}"
+	if (project.hasProperty("with_sodium")) {
+		localRuntime "maven.modrinth:sodium:${project.sodium_version}"
+	}
+
+	testImplementation "org.junit.jupiter:junit-jupiter:${project.junit_version}"
+	testRuntimeOnly "org.junit.platform:junit-platform-launcher"
+}
+
+test {
+	useJUnitPlatform()
+}
+
+processResources {
+	def version = project.version
+	inputs.property "version", version
+
+	filesMatching("fabric.mod.json") {
+		expand "version": version
+	}
+}
+
+tasks.withType(JavaCompile).configureEach {
+	it.options.release = 25
+}
+
+java {
+	// Loom will automatically attach sourcesJar to a RemapSourcesJar task and to the "build" task
+	// if it is present.
+	// If you remove this line, sources will not be generated.
+	withSourcesJar()
+
+	sourceCompatibility = JavaVersion.VERSION_25
+	targetCompatibility = JavaVersion.VERSION_25
+}
+
+jar {
+	def projectName = project.name
+	inputs.property "projectName", projectName
+
+	from("LICENSE") {
+		rename { "${it}_$projectName"}
+	}
+}
+
+// configure the maven publication
+publishing {
+	publications {
+		create("mavenJava", MavenPublication) {
+			from components.java
+		}
+	}
+
+	// See https://docs.gradle.org/current/userguide/publishing_maven.html for information on how to set up publishing.
+	repositories {
+		// Add repositories to publish to here.
+		// Notice: This block does NOT have the same function as the block in the top level.
+		// The repositories here will be used for publishing your artifact, not for
+		// retrieving dependencies.
+	}
+}

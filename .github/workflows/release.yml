@@ -1,0 +1,52 @@
+# When main moves, publish a GitHub Release for the version in gradle.properties,
+# unless that version was already released. Bump `version` to release again.
+name: release
+
+on:
+  push:
+    branches: [main]
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  release:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+      - name: Read version
+        id: version
+        run: |
+          version=$(sed -n 's/^version=//p' gradle.properties | tr -d '[:space:]')
+          if [ -z "$version" ]; then echo "::error::no version in gradle.properties"; exit 1; fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          if gh release view "v$version" > /dev/null 2>&1; then
+            echo "Release v$version already exists; skipping."
+            echo "exists=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "exists=false" >> "$GITHUB_OUTPUT"
+          fi
+        env:
+          GH_TOKEN: ${{ github.token }}
+      - uses: actions/setup-java@v6
+        if: steps.version.outputs.exists == 'false'
+        with:
+          distribution: temurin
+          java-version: '25'
+      - uses: gradle/actions/setup-gradle@v6
+        if: steps.version.outputs.exists == 'false'
+      - name: Build and test
+        if: steps.version.outputs.exists == 'false'
+        run: ./gradlew build
+      - name: Create release
+        if: steps.version.outputs.exists == 'false'
+        run: |
+          gh release create "v$VERSION" "build/libs/ghostcam-$VERSION.jar" \
+            --target "$GITHUB_SHA" --title "Ghost Camera $VERSION" --generate-notes
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ steps.version.outputs.version }}
