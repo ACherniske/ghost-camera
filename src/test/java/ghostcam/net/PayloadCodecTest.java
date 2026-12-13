@@ -61,4 +61,12 @@ class PayloadCodecTest {
 		var p = new BodyDamagedPayload(3.5f, 16.5f);
 		assertEquals(p, roundTrip(BodyDamagedPayload.STREAM_CODEC, p));
 	}
+
+	@Test
+	void unknownEnumIdFailsDecode() {
+		var buf = new RegistryFriendlyByteBuf(Unpooled.buffer(), RegistryAccess.EMPTY);
+		ViewGrantedPayload.STREAM_CODEC.encode(buf, new ViewGrantedPayload("do3", ViewMode.WHOLE_ZONE, 0, 0, 1));
+		buf.setByte(1 + 3, 7);
+		assertThrows(io.netty.handler.codec.DecoderException.class, () -> ViewGrantedPayload.STREAM_CODEC.decode(buf));
+	}
 }
