@@ -11,6 +11,7 @@ import ghostcam.server.GhostSessions;
 import ghostcam.server.PayloadSink;
 import ghostcam.server.ZoneStore;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.OptionalInt;
@@ -20,7 +21,9 @@ import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ChunkTrackingView;
+import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.phys.AABB;
 
 /** Shared set-up for ghost session game tests. Tests run concurrently, so nothing here is per-test global. */
@@ -88,6 +91,35 @@ final class GhostTestKit {
 			store.setDirty();
 		});
 		return zone;
+	}
+
+	/** Per chunk: how many running tests asked for it, and whether we forced it (not the framework). */
+	private static final Map<Long, ForcedChunk> FORCED = new HashMap<>();
+
+	private static final class ForcedChunk {
+		int users;
+		boolean ours;
+	}
+
+	/**
+	 * Keeps a chunk loaded until this test ends. Counted, since forcing is one flag per chunk and
+	 * concurrent tests may ask for the same one; a chunk the framework forced is never unforced.
+	 */
+	static void forceChunk(GameTestHelper helper, ChunkPos chunk) {
+		ServerLevel level = helper.getLevel();
+		long key = chunk.pack();
+		ForcedChunk forced = FORCED.computeIfAbsent(key, k -> new ForcedChunk());
+		if (forced.users++ == 0) {
+			forced.ours = level.setChunkForced(chunk.x(), chunk.z(), true);
+		}
+		TestPlayers.atEnd(helper, () -> {
+			if (--forced.users == 0) {
+				FORCED.remove(key);
+				if (forced.ours) {
+					level.setChunkForced(chunk.x(), chunk.z(), false);
+				}
+			}
+		});
 	}
 
 	static void submit(GhostSessions sessions, ServerPlayer player, double x, double y, double z, boolean active) {

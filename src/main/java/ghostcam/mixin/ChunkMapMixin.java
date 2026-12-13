@@ -2,14 +2,17 @@ package ghostcam.mixin;
 
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
+import ghostcam.server.GhostChunkMap;
 import ghostcam.server.GhostChunkView;
 import ghostcam.server.GhostSessions;
+import it.unimi.dsi.fastutil.ints.Int2ObjectMap;
 import java.util.Optional;
 import java.util.function.Consumer;
 import net.minecraft.server.level.ChunkMap;
 import net.minecraft.server.level.ChunkTrackingView;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.level.ChunkPos;
+import org.spongepowered.asm.mixin.Final;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.injection.At;
@@ -22,10 +25,23 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
  * to or from a ghost view forgets and sends only the chunks that changed.
  */
 @Mixin(ChunkMap.class)
-abstract class ChunkMapMixin {
+abstract class ChunkMapMixin implements GhostChunkMap {
+	/** Values are ChunkMap.TrackedEntity, a private class: reached through {@link TrackedEntityAccess}. */
+	@Shadow
+	@Final
+	private Int2ObjectMap<?> entityMap;
+
 	@Shadow
 	private void applyChunkTrackingView(ServerPlayer player, ChunkTrackingView next) {
 		throw new AssertionError();
+	}
+
+	/** Vanilla's loop in move(player) for every entity but the player's own (updatePlayer skips that one). */
+	@Override
+	public void ghostcam$refreshEntities(ServerPlayer player) {
+		for (Object tracked : entityMap.values()) {
+			((TrackedEntityAccess) tracked).ghostcam$updatePlayer(player);
+		}
 	}
 
 	@Inject(method = "updateChunkTracking", at = @At("HEAD"), cancellable = true)

@@ -78,11 +78,16 @@ public final class GhostSessions {
 
 	/** The player's ghost view, or empty when there is none or the service is not running (for the ChunkMap mixin). */
 	public static Optional<GhostChunkView> viewFor(ServerPlayer player) {
+		return sessionFor(player).map(GhostSession::view);
+	}
+
+	/** The player's session, or empty when there is none or the service is not running (for the mixins). */
+	public static Optional<GhostSession> sessionFor(ServerPlayer player) {
 		GhostSessions sessions = current;
 		if (sessions == null || currentServer != player.level().getServer()) {
 			return Optional.empty();
 		}
-		return sessions.viewOf(player);
+		return sessions.sessionOf(player);
 	}
 
 	/** Whether the server's service has any session (for the PlayerList mixin). */
@@ -166,6 +171,7 @@ public final class GhostSessions {
 		player.connection.send(new ClientboundSetChunkCacheRadiusPacket(serverViewDistance(player)));
 		// Vanilla re-applies the body view; its centre differs from ours, so it also sends the centre.
 		chunkMap(player).ghostcam$updateChunkTracking(player);
+		entities(player).ghostcam$refreshEntities(player);
 		sendReason(player, reason);
 	}
 
@@ -249,6 +255,7 @@ public final class GhostSessions {
 		sessions.put(player.getUUID(),
 				new GhostSession(player, zone.id(), player.level().dimension(), camera, plan, view, radius));
 		chunkMap(player).ghostcam$applyChunkTrackingView(player, view);
+		entities(player).ghostcam$refreshEntities(player);
 		sink.send(player, new ViewGrantedPayload(zone.id(), plan.mode(), centre.x(), centre.z(), radius));
 	}
 
@@ -263,6 +270,8 @@ public final class GhostSessions {
 		}
 		sessions.put(player.getUUID(), new GhostSession(player, session.zoneId(), session.dimension(), camera, session.plan(),
 				view, session.sentRadius()));
+		// After the new camera is stored: the entity check reads it from the session.
+		entities(player).ghostcam$refreshEntities(player);
 	}
 
 	private static boolean isOnline(MinecraftServer server, ServerPlayer player) {
@@ -275,6 +284,10 @@ public final class GhostSessions {
 
 	private static ChunkMapAccess chunkMap(ServerPlayer player) {
 		return (ChunkMapAccess) player.level().getChunkSource().chunkMap;
+	}
+
+	private static GhostChunkMap entities(ServerPlayer player) {
+		return (GhostChunkMap) player.level().getChunkSource().chunkMap;
 	}
 
 	private static ChunkXZ chunkOf(Vec3 pos) {
