@@ -5,7 +5,8 @@
 	"name": "Ghost Camera game tests",
 	"environment": "*",
 	"entrypoints": {
-		"fabric-gametest": ["ghostcam.test.HarnessGameTests"]
+		"main": ["ghostcam.test.TestServerSetup"],
+		"fabric-gametest": ["ghostcam.test.HarnessGameTests", "ghostcam.test.ChunkViewGameTests"]
 	},
 	"mixins": ["ghostcam-test.mixins.json"],
 	"depends": {

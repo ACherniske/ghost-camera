@@ -2,7 +2,7 @@
 	"required": true,
 	"package": "ghostcam.test.mixin",
 	"compatibilityLevel": "JAVA_25",
-	"mixins": [],
+	"mixins": ["ChunkSenderAccess", "CommonListenerAccess", "ConnectionAccess", "GameTestHelperAccess"],
 	"injectors": {
 		"defaultRequire": 1
 	}

@@ -19,9 +19,13 @@ public final class PacketCapture {
 		return new PacketCapture(TestPlayers.channelOf(player));
 	}
 
-	/** Every packet sent since the last drain, bundles unwrapped. */
+	/**
+	 * Every packet sent since the last drain, bundles unwrapped. Flushes first: during a server tick
+	 * vanilla writes packets without flushing them (ServerCommonPacketListenerImpl.suspendFlushing).
+	 */
 	public List<Packet<?>> drain() {
 		channel.runPendingTasks();
+		channel.flushOutbound();
 		List<Packet<?>> out = new ArrayList<>();
 		Object msg;
 		while ((msg = channel.readOutbound()) != null) {
