@@ -4,15 +4,35 @@ plugins {
 }
 
 repositories {
-	// Add repositories to retrieve artifacts from in here.
-	// You should only use this when depending on other mods because
-	// Loom adds the essential maven repositories to download Minecraft and libraries from automatically.
-	// See https://docs.gradle.org/current/userguide/declaring_repositories.html
-	// for more information about repositories.
+	// Modrinth maven: dev-runtime copies of the mods Hermitcraft runs, so the
+	// local test server matches the real one (see docs/dev-setup.md).
+	exclusiveContent {
+		forRepository {
+			maven {
+				name = "Modrinth"
+				url = "https://api.modrinth.com/maven"
+			}
+		}
+		filter {
+			includeGroup "maven.modrinth"
+		}
+	}
 }
 
 loom {
 	splitEnvironmentSourceSets()
+
+	runs {
+		client {
+			programArgs "--username", "Tango"
+		}
+		clientRunner {
+			client()
+			configName = "Minecraft Client (Runner1)"
+			programArgs "--username", "Runner1"
+			runDir "run/runner"
+		}
+	}
 
 	mods {
 		"ghostcam" {
@@ -29,6 +49,17 @@ dependencies {
 
 	// Fabric API. This is technically optional, but you probably want it anyway.
 	implementation "net.fabricmc.fabric-api:fabric-api:${project.fabric_api_version}"
+
+	// Dev runtime only: mirrors the Hermitcraft server mod list (never shipped).
+	localRuntime "maven.modrinth:carpet:${project.carpet_version}"
+	localRuntime "maven.modrinth:lithium:${project.lithium_version}"
+	localRuntime "maven.modrinth:simple-voice-chat:${project.voicechat_version}"
+	localRuntime "maven.modrinth:audioplayer:${project.audioplayer_version}"
+	// Client-side helpers for the M0 spike. Sodium only with -Pwith_sodium.
+	localRuntime "maven.modrinth:freecam:${project.freecam_version}"
+	if (project.hasProperty("with_sodium")) {
+		localRuntime "maven.modrinth:sodium:${project.sodium_version}"
+	}
 
 	testImplementation "org.junit.jupiter:junit-jupiter:${project.junit_version}"
 	testRuntimeOnly "org.junit.platform:junit-platform-launcher"
