@@ -61,4 +61,17 @@ class ZoneTest {
 	void settingsDefaultsMatchPlan() {
 		assertEquals(new ZoneSettings(4.0, AudioMode.RUNNER, Optional.empty()), ZoneSettings.defaults());
 	}
+
+	@Test
+	void rejectsDuplicateCameraIds() {
+		assertThrows(IllegalArgumentException.class,
+				() -> zone(List.of(Box3i.of(0, 0, 0, 9, 9, 9)), List.of(), List.of(cam("c1"), cam("c1"))));
+	}
+
+	@Test
+	void rejectsDuplicateAreaIds() {
+		var a = new Area("a1", "Village", List.of(Box3i.of(0, 0, 0, 5, 5, 5)), List.of());
+		assertThrows(IllegalArgumentException.class,
+				() -> zone(List.of(Box3i.of(0, 0, 0, 9, 9, 9)), List.of(a, a), List.of()));
+	}
 }

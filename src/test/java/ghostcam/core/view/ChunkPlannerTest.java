@@ -78,4 +78,24 @@ class ChunkPlannerTest {
 			assertTrue(Math.max(Math.abs(c.x() - plan.center().x()), Math.abs(c.z() - plan.center().z())) <= plan.radius());
 		}
 	}
+
+	@Test
+	void farApartBoxesUseStreamingBecauseOfCoveringSquare() {
+		var z = new Zone("z", "z", "minecraft:overworld",
+				List.of(Box3i.of(0, 0, 0, 15, 10, 15), Box3i.of(100_000, 0, 0, 100_015, 10, 15)),
+				Set.of(UUID.randomUUID()), new Access.Everyone(), List.of(), List.of(), ZoneSettings.defaults());
+		assertEquals(2, ChunkPlanner.chunksOf(z.boxes()).size());
+		assertEquals(ViewMode.STREAMING, ChunkPlanner.plan(z, ServerConfig.defaults()).mode());
+	}
+
+	@Test
+	void coveringSquareAreaDoesNotOverflowAtWorldEdges() {
+		var boxes = List.of(Box3i.of(-30_000_000, 0, 0, -30_000_000, 0, 0), Box3i.of(29_999_999, 0, 0, 29_999_999, 0, 0));
+		assertTrue(ChunkPlanner.coveringSquareChunks(boxes) > 1_000_000L);
+	}
+
+	@Test
+	void coveringSquareOfTenByTenIsElevenSquared() {
+		assertEquals(121L, ChunkPlanner.coveringSquareChunks(List.of(Box3i.of(0, 0, 0, 159, 0, 159))));
+	}
 }

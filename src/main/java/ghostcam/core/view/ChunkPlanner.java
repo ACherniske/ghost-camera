@@ -28,9 +28,28 @@ public final class ChunkPlanner {
 		return out;
 	}
 
+	/**
+	 * Chunk slots in the smallest square (around a centre chunk) that covers every box. The client
+	 * allocates storage for this whole square, so it, not the zone's chunk count, is the memory cost.
+	 */
+	public static long coveringSquareChunks(List<Box3i> boxes) {
+		long minX = Long.MAX_VALUE, maxX = Long.MIN_VALUE, minZ = Long.MAX_VALUE, maxZ = Long.MIN_VALUE;
+		for (Box3i b : boxes) {
+			minX = Math.min(minX, chunk(b.minX()));
+			maxX = Math.max(maxX, chunk(b.maxX()));
+			minZ = Math.min(minZ, chunk(b.minZ()));
+			maxZ = Math.max(maxZ, chunk(b.maxZ()));
+		}
+		long centerX = Math.floorDiv(minX + maxX, 2L);
+		long centerZ = Math.floorDiv(minZ + maxZ, 2L);
+		long radius = Math.max(Math.max(maxX - centerX, centerX - minX), Math.max(maxZ - centerZ, centerZ - minZ));
+		long side = 2 * radius + 1;
+		return side * side;
+	}
+
 	public static ChunkPlan plan(Zone zone, ServerConfig cfg) {
 		Set<ChunkXZ> zoneChunks = chunksOf(zone.boxes());
-		if (zoneChunks.size() <= cfg.wholeZoneMaxChunks()) {
+		if (coveringSquareChunks(zone.boxes()) <= cfg.wholeZoneMaxChunks()) {
 			return covering(ViewMode.WHOLE_ZONE, zoneChunks, zoneChunks);
 		}
 		Set<ChunkXZ> resident = new HashSet<>();

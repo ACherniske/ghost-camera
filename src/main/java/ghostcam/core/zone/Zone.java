@@ -21,6 +21,12 @@ public record Zone(String id, String name, String dimension, List<Box3i> boxes, 
 		areas = List.copyOf(areas);
 		cameras = List.copyOf(cameras);
 		Set<String> cameraIds = cameras.stream().map(Camera::id).collect(Collectors.toSet());
+		if (cameraIds.size() != cameras.size()) {
+			throw new IllegalArgumentException("zone " + id + " has duplicate camera ids");
+		}
+		if (areas.stream().map(Area::id).distinct().count() != areas.size()) {
+			throw new IllegalArgumentException("zone " + id + " has duplicate area ids");
+		}
 		for (Area area : areas) {
 			for (String camId : area.cameraIds()) {
 				if (!cameraIds.contains(camId)) {
