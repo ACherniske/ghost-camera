@@ -1,0 +1,14 @@
+{
+	"schemaVersion": 1,
+	"id": "ghostcam-test",
+	"version": "${version}",
+	"name": "Ghost Camera game tests",
+	"environment": "*",
+	"entrypoints": {
+		"fabric-gametest": ["ghostcam.test.HarnessGameTests"]
+	},
+	"mixins": ["ghostcam-test.mixins.json"],
+	"depends": {
+		"ghostcam": "*"
+	}
+}

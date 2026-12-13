@@ -42,6 +42,22 @@ loom {
 	}
 }
 
+fabricApi {
+	configureTests {
+		createSourceSet = true
+		modId = "ghostcam-test"
+		enableGameTests = true
+		enableClientGameTests = false
+		// The owner accepted the Minecraft EULA for the game-test server (2026-12-13).
+		eula = true
+	}
+}
+
+// Write a JUnit-style report of the game tests (uploaded by CI).
+loom.runs.matching { it.name == "gameTest" }.configureEach {
+	vmArg "-Dfabric-api.gametest.report-file=${project.layout.buildDirectory.file("game-test-report.xml").get().asFile.absolutePath}"
+}
+
 dependencies {
 	// To change the versions see the gradle.properties file
 	minecraft "com.mojang:minecraft:${project.minecraft_version}"
