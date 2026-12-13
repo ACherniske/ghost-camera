@@ -1,0 +1,71 @@
+package ghostcam.core.view;
+
+import ghostcam.core.geom.Box3i;
+import ghostcam.core.geom.ChunkXZ;
+import ghostcam.core.rules.ServerConfig;
+import ghostcam.core.zone.Camera;
+import ghostcam.core.zone.Zone;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Set;
+
+public final class ChunkPlanner {
+	/** Streaming mode keeps chunks within this many chunks of each saved camera. */
+	public static final int PREFETCH_RADIUS = 3;
+
+	private ChunkPlanner() {
+	}
+
+	public static Set<ChunkXZ> chunksOf(List<Box3i> boxes) {
+		Set<ChunkXZ> out = new HashSet<>();
+		for (Box3i b : boxes) {
+			for (int cx = chunk(b.minX()); cx <= chunk(b.maxX()); cx++) {
+				for (int cz = chunk(b.minZ()); cz <= chunk(b.maxZ()); cz++) {
+					out.add(new ChunkXZ(cx, cz));
+				}
+			}
+		}
+		return out;
+	}
+
+	public static ChunkPlan plan(Zone zone, ServerConfig cfg) {
+		Set<ChunkXZ> zoneChunks = chunksOf(zone.boxes());
+		if (zoneChunks.size() <= cfg.wholeZoneMaxChunks()) {
+			return covering(ViewMode.WHOLE_ZONE, zoneChunks, zoneChunks);
+		}
+		Set<ChunkXZ> resident = new HashSet<>();
+		for (Camera c : zone.cameras()) {
+			int ccx = chunk((int) Math.floor(c.pos().x()));
+			int ccz = chunk((int) Math.floor(c.pos().z()));
+			for (int dx = -PREFETCH_RADIUS; dx <= PREFETCH_RADIUS; dx++) {
+				for (int dz = -PREFETCH_RADIUS; dz <= PREFETCH_RADIUS; dz++) {
+					ChunkXZ chunk = new ChunkXZ(ccx + dx, ccz + dz);
+					if (zoneChunks.contains(chunk)) {
+						resident.add(chunk);
+					}
+				}
+			}
+		}
+		return covering(ViewMode.STREAMING, resident, zoneChunks);
+	}
+
+	/** Plan whose centre/radius cover {@code resident}; an empty set is centred on the zone with radius 0. */
+	private static ChunkPlan covering(ViewMode mode, Set<ChunkXZ> resident, Set<ChunkXZ> zoneChunks) {
+		Set<ChunkXZ> basis = resident.isEmpty() ? zoneChunks : resident;
+		int minX = Integer.MAX_VALUE, maxX = Integer.MIN_VALUE, minZ = Integer.MAX_VALUE, maxZ = Integer.MIN_VALUE;
+		for (ChunkXZ c : basis) {
+			minX = Math.min(minX, c.x());
+			maxX = Math.max(maxX, c.x());
+			minZ = Math.min(minZ, c.z());
+			maxZ = Math.max(maxZ, c.z());
+		}
+		ChunkXZ center = new ChunkXZ(Math.floorDiv(minX + maxX, 2), Math.floorDiv(minZ + maxZ, 2));
+		int radius = resident.isEmpty() ? 0
+				: Math.max(Math.max(maxX - center.x(), center.x() - minX), Math.max(maxZ - center.z(), center.z() - minZ));
+		return new ChunkPlan(mode, resident, center, radius);
+	}
+
+	private static int chunk(int block) {
+		return Math.floorDiv(block, 16);
+	}
+}
