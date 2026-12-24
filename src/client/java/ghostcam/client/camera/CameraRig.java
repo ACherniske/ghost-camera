@@ -3,11 +3,15 @@ package ghostcam.client.camera;
 import ghostcam.client.view.GhostView;
 import ghostcam.core.camera.CameraPose;
 import ghostcam.core.camera.Flight;
+import ghostcam.core.geom.Box3i;
 import ghostcam.core.geom.Pos;
+import ghostcam.core.zone.ZoneInfo;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.SectionPos;
 import net.minecraft.world.entity.Entity;
+import net.minecraft.world.level.levelgen.Heightmap;
 import org.jspecify.annotations.Nullable;
 
 /** The player's own camera: while it is on, the picture is taken from {@link #pose()} and not from the body. */
@@ -17,10 +21,19 @@ public final class CameraRig {
 	/** Degrees per unit of mouse movement, as Minecraft turns a player. */
 	private static final double TURN = 0.15;
 
+	/** How high above the ground a zone is entered. */
+	private static final int ABOVE_GROUND = 3;
+
+	/** A zone just entered, at a height chosen without knowing the ground. */
+	private record Arrival(Box3i box, Pos at) {
+	}
+
 	private final Flight flight = new Flight();
 	/** Null while the camera is off. */
 	private @Nullable CameraEntity entity;
 	private CameraPose pose = new CameraPose(new Pos(0, 0, 0), 0, 0);
+
+	private @Nullable Arrival arrival;
 
 	private CameraRig() {
 	}
@@ -48,6 +61,46 @@ public final class CameraRig {
 		BodyInput.stop(minecraft, body);
 	}
 
+	/**
+	 * Shows a zone the user chose, turning the camera on if needed. It starts in the middle of the first box,
+	 * and moves above the ground once the client knows where that is.
+	 */
+	public void enterZone(ZoneInfo zone) {
+		turnOn();
+		Box3i box = zone.boxes().getFirst();
+		Pos middle = new Pos(middle(box.minX(), box.maxX()), middle(box.minY(), box.maxY()), middle(box.minZ(), box.maxZ()));
+		setPose(new CameraPose(middle, pose.yaw(), 0));
+		arrival = new Arrival(box, middle);
+		GhostView.get().state().askAgain();
+	}
+
+	private static double middle(int min, int max) {
+		return (min + max + 1) / 2.0;
+	}
+
+	private void arrive() {
+		if (arrival == null) {
+			return;
+		}
+		if (!active() || !pose.pos().equals(arrival.at())) {
+			arrival = null;
+			return;
+		}
+		var level = Minecraft.getInstance().level;
+		BlockPos at = blockPos();
+		// The level itself claims to have every chunk.
+		if (!level.getChunkSource().hasChunk(SectionPos.blockToSectionCoord(at.getX()), SectionPos.blockToSectionCoord(at.getZ()))) {
+			return;
+		}
+		int ground = level.getHeight(Heightmap.Types.MOTION_BLOCKING, at.getX(), at.getZ());
+		Pos above = new Pos(pose.pos().x(), ground + ABOVE_GROUND, pose.pos().z());
+		// The highest block under a ceiling is the ceiling.
+		if (ground > level.getMinY() && !level.dimensionType().hasCeiling() && arrival.box().contains(above)) {
+			setPose(new CameraPose(above, pose.yaw(), pose.pitch()));
+		}
+		arrival = null;
+	}
+
 	public void turnOff() {
 		if (active()) {
 			Minecraft minecraft = Minecraft.getInstance();
@@ -61,6 +114,7 @@ public final class CameraRig {
 		if (body != null && body.isDeadOrDying()) {
 			turnOff();
 		}
+		arrive();
 	}
 
 	/** Minecraft hands the camera to {@code next}. If that is not this rig's entity, the camera is off. */

@@ -1,4 +1,9 @@
 {
 	"key.category.ghostcam.camera": "Ghost Camera",
-	"key.ghostcam.toggle": "Camera On/Off"
+	"key.ghostcam.toggle": "Camera On/Off",
+	"key.ghostcam.picker": "Go To...",
+	"ghostcam.picker.title": "Go To",
+	"ghostcam.picker.search": "Search...",
+	"ghostcam.picker.no_zones": "No zones here",
+	"ghostcam.picker.no_match": "Nothing found"
 }

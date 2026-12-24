@@ -50,6 +50,11 @@ public final class ViewState {
 		}
 	}
 
+	/** The zones the player may view, in every dimension. */
+	public List<ZoneInfo> zones() {
+		return zones;
+	}
+
 	/** Once per game tick with the camera on; {@code bodyIsSafe} tells whether a zone may take the body's surroundings away. */
 	public Optional<Update> tick(CameraPose pose, String dimension, Predicate<ZoneInfo> bodyIsSafe, double nowSeconds) {
 		if (!cameraOn) {
