@@ -12,7 +12,8 @@ import java.util.regex.Pattern;
 
 /**
  * Validated zone edits. Each builds the changed zone first, then checks permission, id, size and
- * overlap in that order; the registry changes only when every check passes.
+ * overlap in that order; the registry changes only when every check passes. Nothing is created or
+ * grown while the config is off: a broken config file must not open what an admin restricted.
  */
 public final class ZoneEdits {
 	private static final Pattern ID = Pattern.compile("[a-z0-9_-]{1,32}");
@@ -27,6 +28,9 @@ public final class ZoneEdits {
 	}
 
 	public static Result create(ZoneRegistry r, ServerConfig cfg, UUID by, String id, String dimension, Box3i box) {
+		if (!cfg.enabled()) {
+			return rejected("disabled");
+		}
 		if (!Permissions.canCreateZone(by, cfg)) {
 			return rejected("not permitted");
 		}
@@ -42,6 +46,9 @@ public final class ZoneEdits {
 	}
 
 	public static Result addBox(ZoneRegistry r, ServerConfig cfg, UUID by, String id, Box3i box) {
+		if (!cfg.enabled()) {
+			return rejected("disabled");
+		}
 		var existing = r.get(id);
 		if (existing.isEmpty()) {
 			return rejected("no such zone");
@@ -64,6 +71,15 @@ public final class ZoneEdits {
 		}
 		if (!Permissions.canEdit(by, existing.get())) {
 			return rejected("not permitted");
+		}
+		return removeAny(r, id);
+	}
+
+	/** Removes a zone whoever owns it, for server admins. */
+	public static Result removeAny(ZoneRegistry r, String id) {
+		var existing = r.get(id);
+		if (existing.isEmpty()) {
+			return rejected("no such zone");
 		}
 		r.remove(id);
 		return new Result.Ok(existing.get());

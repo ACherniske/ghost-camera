@@ -123,6 +123,26 @@ public class EntityGameTests {
 				.thenSucceed();
 	}
 
+	/** The camera is submitted once and nothing moves: only the server's own re-check can find the stand. */
+	@GameTest(maxTicks = LOAD_TICKS)
+	public void stillCameraGetsEntitiesOfLateChunks(GameTestHelper helper) {
+		GhostSessions sessions = GhostTestKit.sessions(helper);
+		Zone zone = GhostTestKit.zoneOverTest(helper, new Access.Everyone());
+		ServerPlayer player = TestPlayers.survivalAt(helper, cameraOf(zone).add(BODY_OFFSET, 0, 0));
+		ArmorStand stand = standNearCamera(helper, zone);
+		PacketCapture capture = PacketCapture.of(player);
+		loaded(helper, stand)
+				.thenExecute(() -> enter(sessions, player, zone))
+				.thenIdle(1)
+				.thenExecute(() -> {
+					helper.assertFalse(added(capture.drain(), stand), "stand not sent before its chunk");
+					sendAllChunks(helper, player);
+				})
+				.thenIdle(21)
+				.thenExecute(() -> helper.assertTrue(added(capture.drain(), stand), "stand sent within a second of its chunk"))
+				.thenSucceed();
+	}
+
 	@GameTest(maxTicks = LOAD_TICKS)
 	public void mobNearCameraNotSentWithoutGhost(GameTestHelper helper) {
 		GhostTestKit.sessions(helper);

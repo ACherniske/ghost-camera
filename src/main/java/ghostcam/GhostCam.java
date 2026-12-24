@@ -5,6 +5,7 @@ import ghostcam.net.GhostNet;
 import ghostcam.server.GhostLifecycle;
 import ghostcam.server.GhostSessions;
 import ghostcam.server.PayloadSink;
+import ghostcam.server.command.GhostCamCommands;
 import net.fabricmc.api.ModInitializer;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents;
@@ -27,6 +28,7 @@ public class GhostCam implements ModInitializer {
 		ServerLifecycleEvents.SERVER_STOPPED.register(GhostSessions::stop);
 		ServerTickEvents.END_SERVER_TICK.register(server -> GhostSessions.get(server).tick(server));
 		GhostLifecycle.register();
+		GhostCamCommands.register();
 		ServerPlayNetworking.registerGlobalReceiver(CameraUpdatePayload.TYPE,
 				(payload, context) -> GhostSessions.get(context.server()).submit(context.player(), payload));
 		LOGGER.info("Ghost Camera loaded");

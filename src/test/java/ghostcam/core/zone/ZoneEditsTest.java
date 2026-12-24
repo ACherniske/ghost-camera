@@ -91,6 +91,26 @@ class ZoneEditsTest {
 		assertEquals(List.of(SMALL), registry.get("a").orElseThrow().boxes());
 	}
 
+	/** Also what a broken config file gives: it must not open zone creation an admin had restricted. */
+	@Test
+	void createAndAddBoxRejectedWhileDisabled() {
+		created("a", SMALL);
+		var d = ServerConfig.defaults();
+		var off = new ServerConfig(false, d.createZones(), d.useGhost(), d.maxZoneChunks(), d.wholeZoneMaxChunks(), d.maxGhostViewers());
+		assertEquals("disabled", rejection(ZoneEdits.create(registry, off, A, "b", OW, Box3i.of(500, 0, 500, 510, 10, 510))));
+		assertEquals("disabled", rejection(ZoneEdits.addBox(registry, off, A, "a", Box3i.of(16, 0, 0, 31, 80, 15))));
+		assertEquals(List.of(SMALL), registry.get("a").orElseThrow().boxes());
+		assertEquals(1, registry.all().size());
+	}
+
+	@Test
+	void removeAnyNeedsNoOwner() {
+		Zone z = created("a", SMALL);
+		assertEquals("no such zone", rejection(ZoneEdits.removeAny(registry, "b")));
+		assertEquals(z, assertInstanceOf(ZoneEdits.Result.Ok.class, ZoneEdits.removeAny(registry, "a")).zone());
+		assertTrue(registry.all().isEmpty());
+	}
+
 	@Test
 	void removeRejectsNonOwner() {
 		created("a", SMALL);

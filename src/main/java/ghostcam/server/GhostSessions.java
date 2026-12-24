@@ -23,6 +23,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.function.Consumer;
 import java.util.function.Supplier;
 import net.minecraft.network.protocol.game.ClientboundSetChunkCacheCenterPacket;
 import net.minecraft.network.protocol.game.ClientboundSetChunkCacheRadiusPacket;
@@ -36,6 +37,9 @@ import net.minecraft.world.phys.Vec3;
  * updated or ended. All methods run on the server thread.
  */
 public final class GhostSessions {
+	/** How often a viewer's entities are checked again without a camera update. */
+	private static final int ENTITY_CHECK_TICKS = 20;
+
 	private static volatile GhostSessions current;
 	private static volatile MinecraftServer currentServer;
 
@@ -50,7 +54,7 @@ public final class GhostSessions {
 	/** Health plus absorption of a viewer's body just before the hit being dealt to it. */
 	private final Map<UUID, Float> healthBeforeHit = new HashMap<>();
 
-	private record Pending(ServerPlayer player, CameraUpdatePayload update) {
+	private record Pending(ServerPlayer player, CameraUpdatePayload update, Consumer<Decision> whenDecided) {
 	}
 
 	private record LastReason(ServerPlayer player, String reason) {
@@ -152,20 +156,37 @@ public final class GhostSessions {
 
 	/** Stores the update; only the latest one per player is evaluated, at the next tick. */
 	public void submit(ServerPlayer player, CameraUpdatePayload update) {
-		pending.put(player.getUUID(), new Pending(player, update));
+		submit(player, update, decision -> {});
+	}
+
+	/** Also reports the decision, unless a newer update replaces this one before the next tick. */
+	public void submit(ServerPlayer player, CameraUpdatePayload update, Consumer<Decision> whenDecided) {
+		pending.put(player.getUUID(), new Pending(player, update, whenDecided));
 	}
 
 	public void tick(MinecraftServer server) {
 		sessions.values().removeIf(s -> !isOnline(server, s.player()));
 		lastReason.values().removeIf(r -> !isOnline(server, r.player()));
-		if (pending.isEmpty()) {
-			return;
+		if (server.getTickCount() % ENTITY_CHECK_TICKS == 0) {
+			recheckEntities();
 		}
 		List<Pending> batch = new ArrayList<>(pending.values());
 		pending.clear();
 		for (Pending p : batch) {
 			if (isOnline(server, p.player())) {
-				evaluate(server, p.player(), p.update());
+				p.whenDecided().accept(evaluate(server, p.player(), p.update()));
+			}
+		}
+	}
+
+	/**
+	 * An entity is only sent once its chunk has been, and vanilla does not look at a still one again:
+	 * without this, a still camera never sees the still entities of chunks that arrived after its update.
+	 */
+	private void recheckEntities() {
+		for (GhostSession s : List.copyOf(sessions.values())) {
+			if (sessionOf(s.player()).isPresent()) {
+				entities(s.player()).ghostcam$refreshEntities(s.player());
 			}
 		}
 	}
@@ -184,6 +205,15 @@ public final class GhostSessions {
 		player.connection.send(new ClientboundSetChunkCacheRadiusPacket(serverViewDistance(player)));
 		entities(player).ghostcam$refreshEntities(player);
 		sendReason(player, reason);
+	}
+
+	/** After the zone's shape changed: its viewers get the new view at once, with the camera where it is. */
+	public void refreshZone(Zone zone) {
+		for (GhostSession s : List.copyOf(sessions.values())) {
+			if (s.zoneId().equals(zone.id()) && sessionOf(s.player()).isPresent()) {
+				grant(s.player(), zone, s.camera(), config());
+			}
+		}
 	}
 
 	/** Ends every session in the zone, once the zone is gone or changed. */
@@ -211,6 +241,11 @@ public final class GhostSessions {
 			endAll("disabled");
 		}
 		return loaded;
+	}
+
+	/** The config in force. */
+	public ServerConfig config() {
+		return config.get();
 	}
 
 	private ServerConfig loadConfig() {
@@ -279,16 +314,16 @@ public final class GhostSessions {
 		return Optional.of(session);
 	}
 
-	private void evaluate(MinecraftServer server, ServerPlayer player, CameraUpdatePayload update) {
+	private Decision evaluate(MinecraftServer server, ServerPlayer player, CameraUpdatePayload update) {
 		GhostSession session = sessions.get(player.getUUID());
 		if (!update.active()) {
 			end(player, "client exit");
-			return;
+			return new Decision.Deny("client exit");
 		}
 		if (player.isDeadOrDying()) {
 			// Updates sent before the client knew of the death; they must not bring the view back.
 			deny(player, session, "death");
-			return;
+			return new Decision.Deny("death");
 		}
 		ServerConfig cfg = config.get();
 		var zones = ZoneStore.get(server).registry();
@@ -309,6 +344,7 @@ public final class GhostSessions {
 			}
 			case Decision.Deny(String reason) -> deny(player, session, reason);
 		}
+		return decision;
 	}
 
 	private void deny(ServerPlayer player, GhostSession session, String reason) {
