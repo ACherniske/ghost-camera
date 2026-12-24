@@ -1,0 +1,398 @@
+package ghostcam.test;
+
+import static ghostcam.test.GhostTestKit.centerX;
+import static ghostcam.test.GhostTestKit.centerY;
+import static ghostcam.test.GhostTestKit.centerZ;
+import static ghostcam.test.GhostTestKit.submit;
+
+import ghostcam.core.geom.Box3i;
+import ghostcam.core.zone.Access;
+import ghostcam.core.zone.Zone;
+import ghostcam.server.GhostSessions;
+import ghostcam.test.mixin.ChunkSenderAccess;
+import java.util.List;
+import net.fabricmc.fabric.api.gametest.v1.GameTest;
+import net.minecraft.core.BlockPos;
+import net.minecraft.gametest.framework.GameTestHelper;
+import net.minecraft.gametest.framework.GameTestSequence;
+import net.minecraft.network.protocol.Packet;
+import net.minecraft.network.protocol.game.ClientboundAddEntityPacket;
+import net.minecraft.network.protocol.game.ClientboundRemoveEntitiesPacket;
+import net.minecraft.server.level.ChunkMap;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.decoration.ArmorStand;
+import net.minecraft.world.level.ChunkPos;
+import net.minecraft.world.phys.Vec3;
+
+/**
+ * Entities are sent to a ghost viewer by where the camera is, not the body. Each test: a zone, the
+ * body 300 blocks away along x (past the 160-block entity range at view distance 10), armor stands
+ * near the camera in force-loaded chunks. Mock players are never ticked, so each test sends their
+ * pending chunks itself (an entity is only sent once its chunk has been) and then re-submits the
+ * camera, as a client does every tick.
+ *
+ * <p>Steps run as a sequence, one server tick apart where the GhostSessions tick (END_SERVER_TICK)
+ * must run in between. Not runAfterDelay: with several of those a later failure overwrites the first.
+ */
+public class EntityGameTests {
+	private static final double BODY_OFFSET = 300;
+	/** Force-loaded chunks far from the tests are generated first: allow for it. */
+	private static final int LOAD_TICKS = 200;
+
+	private static void enter(GhostSessions sessions, ServerPlayer player, Zone zone) {
+		submit(sessions, player, centerX(zone), centerY(zone), centerZ(zone), true);
+	}
+
+	private static Vec3 cameraOf(Zone zone) {
+		return new Vec3(centerX(zone), centerY(zone), centerZ(zone));
+	}
+
+	private static ChunkPos chunkAt(Vec3 pos) {
+		return new ChunkPos(Math.floorDiv((int) Math.floor(pos.x), 16), Math.floorDiv((int) Math.floor(pos.z), 16));
+	}
+
+	/** A still armor stand in a chunk kept loaded for the test; both undone when it ends. */
+	private static ArmorStand standAt(GameTestHelper helper, Vec3 pos) {
+		ServerLevel level = helper.getLevel();
+		GhostTestKit.forceChunk(helper, chunkAt(pos));
+		ArmorStand stand = new ArmorStand(level, pos.x, pos.y, pos.z);
+		stand.setNoGravity(true);
+		level.addFreshEntity(stand);
+		TestPlayers.atEnd(helper, stand::discard);
+		return stand;
+	}
+
+	/** Four blocks above the camera: same chunk, so it is in the zone's chunks whatever the zone's size. */
+	private static ArmorStand standNearCamera(GameTestHelper helper, Zone zone) {
+		return standAt(helper, cameraOf(zone).add(0, 4, 0));
+	}
+
+	/** Waits until every stand's chunk ticks entities, so the stands are tracked. */
+	private static GameTestSequence loaded(GameTestHelper helper, Entity... stands) {
+		return helper.startSequence().thenWaitUntil(() -> {
+			for (Entity stand : stands) {
+				helper.assertTrue(helper.getLevel().isPositionEntityTicking(stand.blockPosition()), "stand's chunk loaded");
+			}
+		});
+	}
+
+	/**
+	 * Sends every pending chunk that is ready, acknowledging each batch as a client would. A chunk still
+	 * loading stays pending (vanilla sends it once ready), so only ready ones are required to have gone.
+	 */
+	private static void sendAllChunks(GameTestHelper helper, ServerPlayer player) {
+		var sender = player.connection.chunkSender;
+		var pending = ((ChunkSenderAccess) sender).ghostcamtest$pendingChunks();
+		ChunkMap chunkMap = player.level().getChunkSource().chunkMap;
+		for (int i = 0; i < 100 && pending.longStream().anyMatch(p -> chunkMap.getChunkToSend(p) != null); i++) {
+			sender.onChunkBatchReceivedByClient(64f);
+			sender.sendNextChunks(player);
+		}
+		long ready = pending.longStream().filter(p -> chunkMap.getChunkToSend(p) != null).count();
+		helper.assertValueEqual(ready, 0L, "ready chunks still pending");
+	}
+
+	private static boolean added(List<Packet<?>> packets, Entity entity) {
+		return packets.stream().anyMatch(p -> p instanceof ClientboundAddEntityPacket add && add.getId() == entity.getId());
+	}
+
+	private static boolean removed(List<Packet<?>> packets, Entity entity) {
+		return packets.stream()
+				.anyMatch(p -> p instanceof ClientboundRemoveEntitiesPacket rm && rm.entityIds().contains(entity.getId()));
+	}
+
+	@GameTest(maxTicks = LOAD_TICKS)
+	public void mobNearCameraIsSentToGhost(GameTestHelper helper) {
+		GhostSessions sessions = GhostTestKit.sessions(helper);
+		Zone zone = GhostTestKit.zoneOverTest(helper, new Access.Everyone());
+		ServerPlayer player = TestPlayers.survivalAt(helper, cameraOf(zone).add(BODY_OFFSET, 0, 0));
+		ArmorStand stand = standNearCamera(helper, zone);
+		PacketCapture capture = PacketCapture.of(player);
+		loaded(helper, stand)
+				.thenExecute(() -> enter(sessions, player, zone))
+				.thenIdle(1)
+				.thenExecute(() -> {
+					sendAllChunks(helper, player);
+					capture.drain();
+					enter(sessions, player, zone);
+				})
+				.thenIdle(1)
+				.thenExecute(() -> helper.assertTrue(added(capture.drain(), stand), "stand near the camera sent to the ghost viewer"))
+				.thenSucceed();
+	}
+
+	/** The camera is submitted once and nothing moves: only the server's own re-check can find the stand. */
+	@GameTest(maxTicks = LOAD_TICKS)
+	public void stillCameraGetsEntitiesOfLateChunks(GameTestHelper helper) {
+		GhostSessions sessions = GhostTestKit.sessions(helper);
+		Zone zone = GhostTestKit.zoneOverTest(helper, new Access.Everyone());
+		ServerPlayer player = TestPlayers.survivalAt(helper, cameraOf(zone).add(BODY_OFFSET, 0, 0));
+		ArmorStand stand = standNearCamera(helper, zone);
+		PacketCapture capture = PacketCapture.of(player);
+		loaded(helper, stand)
+				.thenExecute(() -> enter(sessions, player, zone))
+				.thenIdle(1)
+				.thenExecute(() -> {
+					helper.assertFalse(added(capture.drain(), stand), "stand not sent before its chunk");
+					sendAllChunks(helper, player);
+				})
+				.thenIdle(21)
+				.thenExecute(() -> helper.assertTrue(added(capture.drain(), stand), "stand sent within a second of its chunk"))
+				.thenSucceed();
+	}
+
+	@GameTest(maxTicks = LOAD_TICKS)
+	public void mobNearCameraNotSentWithoutGhost(GameTestHelper helper) {
+		GhostTestKit.sessions(helper);
+		Zone zone = GhostTestKit.zoneOverTest(helper, new Access.Everyone());
+		ServerPlayer player = TestPlayers.survivalAt(helper, cameraOf(zone).add(BODY_OFFSET, 0, 0));
+		ArmorStand stand = standNearCamera(helper, zone);
+		PacketCapture capture = PacketCapture.of(player);
+		loaded(helper, stand)
+				.thenExecute(() -> {
+					sendAllChunks(helper, player);
+					// What a client's position reminder triggers: vanilla's entity check from the body.
+					player.level().getChunkSource().move(player);
+					helper.assertFalse(added(capture.drain(), stand), "stand 300 blocks from the body not sent without a session");
+				})
+				.thenSucceed();
+	}
+
+	@GameTest(maxTicks = LOAD_TICKS)
+	public void exitRemovesCameraEntities(GameTestHelper helper) {
+		GhostSessions sessions = GhostTestKit.sessions(helper);
+		Zone zone = GhostTestKit.zoneOverTest(helper, new Access.Everyone());
+		ServerPlayer player = TestPlayers.survivalAt(helper, cameraOf(zone).add(BODY_OFFSET, 0, 0));
+		ArmorStand stand = standNearCamera(helper, zone);
+		PacketCapture capture = PacketCapture.of(player);
+		loaded(helper, stand)
+				.thenExecute(() -> enter(sessions, player, zone))
+				.thenIdle(1)
+				.thenExecute(() -> {
+					sendAllChunks(helper, player);
+					capture.drain();
+					enter(sessions, player, zone);
+				})
+				.thenIdle(1)
+				.thenExecute(() -> {
+					helper.assertTrue(added(capture.drain(), stand), "stand sent while ghosting");
+					submit(sessions, player, centerX(zone), centerY(zone), centerZ(zone), false);
+				})
+				.thenIdle(1)
+				.thenExecute(() -> helper.assertTrue(removed(capture.drain(), stand), "stand removed after exit"))
+				.thenSucceed();
+	}
+
+	/** Entering the zone takes away what the body could see: the body's chunks are forgotten too. */
+	@GameTest(maxTicks = LOAD_TICKS)
+	public void grantRemovesBodyEntities(GameTestHelper helper) {
+		GhostSessions sessions = GhostTestKit.sessions(helper);
+		Zone zone = GhostTestKit.zoneOverTest(helper, new Access.Everyone());
+		Vec3 body = cameraOf(zone).add(BODY_OFFSET, 0, 0);
+		ServerPlayer player = TestPlayers.survivalAt(helper, body);
+		ArmorStand stand = standAt(helper, body.add(0, 4, 0));
+		PacketCapture capture = PacketCapture.of(player);
+		loaded(helper, stand)
+				.thenExecute(() -> {
+					sendAllChunks(helper, player);
+					player.level().getChunkSource().move(player);
+					helper.assertTrue(added(capture.drain(), stand), "stand by the body sent before the grant");
+					enter(sessions, player, zone);
+				})
+				.thenIdle(1)
+				.thenExecute(() -> {
+					helper.assertTrue(sessions.viewOf(player).isPresent(), "granted");
+					helper.assertTrue(removed(capture.drain(), stand), "stand by the body removed at the grant");
+				})
+				.thenSucceed();
+	}
+
+	/**
+	 * The entity range is the radius the ghost's client was sent (at least the server's 10), not the
+	 * client's own setting (a mock player asks for 2: 32 blocks). A 64-block line zone 120 blocks above
+	 * the test (no other test's zone is at that height), the stand 48 blocks along it from the camera.
+	 */
+	@GameTest(maxTicks = LOAD_TICKS)
+	public void entityRangeIsSentRadius(GameTestHelper helper) {
+		GhostSessions sessions = GhostTestKit.sessions(helper);
+		BlockPos o = helper.absolutePos(BlockPos.ZERO);
+		int y = o.getY() + 120;
+		GhostTestKit.zone(helper, Box3i.of(o.getX(), y, o.getZ(), o.getX() + 63, y + 1, o.getZ()), new Access.Everyone());
+		Vec3 camera = new Vec3(o.getX() + 0.5, y + 0.5, o.getZ() + 0.5);
+		ServerPlayer player = TestPlayers.survivalAt(helper, camera.add(BODY_OFFSET, 0, 0));
+		helper.assertValueEqual(player.requestedViewDistance(), 2, "mock player's requested view distance");
+		ArmorStand stand = standAt(helper, camera.add(48, 0, 0));
+		PacketCapture capture = PacketCapture.of(player);
+		loaded(helper, stand)
+				.thenExecute(() -> submit(sessions, player, camera.x, camera.y, camera.z, true))
+				.thenIdle(1)
+				.thenExecute(() -> {
+					sendAllChunks(helper, player);
+					capture.drain();
+					submit(sessions, player, camera.x, camera.y, camera.z, true);
+				})
+				.thenIdle(1)
+				.thenExecute(() -> helper.assertTrue(added(capture.drain(), stand), "stand 48 blocks from the camera sent"))
+				.thenSucceed();
+	}
+
+	/**
+	 * Moving the camera alone (the body stays put) brings an entity into range. A 200-block line zone
+	 * 130 blocks above the test, whole-zone (radius 10, so 160 blocks); the stand 190 blocks along it.
+	 */
+	@GameTest(maxTicks = LOAD_TICKS)
+	public void cameraMoveBringsEntityIntoRange(GameTestHelper helper) {
+		GhostSessions sessions = GhostTestKit.sessions(helper);
+		BlockPos o = helper.absolutePos(BlockPos.ZERO);
+		int y = o.getY() + 130;
+		GhostTestKit.zone(helper, Box3i.of(o.getX(), y, o.getZ(), o.getX() + 199, y + 1, o.getZ()), new Access.Everyone());
+		Vec3 camera = new Vec3(o.getX() + 0.5, y + 0.5, o.getZ() + 0.5);
+		ServerPlayer player = TestPlayers.survivalAt(helper, camera.add(-BODY_OFFSET, 0, 0));
+		ArmorStand stand = standAt(helper, camera.add(190, 0, 0));
+		PacketCapture capture = PacketCapture.of(player);
+		loaded(helper, stand)
+				.thenExecute(() -> submit(sessions, player, camera.x, camera.y, camera.z, true))
+				.thenIdle(1)
+				.thenExecute(() -> {
+					helper.assertTrue(sessions.viewOf(player).isPresent(), "granted");
+					sendAllChunks(helper, player);
+					capture.drain();
+					submit(sessions, player, camera.x, camera.y, camera.z, true);
+				})
+				.thenIdle(1)
+				.thenExecute(() -> {
+					helper.assertFalse(added(capture.drain(), stand), "stand 190 blocks from the camera not sent");
+					submit(sessions, player, camera.x + 150, camera.y, camera.z, true);
+				})
+				.thenIdle(1)
+				.thenExecute(() -> helper.assertTrue(added(capture.drain(), stand), "stand 40 blocks from the moved camera sent"))
+				.thenSucceed();
+	}
+
+	/** Owner's ruling: the body's own vehicle stays on the client, or the client would dismount the body. */
+	@GameTest(maxTicks = LOAD_TICKS)
+	public void ownVehicleKeptWhileGhosting(GameTestHelper helper) {
+		GhostSessions sessions = GhostTestKit.sessions(helper);
+		Zone zone = GhostTestKit.zoneOverTest(helper, new Access.Everyone());
+		Vec3 body = cameraOf(zone).add(BODY_OFFSET, 0, 0);
+		ServerPlayer player = TestPlayers.survivalAt(helper, body);
+		ArmorStand vehicle = standAt(helper, body);
+		PacketCapture capture = PacketCapture.of(player);
+		loaded(helper, vehicle)
+				.thenExecute(() -> {
+					helper.assertTrue(player.startRiding(vehicle, true, false), "body rides the stand");
+					sendAllChunks(helper, player);
+					player.level().getChunkSource().move(player);
+					capture.drain();
+					enter(sessions, player, zone);
+				})
+				.thenIdle(1)
+				.thenExecute(() -> {
+					helper.assertTrue(sessions.viewOf(player).isPresent(), "granted");
+					sendAllChunks(helper, player);
+					enter(sessions, player, zone);
+				})
+				.thenIdle(1)
+				.thenExecute(() -> helper.assertFalse(removed(capture.drain(), vehicle), "vehicle not removed while ghosting"))
+				.thenSucceed();
+	}
+
+	/** An entity that walks from the zone into the ring is taken away (vanilla's per-tick section check). */
+	@GameTest(maxTicks = LOAD_TICKS)
+	public void entityWalkingIntoRingIsRemoved(GameTestHelper helper) {
+		GhostSessions sessions = GhostTestKit.sessions(helper);
+		Zone zone = GhostTestKit.zoneOverTest(helper, new Access.Everyone());
+		Box3i box = zone.boxes().getFirst();
+		ChunkPos ring = new ChunkPos(Math.floorDiv(box.maxX(), 16) + 1, chunkAt(cameraOf(zone)).z());
+		GhostTestKit.forceChunk(helper, ring);
+		ServerPlayer player = TestPlayers.survivalAt(helper, cameraOf(zone).add(BODY_OFFSET, 0, 0));
+		ArmorStand stand = standNearCamera(helper, zone);
+		PacketCapture capture = PacketCapture.of(player);
+		loaded(helper, stand)
+				.thenWaitUntil(() -> helper.assertTrue(helper.getLevel().isPositionEntityTicking(ring.getMiddleBlockPosition(
+						(int) centerY(zone))), "ring chunk loaded"))
+				.thenExecute(() -> enter(sessions, player, zone))
+				.thenIdle(1)
+				.thenExecute(() -> {
+					sendAllChunks(helper, player);
+					capture.drain();
+					enter(sessions, player, zone);
+				})
+				.thenIdle(1)
+				.thenExecute(() -> {
+					helper.assertTrue(added(capture.drain(), stand), "stand sent while in the zone");
+					stand.teleportTo(ring.getMiddleBlockX() + 0.5, stand.getY(), ring.getMiddleBlockZ() + 0.5);
+				})
+				.thenIdle(1)
+				.thenExecute(() -> helper.assertTrue(removed(capture.drain(), stand), "stand removed once in the ring"))
+				.thenSucceed();
+	}
+
+	/**
+	 * A streaming view re-centres with the camera; an entity left behind is taken away. A 1101-block
+	 * line zone 140 blocks above the test (too big for whole-zone, so it streams), the camera 600
+	 * blocks along it, then 300 blocks further.
+	 */
+	@GameTest(maxTicks = LOAD_TICKS)
+	public void streamingRecentreRemovesLeftBehindEntities(GameTestHelper helper) {
+		GhostSessions sessions = GhostTestKit.sessions(helper);
+		BlockPos o = helper.absolutePos(BlockPos.ZERO);
+		int y = o.getY() + 140;
+		GhostTestKit.zone(helper, Box3i.of(o.getX(), y, o.getZ(), o.getX() + 1100, y + 1, o.getZ()), new Access.Everyone());
+		Vec3 camera = new Vec3(o.getX() + 600.5, y + 0.5, o.getZ() + 0.5);
+		ServerPlayer player = TestPlayers.survivalAt(helper, new Vec3(o.getX() + 0.5, o.getY() + 1, o.getZ() + 0.5));
+		ArmorStand stand = standAt(helper, camera.add(8, 0, 0));
+		PacketCapture capture = PacketCapture.of(player);
+		loaded(helper, stand)
+				.thenExecute(() -> submit(sessions, player, camera.x, camera.y, camera.z, true))
+				.thenIdle(1)
+				.thenExecute(() -> {
+					helper.assertTrue(sessions.viewOf(player).isPresent(), "granted");
+					sendAllChunks(helper, player);
+					capture.drain();
+					submit(sessions, player, camera.x, camera.y, camera.z, true);
+				})
+				.thenIdle(1)
+				.thenExecute(() -> {
+					helper.assertTrue(added(capture.drain(), stand), "stand sent before the re-centre");
+					submit(sessions, player, camera.x + 300, camera.y, camera.z, true);
+				})
+				.thenIdle(1)
+				.thenExecute(() -> {
+					helper.assertFalse(player.getChunkTrackingView().contains(stand.chunkPosition()), "re-centred past the stand");
+					helper.assertTrue(removed(capture.drain(), stand), "stand left behind removed");
+				})
+				.thenSucceed();
+	}
+
+	/** Owner's ruling: the ring past the zone edge carries terrain only, never entities. */
+	@GameTest(maxTicks = LOAD_TICKS)
+	public void ringEntitiesNotSentToGhost(GameTestHelper helper) {
+		GhostSessions sessions = GhostTestKit.sessions(helper);
+		Zone zone = GhostTestKit.zoneOverTest(helper, new Access.Everyone());
+		Box3i box = zone.boxes().getFirst();
+		ChunkPos ring = new ChunkPos(Math.floorDiv(box.maxX(), 16) + 1, chunkAt(cameraOf(zone)).z());
+		ServerPlayer player = TestPlayers.survivalAt(helper, cameraOf(zone).add(BODY_OFFSET, 0, 0));
+		ArmorStand inZone = standNearCamera(helper, zone);
+		ArmorStand inRing = standAt(helper, new Vec3(ring.getMiddleBlockX() + 0.5, centerY(zone), ring.getMiddleBlockZ() + 0.5));
+		PacketCapture capture = PacketCapture.of(player);
+		loaded(helper, inZone, inRing)
+				.thenExecute(() -> enter(sessions, player, zone))
+				.thenIdle(1)
+				.thenExecute(() -> {
+					helper.assertTrue(player.getChunkTrackingView().contains(ring), "view has the ring chunk");
+					sendAllChunks(helper, player);
+					capture.drain();
+					enter(sessions, player, zone);
+				})
+				.thenIdle(1)
+				.thenExecute(() -> {
+					List<Packet<?>> packets = capture.drain();
+					helper.assertTrue(added(packets, inZone), "stand in the zone sent");
+					helper.assertFalse(added(packets, inRing), "stand in the ring chunk not sent");
+				})
+				.thenSucceed();
+	}
+}

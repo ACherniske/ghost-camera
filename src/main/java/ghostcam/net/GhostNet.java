@@ -1,0 +1,29 @@
+package ghostcam.net;
+
+import io.netty.buffer.ByteBuf;
+import io.netty.handler.codec.DecoderException;
+import net.fabricmc.fabric.api.networking.v1.PayloadTypeRegistry;
+import net.minecraft.network.codec.ByteBufCodecs;
+import net.minecraft.network.codec.StreamCodec;
+
+/** Registers the ghost camera's payload types. Call once from the mod initializer, on both sides. */
+public final class GhostNet {
+	private GhostNet() {}
+
+	public static void register() {
+		PayloadTypeRegistry.serverboundPlay().register(CameraUpdatePayload.TYPE, CameraUpdatePayload.STREAM_CODEC);
+		PayloadTypeRegistry.clientboundPlay().register(ViewGrantedPayload.TYPE, ViewGrantedPayload.STREAM_CODEC);
+		PayloadTypeRegistry.clientboundPlay().register(ViewRevokedPayload.TYPE, ViewRevokedPayload.STREAM_CODEC);
+		PayloadTypeRegistry.clientboundPlay().register(BodyDamagedPayload.TYPE, BodyDamagedPayload.STREAM_CODEC);
+	}
+
+	/** An enum as its ordinal; an unknown ordinal fails the decode instead of picking a default. */
+	static <E extends Enum<E>> StreamCodec<ByteBuf, E> enumCodec(E[] values) {
+		return ByteBufCodecs.idMapper(i -> {
+			if (i < 0 || i >= values.length) {
+				throw new DecoderException("Unknown " + values[0].getDeclaringClass().getSimpleName() + " id " + i);
+			}
+			return values[i];
+		}, Enum::ordinal);
+	}
+}

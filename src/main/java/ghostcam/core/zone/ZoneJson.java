@@ -43,6 +43,34 @@ public final class ZoneJson {
 		return zones;
 	}
 
+	/** Zones that parsed, plus one message per zone that did not. */
+	public record Parsed(List<Zone> zones, List<String> problems) {
+	}
+
+	/**
+	 * Like {@link #fromJson} but a zone that fails to parse is skipped and reported instead of failing
+	 * the whole file. A bad root or an unknown version still throws.
+	 */
+	public static Parsed fromJsonSkippingBad(String json) {
+		JsonObject root = JsonParser.parseString(json).getAsJsonObject();
+		int version = root.get("version").getAsInt();
+		if (version != VERSION) {
+			throw new IllegalArgumentException("unsupported zone file version " + version);
+		}
+		List<Zone> zones = new ArrayList<>();
+		List<String> problems = new ArrayList<>();
+		int index = 0;
+		for (JsonElement e : root.getAsJsonArray("zones")) {
+			try {
+				zones.add(zone(e.getAsJsonObject()));
+			} catch (RuntimeException ex) {
+				problems.add("zone #" + index + " skipped: " + ex);
+			}
+			index++;
+		}
+		return new Parsed(zones, problems);
+	}
+
 	private static JsonObject zone(Zone z) {
 		JsonObject o = new JsonObject();
 		o.addProperty("id", z.id());
