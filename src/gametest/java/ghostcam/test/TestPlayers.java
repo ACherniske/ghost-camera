@@ -70,6 +70,11 @@ public final class TestPlayers {
 		return player;
 	}
 
+	/** After a respawn: the new player object is the one to release when this test ends. */
+	static void replaced(GameTestHelper helper, ServerPlayer old, ServerPlayer respawned) {
+		cleanupFor(helper).players.replaceAll(p -> p == old ? respawned : p);
+	}
+
 	/** Runs action when this test passes or fails, after its mock players are released. */
 	static void atEnd(GameTestHelper helper, Runnable action) {
 		cleanupFor(helper).actions.add(action);

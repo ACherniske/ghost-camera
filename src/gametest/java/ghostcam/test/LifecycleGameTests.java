@@ -1,0 +1,330 @@
+package ghostcam.test;
+
+import static ghostcam.test.GhostTestKit.centerX;
+import static ghostcam.test.GhostTestKit.centerY;
+import static ghostcam.test.GhostTestKit.centerZ;
+import static ghostcam.test.GhostTestKit.submit;
+
+import ghostcam.core.geom.Box3i;
+import ghostcam.core.zone.Access;
+import ghostcam.core.zone.Zone;
+import ghostcam.core.zone.ZoneEdits;
+import ghostcam.net.BodyDamagedPayload;
+import ghostcam.net.ViewRevokedPayload;
+import ghostcam.server.GhostSessions;
+import ghostcam.server.ZoneStore;
+import ghostcam.test.GhostTestKit.RecordingSink;
+import ghostcam.test.mixin.CommonListenerAccess;
+import java.io.IOException;
+import java.io.UncheckedIOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.List;
+import java.util.Set;
+import net.fabricmc.fabric.api.gametest.v1.GameTest;
+import net.fabricmc.loader.api.FabricLoader;
+import net.minecraft.core.BlockPos;
+import net.minecraft.gametest.framework.GameTestHelper;
+import net.minecraft.gametest.framework.GameTestSequence;
+import net.minecraft.network.Connection;
+import net.minecraft.network.chat.Component;
+import net.minecraft.network.protocol.Packet;
+import net.minecraft.network.protocol.game.ClientboundSetChunkCacheCenterPacket;
+import net.minecraft.network.protocol.game.ClientboundSetChunkCacheRadiusPacket;
+import net.minecraft.network.protocol.game.ServerboundPlayerLoadedPacket;
+import net.minecraft.server.level.ChunkTrackingView;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.effect.MobEffectInstance;
+import net.minecraft.world.effect.MobEffects;
+import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.ai.attributes.Attributes;
+import net.minecraft.world.level.Level;
+import net.minecraft.world.phys.Vec3;
+
+/**
+ * What ends a ghost view besides the viewer: the body dying, respawning, changing dimension or
+ * leaving, the zone being removed, and the kill switch. Damage to the body only alerts the viewer.
+ * Results are checked at once where the server's next tick would hide a missing handler.
+ */
+public class LifecycleGameTests {
+	private static final double BODY_OFFSET = 300;
+
+	private static ServerPlayer viewerFor(GameTestHelper helper, Zone zone) {
+		ServerPlayer player = TestPlayers.survivalAt(helper, new Vec3(centerX(zone) + BODY_OFFSET, centerY(zone), centerZ(zone)));
+		// Until its client reports loaded, a player cannot be hurt.
+		player.connection.handleAcceptPlayerLoad(new ServerboundPlayerLoadedPacket());
+		return player;
+	}
+
+	private static void enter(GhostSessions sessions, ServerPlayer player, Zone zone) {
+		submit(sessions, player, centerX(zone), centerY(zone), centerZ(zone), true);
+	}
+
+	/** Submits the camera and waits for the grant. */
+	private static GameTestSequence ghosting(GameTestHelper helper, GhostSessions sessions, ServerPlayer player, Zone zone) {
+		enter(sessions, player, zone);
+		return helper.startSequence()
+				.thenIdle(1)
+				.thenExecute(() -> helper.assertTrue(sessions.viewOf(player).isPresent(), "granted first"));
+	}
+
+	private static List<ViewRevokedPayload> revoked(ServerPlayer player) {
+		return RecordingSink.INSTANCE.sentTo(player, ViewRevokedPayload.class);
+	}
+
+	private static List<BodyDamagedPayload> alerts(ServerPlayer player) {
+		return RecordingSink.INSTANCE.sentTo(player, BodyDamagedPayload.class);
+	}
+
+	/** No session, the view around the body, and exactly this one reason sent. */
+	private static void assertEnded(GameTestHelper helper, GhostSessions sessions, ServerPlayer player, String reason) {
+		helper.assertTrue(sessions.viewOf(player).isEmpty(), "session ended");
+		helper.assertTrue(player.getChunkTrackingView() instanceof ChunkTrackingView.Positioned p
+				&& p.center().equals(player.chunkPosition()), "view is the body view, was " + player.getChunkTrackingView());
+		helper.assertValueEqual(revoked(player), List.of(new ViewRevokedPayload(reason)), "revoked payloads");
+	}
+
+	/** The last radius sent is the server's, and comes after the last centre (the client drops chunks by the centre it has). */
+	private static void assertRadiusRestoredAfterCentre(GameTestHelper helper, List<Packet<?>> packets) {
+		int centreAt = -1;
+		int radiusAt = -1;
+		for (int i = 0; i < packets.size(); i++) {
+			if (packets.get(i) instanceof ClientboundSetChunkCacheCenterPacket) {
+				centreAt = i;
+			} else if (packets.get(i) instanceof ClientboundSetChunkCacheRadiusPacket) {
+				radiusAt = i;
+			}
+		}
+		helper.assertTrue(centreAt >= 0 && radiusAt > centreAt, "centre then radius, got centre@" + centreAt + " radius@" + radiusAt);
+		helper.assertValueEqual(((ClientboundSetChunkCacheRadiusPacket) packets.get(radiusAt)).getRadius(),
+				TestServerSetup.VIEW_DISTANCE, "radius restored");
+	}
+
+	@GameTest
+	public void deathEndsGhostView(GameTestHelper helper) {
+		GhostSessions sessions = GhostTestKit.sessions(helper);
+		Zone zone = GhostTestKit.zoneOverTest(helper, new Access.Everyone());
+		ServerPlayer player = viewerFor(helper, zone);
+		ghosting(helper, sessions, player, zone)
+				.thenExecute(() -> {
+					ServerLevel level = helper.getLevel();
+					player.hurtServer(level, level.damageSources().genericKill(), Float.MAX_VALUE);
+					helper.assertTrue(player.isDeadOrDying(), "body died");
+					assertEnded(helper, sessions, player, "death");
+				})
+				.thenSucceed();
+	}
+
+	/** The client streams camera updates, so some arrive after the death: they must not bring the view back. */
+	@GameTest
+	public void cameraUpdateFromDeadBodyIsDenied(GameTestHelper helper) {
+		GhostSessions sessions = GhostTestKit.sessions(helper);
+		Zone zone = GhostTestKit.zoneOverTest(helper, new Access.Everyone());
+		ServerPlayer player = viewerFor(helper, zone);
+		ghosting(helper, sessions, player, zone)
+				.thenExecute(() -> {
+					ServerLevel level = helper.getLevel();
+					player.hurtServer(level, level.damageSources().genericKill(), Float.MAX_VALUE);
+					enter(sessions, player, zone);
+					sessions.tick(level.getServer());
+					assertEnded(helper, sessions, player, "death");
+				})
+				.thenSucceed();
+	}
+
+	/** Respawning without dying first, as when leaving the End by its portal: the player object is replaced. */
+	@GameTest
+	public void respawnEndsGhostView(GameTestHelper helper) {
+		GhostSessions sessions = GhostTestKit.sessions(helper);
+		Zone zone = GhostTestKit.zoneOverTest(helper, new Access.Everyone());
+		ServerPlayer player = viewerFor(helper, zone);
+		PacketCapture capture = PacketCapture.of(player);
+		ghosting(helper, sessions, player, zone)
+				.thenExecute(() -> {
+					capture.drain();
+					int before = sessions.activeCount();
+					ServerPlayer respawned = helper.getLevel().getServer().getPlayerList().respawn(player, false, Entity.RemovalReason.KILLED);
+					TestPlayers.replaced(helper, player, respawned);
+					helper.assertValueEqual(sessions.activeCount(), before - 1, "sessions after the respawn");
+					assertEnded(helper, sessions, respawned, "respawn");
+					assertRadiusRestoredAfterCentre(helper, capture.drain());
+				})
+				.thenSucceed();
+	}
+
+	@GameTest(maxTicks = 200)
+	public void dimensionChangeEndsGhostView(GameTestHelper helper) {
+		GhostSessions sessions = GhostTestKit.sessions(helper);
+		Zone zone = GhostTestKit.zoneOverTest(helper, new Access.Everyone());
+		ServerPlayer player = viewerFor(helper, zone);
+		PacketCapture capture = PacketCapture.of(player);
+		ghosting(helper, sessions, player, zone)
+				.thenExecute(() -> {
+					ServerLevel nether = helper.getLevel().getServer().getLevel(Level.NETHER);
+					Vec3 home = player.position();
+					capture.drain();
+					player.teleportTo(nether, 0.5, 100, 0.5, Set.of(), 0f, 0f, true);
+					helper.assertTrue(player.level() == nether, "body is in the nether");
+					assertEnded(helper, sessions, player, "dimension change");
+					assertRadiusRestoredAfterCentre(helper, capture.drain());
+					player.teleportTo(helper.getLevel(), home.x, home.y, home.z, Set.of(), 0f, 0f, true);
+					assertEnded(helper, sessions, player, "dimension change");
+				})
+				.thenSucceed();
+	}
+
+	@GameTest
+	public void removingZoneEndsItsSessions(GameTestHelper helper) {
+		GhostSessions sessions = GhostTestKit.sessions(helper);
+		BlockPos o = helper.absolutePos(BlockPos.ZERO);
+		Zone removed = GhostTestKit.zoneOverTest(helper, new Access.Everyone());
+		Zone kept = GhostTestKit.zone(helper, Box3i.of(o.getX(), o.getY() + 100, o.getZ(), o.getX() + 7, o.getY() + 101, o.getZ() + 7),
+				new Access.Everyone());
+		ServerPlayer first = viewerFor(helper, removed);
+		ServerPlayer second = viewerFor(helper, removed);
+		ServerPlayer other = viewerFor(helper, kept);
+		enter(sessions, second, removed);
+		enter(sessions, other, kept);
+		ghosting(helper, sessions, first, removed)
+				.thenExecute(() -> {
+					helper.assertTrue(sessions.viewOf(second).isPresent() && sessions.viewOf(other).isPresent(), "all granted first");
+					var registry = ZoneStore.get(helper.getLevel().getServer()).registry();
+					var result = ZoneEdits.remove(registry, removed.owners().iterator().next(), removed.id());
+					helper.assertTrue(result instanceof ZoneEdits.Result.Ok, "zone removed, was " + result);
+					sessions.endZone(removed.id(), "zone removed");
+					assertEnded(helper, sessions, first, "zone removed");
+					assertEnded(helper, sessions, second, "zone removed");
+					helper.assertTrue(sessions.viewOf(other).isPresent(), "another zone's viewer keeps their session");
+				})
+				.thenSucceed();
+	}
+
+	/** Runs alone in its own batch: it ends every session on the server. Uses the server's own config file. */
+	@GameTest(environment = "ghostcam-test:kill_switch")
+	public void killSwitchEndsAllSessions(GameTestHelper helper) {
+		GhostSessions sessions = GhostTestKit.sessions(helper);
+		Path file = FabricLoader.getInstance().getConfigDir().resolve("ghostcam-server.json");
+		String original = read(file);
+		TestPlayers.atEnd(helper, () -> {
+			write(file, original);
+			sessions.reloadConfig();
+		});
+		BlockPos o = helper.absolutePos(BlockPos.ZERO);
+		Zone zone = GhostTestKit.zoneOverTest(helper, new Access.Everyone());
+		Zone zone2 = GhostTestKit.zone(helper, Box3i.of(o.getX(), o.getY() + 100, o.getZ(), o.getX() + 7, o.getY() + 101, o.getZ() + 7),
+				new Access.Everyone());
+		ServerPlayer first = viewerFor(helper, zone);
+		ServerPlayer second = viewerFor(helper, zone2);
+		enter(sessions, second, zone2);
+		ghosting(helper, sessions, first, zone)
+				.thenExecute(() -> {
+					write(file, "{\"enabled\": true}");
+					sessions.reloadConfig();
+					helper.assertTrue(sessions.viewOf(first).isPresent() && sessions.viewOf(second).isPresent(),
+							"a reload with ghost viewing on keeps the sessions");
+					write(file, "{\"enabled\": false}");
+					sessions.reloadConfig();
+					assertEnded(helper, sessions, first, "disabled");
+					assertEnded(helper, sessions, second, "disabled");
+					helper.assertValueEqual(sessions.activeCount(), 0, "sessions left");
+					enter(sessions, first, zone);
+					sessions.tick(helper.getLevel().getServer());
+					assertEnded(helper, sessions, first, "disabled");
+				})
+				.thenSucceed();
+	}
+
+	private static String read(Path file) {
+		try {
+			return Files.readString(file);
+		} catch (IOException e) {
+			throw new UncheckedIOException(e);
+		}
+	}
+
+	private static void write(Path file, String text) {
+		try {
+			Files.writeString(file, text);
+		} catch (IOException e) {
+			throw new UncheckedIOException(e);
+		}
+	}
+
+	@GameTest
+	public void bodyDamageSendsAlertAndKeepsSession(GameTestHelper helper) {
+		GhostSessions sessions = GhostTestKit.sessions(helper);
+		Zone zone = GhostTestKit.zoneOverTest(helper, new Access.Everyone());
+		ServerPlayer player = viewerFor(helper, zone);
+		ServerPlayer plain = viewerFor(helper, zone);
+		ghosting(helper, sessions, player, zone)
+				.thenExecute(() -> {
+					ServerLevel level = helper.getLevel();
+					for (ServerPlayer p : List.of(player, plain)) {
+						helper.assertTrue(p.hurtServer(level, level.damageSources().generic(), 2f), "body was hurt");
+					}
+					helper.assertValueEqual(alerts(player), List.of(new BodyDamagedPayload(2f, 18f)), "alerts to the viewer");
+					helper.assertTrue(sessions.viewOf(player).isPresent(), "session kept");
+					helper.assertValueEqual(revoked(player), List.of(), "revoked payloads");
+					helper.assertValueEqual(alerts(plain), List.of(), "alerts to a player who is not ghosting");
+				})
+				.thenSucceed();
+	}
+
+	/** 20 armour takes 60% off a 10-damage cactus hit: 4 is lost, 1 of it from absorption. */
+	@GameTest
+	public void bodyDamageAlertCarriesHealthActuallyLost(GameTestHelper helper) {
+		GhostSessions sessions = GhostTestKit.sessions(helper);
+		Zone zone = GhostTestKit.zoneOverTest(helper, new Access.Everyone());
+		ServerPlayer player = viewerFor(helper, zone);
+		player.getAttribute(Attributes.ARMOR).setBaseValue(20);
+		player.getAttribute(Attributes.MAX_ABSORPTION).setBaseValue(1);
+		player.setAbsorptionAmount(1f);
+		ghosting(helper, sessions, player, zone)
+				.thenExecute(() -> {
+					ServerLevel level = helper.getLevel();
+					player.hurtServer(level, level.damageSources().cactus(), 10f);
+					helper.assertValueEqual(alerts(player).size(), 1, "alerts");
+					BodyDamagedPayload alert = alerts(player).getFirst();
+					helper.assertTrue(Math.abs(alert.amount() - 4f) < 0.01f, "health and absorption lost, was " + alert.amount());
+					helper.assertTrue(Math.abs(alert.healthAfter() - 17f) < 0.01f, "health after, was " + alert.healthAfter());
+				})
+				.thenSucceed();
+	}
+
+	/** Resistance V takes off all of it: the body was hit but not damaged. */
+	@GameTest
+	public void harmlessHitSendsNoAlert(GameTestHelper helper) {
+		GhostSessions sessions = GhostTestKit.sessions(helper);
+		Zone zone = GhostTestKit.zoneOverTest(helper, new Access.Everyone());
+		ServerPlayer player = viewerFor(helper, zone);
+		player.addEffect(new MobEffectInstance(MobEffects.RESISTANCE, 1000, 4));
+		ghosting(helper, sessions, player, zone)
+				.thenExecute(() -> {
+					ServerLevel level = helper.getLevel();
+					helper.assertTrue(player.hurtServer(level, level.damageSources().cactus(), 2f), "body was hit");
+					helper.assertValueEqual(player.getHealth(), 20f, "health");
+					helper.assertValueEqual(alerts(player), List.of(), "alerts");
+				})
+				.thenSucceed();
+	}
+
+	@GameTest
+	public void disconnectDropsSession(GameTestHelper helper) {
+		GhostSessions sessions = GhostTestKit.sessions(helper);
+		Zone zone = GhostTestKit.zoneOverTest(helper, new Access.Everyone());
+		ServerPlayer player = viewerFor(helper, zone);
+		ghosting(helper, sessions, player, zone)
+				.thenExecute(() -> {
+					int before = sessions.activeCount();
+					// As when the client goes away: the channel closes, then the server handles it.
+					Connection connection = ((CommonListenerAccess) player.connection).ghostcamtest$connection();
+					connection.disconnect(Component.literal("test"));
+					connection.handleDisconnection();
+					// At once: the next server tick would drop an offline player's session anyway.
+					helper.assertValueEqual(sessions.activeCount(), before - 1, "sessions after the disconnect");
+					helper.assertValueEqual(revoked(player), List.of(), "nothing is sent to a player who left");
+				})
+				.thenSucceed();
+	}
+}

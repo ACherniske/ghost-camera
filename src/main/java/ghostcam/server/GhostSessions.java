@@ -11,9 +11,11 @@ import ghostcam.core.view.ChunkPlanner;
 import ghostcam.core.view.ViewMode;
 import ghostcam.core.zone.Zone;
 import ghostcam.mixin.ChunkMapAccess;
+import ghostcam.net.BodyDamagedPayload;
 import ghostcam.net.CameraUpdatePayload;
 import ghostcam.net.ViewGrantedPayload;
 import ghostcam.net.ViewRevokedPayload;
+import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
@@ -37,6 +39,7 @@ public final class GhostSessions {
 	private static volatile GhostSessions current;
 	private static volatile MinecraftServer currentServer;
 
+	private final Path configFile;
 	private volatile Supplier<ServerConfig> config;
 	private volatile PayloadSink sink;
 	private final Map<UUID, Pending> pending = new LinkedHashMap<>();
@@ -44,15 +47,20 @@ public final class GhostSessions {
 	/** The last reason sent to each player, so a repeated deny is not sent again. */
 	private final Map<UUID, LastReason> lastReason = new HashMap<>();
 
+	/** Health plus absorption of a viewer's body just before the hit being dealt to it. */
+	private final Map<UUID, Float> healthBeforeHit = new HashMap<>();
+
 	private record Pending(ServerPlayer player, CameraUpdatePayload update) {
 	}
 
 	private record LastReason(ServerPlayer player, String reason) {
 	}
 
-	public GhostSessions(Supplier<ServerConfig> config, PayloadSink sink) {
-		this.config = config;
+	/** Reads the config from configFile now and at every {@link #reloadConfig()}. */
+	public GhostSessions(Path configFile, PayloadSink sink) {
+		this.configFile = configFile;
 		this.sink = sink;
+		loadConfig();
 	}
 
 	/** Makes sessions the service for a server that has started. */
@@ -69,11 +77,12 @@ public final class GhostSessions {
 	}
 
 	public static GhostSessions get(MinecraftServer server) {
-		GhostSessions sessions = current;
-		if (sessions == null || currentServer != server) {
-			throw new IllegalStateException("ghost sessions not started for this server");
-		}
-		return sessions;
+		return running(server).orElseThrow(() -> new IllegalStateException("ghost sessions not started for this server"));
+	}
+
+	/** The server's service, or empty before it has started and after it has stopped. */
+	public static Optional<GhostSessions> running(MinecraftServer server) {
+		return currentServer == server ? Optional.ofNullable(current) : Optional.empty();
 	}
 
 	/** The player's ghost view, or empty when there is none or the service is not running (for the ChunkMap mixin). */
@@ -168,12 +177,85 @@ public final class GhostSessions {
 			return;
 		}
 		sessions.remove(player.getUUID());
+		healthBeforeHit.remove(player.getUUID());
 		// Vanilla re-applies the body view; its centre differs from ours, so it also sends the centre.
 		chunkMap(player).ghostcam$updateChunkTracking(player);
 		// After the centre: on a smaller radius the client drops what is far from the centre it has then.
 		player.connection.send(new ClientboundSetChunkCacheRadiusPacket(serverViewDistance(player)));
 		entities(player).ghostcam$refreshEntities(player);
 		sendReason(player, reason);
+	}
+
+	/** Ends every session in the zone, once the zone is gone or changed. */
+	public void endZone(String zoneId, String reason) {
+		for (GhostSession session : List.copyOf(sessions.values())) {
+			if (session.zoneId().equals(zoneId)) {
+				end(session.player(), reason);
+			}
+		}
+	}
+
+	public void endAll(String reason) {
+		for (GhostSession session : List.copyOf(sessions.values())) {
+			end(session.player(), reason);
+		}
+	}
+
+	/**
+	 * Reads the config file again. Turning ghost viewing off (also what a broken file does) ends every
+	 * session now; other changes reach a session at its next camera update.
+	 */
+	public ServerConfig reloadConfig() {
+		ServerConfig loaded = loadConfig();
+		if (!loaded.enabled()) {
+			endAll("disabled");
+		}
+		return loaded;
+	}
+
+	private ServerConfig loadConfig() {
+		ServerConfig loaded = ServerConfigFile.load(configFile);
+		config = () -> loaded;
+		return loaded;
+	}
+
+	/** Forgets a player who left; nothing is sent. */
+	void drop(ServerPlayer player) {
+		UUID id = player.getUUID();
+		sessions.computeIfPresent(id, (k, s) -> s.player() == player ? null : s);
+		pending.computeIfPresent(id, (k, p) -> p.player() == player ? null : p);
+		lastReason.computeIfPresent(id, (k, r) -> r.player() == player ? null : r);
+		healthBeforeHit.remove(id);
+	}
+
+	/**
+	 * Ends the session of the player object newPlayer replaced. The level has already sent the new
+	 * body's centre and chunks, so only the radius is left to put back (after the centre, as in end).
+	 */
+	void respawned(ServerPlayer newPlayer) {
+		if (sessions.remove(newPlayer.getUUID()) == null) {
+			return;
+		}
+		newPlayer.connection.send(new ClientboundSetChunkCacheRadiusPacket(serverViewDistance(newPlayer)));
+		sendReason(newPlayer, "respawn");
+	}
+
+	void beforeDamage(ServerPlayer player) {
+		if (sessionOf(player).isPresent()) {
+			healthBeforeHit.put(player.getUUID(), player.getHealth() + player.getAbsorptionAmount());
+		}
+	}
+
+	/** Alerts the viewer to what the hit really took, after armour, effects and the hurt cooldown. */
+	void afterDamage(ServerPlayer player) {
+		Float before = healthBeforeHit.remove(player.getUUID());
+		if (before == null) {
+			return;
+		}
+		float lost = before - (player.getHealth() + player.getAbsorptionAmount());
+		if (lost > 0) {
+			sink.send(player, new BodyDamagedPayload(lost, player.getHealth()));
+		}
 	}
 
 	public Optional<Vec3> cameraOf(ServerPlayer player) {
@@ -203,6 +285,11 @@ public final class GhostSessions {
 			end(player, "client exit");
 			return;
 		}
+		if (player.isDeadOrDying()) {
+			// Updates sent before the client knew of the death; they must not bring the view back.
+			deny(player, session, "death");
+			return;
+		}
 		ServerConfig cfg = config.get();
 		var zones = ZoneStore.get(server).registry();
 		var request = new GhostRequest(player.getUUID(), update.dimension().toString(),
@@ -220,14 +307,16 @@ public final class GhostSessions {
 					grant(player, zone, camera, cfg);
 				}
 			}
-			case Decision.Deny(String reason) -> {
-				if (session != null) {
-					end(player, reason);
-				} else if (!lastReason.containsKey(player.getUUID())
-						|| !lastReason.get(player.getUUID()).reason().equals(reason)) {
-					sendReason(player, reason);
-				}
-			}
+			case Decision.Deny(String reason) -> deny(player, session, reason);
+		}
+	}
+
+	private void deny(ServerPlayer player, GhostSession session, String reason) {
+		if (session != null) {
+			end(player, reason);
+		} else if (!lastReason.containsKey(player.getUUID())
+				|| !lastReason.get(player.getUUID()).reason().equals(reason)) {
+			sendReason(player, reason);
 		}
 	}
 
