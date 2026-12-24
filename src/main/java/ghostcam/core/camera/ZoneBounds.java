@@ -1,0 +1,84 @@
+package ghostcam.core.camera;
+
+import ghostcam.core.geom.Box3i;
+import ghostcam.core.geom.Pos;
+import java.util.List;
+
+/** Keeps the camera inside a zone's boxes: it slides along the edge and crosses between touching boxes. */
+public final class ZoneBounds {
+	/** Below one block, so a step can never jump a gap between boxes. */
+	private static final double STEP = 0.5;
+	/** Upper faces are exclusive, so the camera stops this far inside them. */
+	private static final double INSET = 0.001;
+
+	private ZoneBounds() {
+	}
+
+	/** Where a move from {@code from} to {@code to} ends. From outside, it enters at the point nearest to {@code to}. */
+	public static Pos slide(List<Box3i> boxes, Pos from, Pos to) {
+		var current = holding(boxes, from);
+		if (current == null) {
+			return nearest(boxes, to);
+		}
+		if (current.contains(to)) {
+			return to;
+		}
+		double dx = to.x() - from.x();
+		double dy = to.y() - from.y();
+		double dz = to.z() - from.z();
+		int steps = (int) Math.ceil(Math.sqrt(dx * dx + dy * dy + dz * dz) / STEP);
+		var at = from;
+		for (int i = 0; i < steps; i++) {
+			at = walk(boxes, at, dx / steps, dy / steps, dz / steps);
+		}
+		return at;
+	}
+
+	private static Pos walk(List<Box3i> boxes, Pos at, double dx, double dy, double dz) {
+		var whole = new Pos(at.x() + dx, at.y() + dy, at.z() + dz);
+		if (holding(boxes, whole) != null) {
+			return whole;
+		}
+		at = enter(boxes, at, new Pos(at.x() + dx, at.y(), at.z()));
+		at = enter(boxes, at, new Pos(at.x(), at.y(), at.z() + dz));
+		return enter(boxes, at, new Pos(at.x(), at.y() + dy, at.z()));
+	}
+
+	/** {@code to} if it is in the zone, else the face of the current box on the way there. */
+	private static Pos enter(List<Box3i> boxes, Pos at, Pos to) {
+		return holding(boxes, to) != null ? to : clamp(holding(boxes, at), to);
+	}
+
+	private static Box3i holding(List<Box3i> boxes, Pos p) {
+		for (var box : boxes) {
+			if (box.contains(p)) {
+				return box;
+			}
+		}
+		return null;
+	}
+
+	private static Pos nearest(List<Box3i> boxes, Pos to) {
+		var best = to;
+		double bestDistance = Double.POSITIVE_INFINITY;
+		for (var box : boxes) {
+			var p = clamp(box, to);
+			double dx = p.x() - to.x();
+			double dy = p.y() - to.y();
+			double dz = p.z() - to.z();
+			double distance = dx * dx + dy * dy + dz * dz;
+			if (distance < bestDistance) {
+				best = p;
+				bestDistance = distance;
+			}
+		}
+		return best;
+	}
+
+	private static Pos clamp(Box3i box, Pos p) {
+		return new Pos(
+				Math.clamp(p.x(), box.minX(), box.maxX() + 1 - INSET),
+				Math.clamp(p.y(), box.minY(), box.maxY() + 1 - INSET),
+				Math.clamp(p.z(), box.minZ(), box.maxZ() + 1 - INSET));
+	}
+}
