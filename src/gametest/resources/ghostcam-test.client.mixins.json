@@ -1,0 +1,9 @@
+{
+	"required": true,
+	"package": "ghostcam.test.client.mixin",
+	"compatibilityLevel": "JAVA_25",
+	"client": ["HudProbeMixin", "LevelExtractorProbeMixin"],
+	"injectors": {
+		"defaultRequire": 1
+	}
+}

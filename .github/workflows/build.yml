@@ -28,6 +28,9 @@ jobs:
         run: ./gradlew build
       - name: Game tests
         run: ./gradlew runGameTest
+      # Needs a screen, so it gets a virtual one.
+      - name: Client game tests
+        run: xvfb-run -a ./gradlew runClientGameTest
       - name: Upload mod jar
         uses: actions/upload-artifact@v7
         with:
