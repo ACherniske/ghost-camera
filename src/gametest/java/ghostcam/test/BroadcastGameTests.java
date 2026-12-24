@@ -322,6 +322,28 @@ public class BroadcastGameTests {
 				.thenSucceed();
 	}
 
+	/** The client drops a song only when told: one stopped beside the body would play on after the exit. */
+	@GameTest
+	public void jukeboxStopNearBodyIsSentWhileGhosting(GameTestHelper helper) {
+		Vec3 camera = cameraOf(GhostTestKit.zoneOverTest(helper, new Access.Everyone()));
+		ServerPlayer player = TestPlayers.survivalAt(helper, camera.add(BODY_OFFSET));
+		PacketCapture capture = PacketCapture.of(player);
+		BlockPos near = player.blockPosition().offset(60, 0, 0);
+		BlockPos far = player.blockPosition().offset(70, 0, 0);
+		ghosting(helper, player, camera, capture)
+				.thenExecute(() -> {
+					for (BlockPos at : List.of(near, far)) {
+						helper.getLevel().levelEvent(null, LevelEvent.SOUND_PLAY_JUKEBOX_SONG, at, 0);
+						helper.getLevel().levelEvent(null, LevelEvent.SOUND_STOP_JUKEBOX_SONG, at, 0);
+						helper.getLevel().levelEvent(null, LevelEvent.SOUND_DISPENSER_DISPENSE, at, 0);
+						helper.assertValueEqual(levelEventsAt(capture, at),
+								at == near ? List.of(LevelEvent.SOUND_STOP_JUKEBOX_SONG) : List.of(),
+								at == near ? "level events in the body's range" : "level events beyond the body's range");
+					}
+				})
+				.thenSucceed();
+	}
+
 	/** Command output is gameplay (command blocks read it): it counts bodies in range, as without the mod. */
 	@GameTest
 	public void particleCommandResultFollowsBody(GameTestHelper helper) {
@@ -337,6 +359,29 @@ public class BroadcastGameTests {
 					helper.assertValueEqual(flamesAt(capture, camera), 1L, "particles still sent near the camera");
 					helper.assertValueEqual(run(helper, atBody), 1, "result near the body only");
 					helper.assertValueEqual(run(helper, atCamera.replace(" normal ", " force ")), 1, "forced result within 512 of the body");
+				})
+				.thenSucceed();
+	}
+
+	@GameTest
+	public void playSoundCommandResultFollowsBody(GameTestHelper helper) {
+		Vec3 camera = cameraOf(GhostTestKit.zoneOverTest(helper, new Access.Everyone()));
+		Vec3 body = camera.add(BODY_OFFSET);
+		ServerPlayer player = TestPlayers.survivalAt(helper, body);
+		ServerPlayer plain = TestPlayers.survivalAt(helper, body);
+		PacketCapture capture = PacketCapture.of(player);
+		String play = "playsound block.note_block.harp record ";
+		String both = "@a[name=!nobody,x=%d,y=%d,z=%d,distance=..2] ".formatted(player.getBlockX(), player.getBlockY(), player.getBlockZ());
+		ghosting(helper, player, camera, capture)
+				.thenExecute(() -> {
+					String one = play + player.getScoreboardName() + " ";
+					helper.assertValueEqual(run(helper, one + at(camera)), 0, "result near the camera only");
+					helper.assertValueEqual(notesAt(capture, camera), 1L, "sound still sent near the camera");
+					helper.assertValueEqual(run(helper, one + at(body)), 1, "result near the body only");
+					helper.assertValueEqual(notesAt(capture, body), 0L, "sound near the body not sent");
+					helper.assertValueEqual(run(helper, one + at(camera.add(0, 0, 100)) + " 1 1 0.5"), 1, "minimum volume reaches everyone");
+					helper.assertValueEqual(run(helper, play + both + at(body)), 2, "ghost and plain player beside each other");
+					helper.assertValueEqual(run(helper, play + plain.getScoreboardName() + " " + at(camera)), 0, "plain player out of range");
 				})
 				.thenSucceed();
 	}

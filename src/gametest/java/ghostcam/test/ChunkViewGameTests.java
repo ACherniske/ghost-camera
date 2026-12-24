@@ -13,11 +13,13 @@ import ghostcam.net.ViewGrantedPayload;
 import ghostcam.net.ViewRevokedPayload;
 import ghostcam.server.GhostChunkView;
 import ghostcam.server.GhostSessions;
+import ghostcam.mixin.ChunkMapAccess;
 import ghostcam.test.GhostTestKit.RecordingSink;
 import ghostcam.test.mixin.ChunkSenderAccess;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
+import java.util.concurrent.CompletableFuture;
 import net.fabricmc.fabric.api.gametest.v1.GameTest;
 import net.minecraft.core.BlockPos;
 import net.minecraft.gametest.framework.GameTestHelper;
@@ -90,7 +92,7 @@ public class ChunkViewGameTests {
 			var packets = capture.drain();
 			int radiusAt = indexOf(packets, ClientboundSetChunkCacheRadiusPacket.class);
 			int centreAt = indexOf(packets, ClientboundSetChunkCacheCenterPacket.class);
-			helper.assertTrue(radiusAt >= 0 && centreAt > radiusAt, "radius then centre, got radius@" + radiusAt + " centre@" + centreAt);
+			helper.assertTrue(centreAt >= 0 && radiusAt > centreAt, "centre then radius, got centre@" + centreAt + " radius@" + radiusAt);
 			helper.succeed();
 		});
 	}
@@ -177,8 +179,8 @@ public class ChunkViewGameTests {
 					.map(ClientboundSetChunkCacheCenterPacket.class::cast).toList();
 			helper.assertValueEqual(centre.size(), 1, "centre packets on exit");
 			helper.assertValueEqual(new ChunkPos(centre.getFirst().getX(), centre.getFirst().getZ()), body, "centre on exit");
-			helper.assertTrue(indexOf(packets, ClientboundSetChunkCacheRadiusPacket.class) < indexOf(packets, ClientboundSetChunkCacheCenterPacket.class),
-					"radius before centre on exit");
+			helper.assertTrue(indexOf(packets, ClientboundSetChunkCacheCenterPacket.class) < indexOf(packets, ClientboundSetChunkCacheRadiusPacket.class),
+					"centre before radius on exit");
 			var revoked = RecordingSink.INSTANCE.sentWith(player, ViewRevokedPayload.class);
 			helper.assertValueEqual(revoked.stream().map(GhostTestKit.RecordingSink.Sent::payload).toList(),
 					List.of(new ViewRevokedPayload("client exit")), "revoked payloads");
@@ -347,6 +349,95 @@ public class ChunkViewGameTests {
 		});
 	}
 
+	/**
+	 * What the client keeps of the chunks it was sent (ClientChunkCache): a square around the centre, and
+	 * a new radius throws away every chunk outside the square around the centre it has at that moment.
+	 */
+	private static final class ClientChunks {
+		private final Set<ChunkPos> kept;
+		private int range;
+		private ChunkPos centre;
+
+		ClientChunks(Set<ChunkPos> sent, int radius, ChunkPos centre) {
+			this.kept = new HashSet<>(sent);
+			this.range = range(radius);
+			this.centre = centre;
+		}
+
+		private static int range(int radius) {
+			return Math.max(2, radius) + 3;
+		}
+
+		void receive(Packet<?> packet) {
+			switch (packet) {
+				case ClientboundSetChunkCacheCenterPacket p -> centre = new ChunkPos(p.getX(), p.getZ());
+				case ClientboundSetChunkCacheRadiusPacket p -> {
+					if (range != range(p.getRadius())) {
+						range = range(p.getRadius());
+						kept.removeIf(c -> c.getChessboardDistance(centre) > range);
+					}
+				}
+				case ClientboundForgetLevelChunkPacket p -> kept.remove(p.pos());
+				default -> {
+				}
+			}
+		}
+	}
+
+	/** A zone 40x40 chunks wide (radius 20, twice the view distance), dy blocks above the test: it covers other tests too. */
+	private static Zone wideZone(GameTestHelper helper, int dy) {
+		BlockPos o = helper.absolutePos(BlockPos.ZERO);
+		return GhostTestKit.zone(helper, Box3i.of(o.getX(), o.getY() + dy, o.getZ(), o.getX() + 639, o.getY() + dy + 1, o.getZ() + 639),
+				new Access.Everyone());
+	}
+
+	/** Enters the wide zone, then leaves its view by leave: the client must still have every chunk both views share. */
+	private static void sharedChunksSurvive(GameTestHelper helper, ServerPlayer player, GhostSessions sessions, Zone wide, Runnable leave) {
+		PacketCapture capture = PacketCapture.of(player);
+		enter(sessions, player, wide);
+		helper.startSequence()
+				.thenIdle(1)
+				.thenExecute(() -> {
+					var granted = (ViewGrantedPayload) RecordingSink.INSTANCE.sentWith(player, ViewGrantedPayload.class).getFirst().payload();
+					helper.assertValueEqual(granted.mode(), ViewMode.WHOLE_ZONE, "wide zone's mode");
+					Set<ChunkPos> before = tracked(player.getChunkTrackingView());
+					// As if every chunk had been sent, so the server forgets with packets.
+					((ChunkSenderAccess) player.connection.chunkSender).ghostcamtest$pendingChunks().clear();
+					capture.drain();
+					ClientChunks client = new ClientChunks(before, granted.radius(), new ChunkPos(granted.centerX(), granted.centerZ()));
+					leave.run();
+					sessions.tick(helper.getLevel().getServer());
+					capture.drain().forEach(client::receive);
+					Set<ChunkPos> shared = tracked(player.getChunkTrackingView());
+					helper.assertFalse(shared.equals(before), "view changed");
+					shared.retainAll(before);
+					helper.assertFalse(shared.isEmpty(), "views share chunks");
+					shared.removeAll(client.kept);
+					helper.assertValueEqual(shared.size(), 0, "chunks the server counts as sent but the client threw away");
+				})
+				.thenSucceed();
+	}
+
+	@GameTest
+	public void exitFromWideZoneKeepsChunksAroundBody(GameTestHelper helper) {
+		GhostSessions sessions = GhostTestKit.sessions(helper);
+		Zone wide = wideZone(helper, 186);
+		ServerPlayer player = TestPlayers.survivalAt(helper, Vec3.atBottomCenterOf(helper.absolutePos(new BlockPos(1, 1, 1))));
+		sharedChunksSurvive(helper, player, sessions, wide,
+				() -> submit(sessions, player, centerX(wide), centerY(wide), centerZ(wide), false));
+	}
+
+	@GameTest
+	public void switchFromWideZoneKeepsSharedChunks(GameTestHelper helper) {
+		GhostSessions sessions = GhostTestKit.sessions(helper);
+		Zone wide = wideZone(helper, 190);
+		BlockPos o = helper.absolutePos(BlockPos.ZERO);
+		Zone corner = GhostTestKit.zone(helper, Box3i.of(o.getX(), o.getY() + 193, o.getZ(), o.getX() + 7, o.getY() + 194, o.getZ() + 7),
+				new Access.Everyone());
+		ServerPlayer player = viewerFor(helper, corner);
+		sharedChunksSurvive(helper, player, sessions, wide, () -> enter(sessions, player, corner));
+	}
+
 	/** Runs alone in its own batch: it changes the server-wide view distance (put back when it ends). */
 	@GameTest(environment = "ghostcam-test:view_distance")
 	public void viewDistanceChangeKeepsGhostViews(GameTestHelper helper) {
@@ -404,6 +495,38 @@ public class ChunkViewGameTests {
 			helper.assertTrue(plain.connection.chunkSender.isPending(never), "a plain player's queue is left to vanilla");
 			helper.succeed();
 		});
+	}
+
+	/** Loaded but waiting for light: nothing would queue the chunk again, so it must stay queued. */
+	@GameTest(maxTicks = 200)
+	public void chunkWaitingForLightStaysPendingForGhostViewer(GameTestHelper helper) {
+		GhostSessions sessions = GhostTestKit.sessions(helper);
+		Zone zone = GhostTestKit.zoneOverTest(helper, new Access.Everyone());
+		ServerPlayer ghost = viewerFor(helper, zone);
+		// Far from every other test: until the light is done, nobody is sent this chunk.
+		BlockPos lonely = helper.absolutePos(new BlockPos(1, 1, 3000));
+		ChunkPos chunk = ChunkPos.containing(lonely);
+		GhostTestKit.forceChunk(helper, chunk);
+		CompletableFuture<Void> light = new CompletableFuture<>();
+		TestPlayers.atEnd(helper, () -> light.complete(null));
+		enter(sessions, ghost, zone);
+		var chunkMap = helper.getLevel().getChunkSource().chunkMap;
+		var sender = ghost.connection.chunkSender;
+		helper.startSequence()
+				.thenWaitUntil(() -> helper.assertTrue(chunkMap.getChunkToSend(chunk.pack()) != null, "far chunk ready"))
+				.thenExecute(() -> {
+					helper.assertTrue(sessions.viewOf(ghost).isPresent(), "granted first");
+					((ChunkMapAccess) chunkMap).ghostcam$getVisibleChunkIfPresent(chunk.pack()).addSendDependency(light);
+					((ChunkSenderAccess) sender).ghostcamtest$pendingChunks().add(chunk.pack());
+					sender.onChunkBatchReceivedByClient(64f);
+					sender.sendNextChunks(ghost);
+					helper.assertTrue(sender.isPending(chunk.pack()), "chunk waiting for light stays in the queue");
+					light.complete(null);
+					sender.onChunkBatchReceivedByClient(64f);
+					sender.sendNextChunks(ghost);
+					helper.assertFalse(sender.isPending(chunk.pack()), "chunk sent once its light is done");
+				})
+				.thenSucceed();
 	}
 
 	@GameTest

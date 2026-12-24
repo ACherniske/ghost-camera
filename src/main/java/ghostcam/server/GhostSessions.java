@@ -168,9 +168,10 @@ public final class GhostSessions {
 			return;
 		}
 		sessions.remove(player.getUUID());
-		player.connection.send(new ClientboundSetChunkCacheRadiusPacket(serverViewDistance(player)));
 		// Vanilla re-applies the body view; its centre differs from ours, so it also sends the centre.
 		chunkMap(player).ghostcam$updateChunkTracking(player);
+		// After the centre: on a smaller radius the client drops what is far from the centre it has then.
+		player.connection.send(new ClientboundSetChunkCacheRadiusPacket(serverViewDistance(player)));
 		entities(player).ghostcam$refreshEntities(player);
 		sendReason(player, reason);
 	}
@@ -250,8 +251,10 @@ public final class GhostSessions {
 		}
 		int radius = radius(plan, serverViewDistance);
 		lastReason.remove(player.getUUID());
-		player.connection.send(new ClientboundSetChunkCacheRadiusPacket(radius));
+		// Centre first: on a smaller radius the client drops what is far from the centre it has then, and
+		// chunks shared with the previous view are not sent again.
 		player.connection.send(new ClientboundSetChunkCacheCenterPacket(centre.x(), centre.z()));
+		player.connection.send(new ClientboundSetChunkCacheRadiusPacket(radius));
 		sessions.put(player.getUUID(),
 				new GhostSession(player, zone.id(), player.level().dimension(), camera, plan, view, radius));
 		chunkMap(player).ghostcam$applyChunkTrackingView(player, view);
