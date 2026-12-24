@@ -80,16 +80,16 @@ Leave Freecam and run `/ghostcam view off` before you walk again. While viewing,
 
 | Check | Do | Expect | A wrong result means |
 |---|---|---|---|
-| E1: far zone visible | Look around the zone, then go past its edge | The whole zone is drawn, with some ground around it | Nothing there: Bot1 isn't keeping it loaded, or the chunks aren't sent. Holes that stay: chunks lost on the way |
+| E1: far zone visible | Look around the zone, then go past its edge | The whole zone is drawn, with one chunk of ground around it. Farther out the ground vanishes (only entities stay) and comes back when you return: Minecraft draws nothing from a chunk it does not have. Sodium still draws it | Nothing there: Bot1 isn't keeping it loaded, or the chunks aren't sent. Holes that stay: chunks lost on the way |
 | E3: entities | `/player Bot1 move forward`, then `stop`. Put a mob near the camera point and leave it still | Bot1 moves smoothly. The still mob shows within about a second of its chunk | Missing: entities are still chosen from the body. Jerky: updates arrive late |
-| E4: sounds and particles | Walk Bot1 past the camera point. Then `/particle minecraft:flame <X Y Z> 1 1 1 0 50` | You see the flames. You hear the steps if your Freecam is near them | No flames: particles are still measured from the body. The command may say nobody saw them; that is on purpose, its answer follows the body |
+| E4: sounds and particles | Walk Bot1 past the camera point. Then `/particle minecraft:flame <X Y Z> 1 1 1 0 50` | You see the flames if your Freecam is within 32 blocks. You hear the steps within 16 | No flames: particles are still measured from the body. The command may say nobody saw them; that is on purpose, its answer follows the body |
 | E5: spawner stays asleep | Before viewing, place a spawner with a mob in it, 5 blocks from the camera point and over 16 from Bot1. View for two minutes | None of its mobs appear | The camera counts as a player: a gameplay bug, stop and report it |
 | E5: camera loads nothing | While viewing, run `/player Bot1 kill`, wait a minute, then `/execute if loaded <X Y Z>`. Also `/forceload query` | `Test failed`, and no forced chunks | `Test passed`: something keeps the chunks loaded. Check that no one is near, and that it isn't the world spawn |
 | E6: Lithium | Nothing extra: the dev server always loads it | All the checks above pass with it | If one fails, repeat it without Lithium to see which mod is at fault |
 | E7: memory | Note the memory on the F3 screen before viewing and after two minutes in a zone of 640 by 640 blocks, with four fake runners spread out so most of it is loaded | A clear rise at first, then steady | Still climbing: chunks are not released. Note the numbers; they decide `wholeZoneMaxChunks` |
 | E9: Sodium | Restart the client with `-Pwith_sodium` and repeat E1 and E3 | Same as without | Holes or missing far chunks: Sodium limits what is drawn |
 
-Also worth a look: start a jukebox in the zone, far from the camera. If "Now playing" shows on your screen, note it.
+Known: a jukebox started anywhere in the zone shows "Now playing" on your screen, however far it is from the camera.
 
 ## Audio without a microphone
 
