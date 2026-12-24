@@ -31,6 +31,10 @@ public final class GhostLifecycle {
 			forPlayer(entity, player -> GhostSessions.get(player.level().getServer()).beforeDamage(player));
 			return true;
 		});
+		ServerLivingEntityEvents.ALLOW_DEATH.register((entity, source, amount) -> {
+			forPlayer(entity, player -> GhostSessions.get(player.level().getServer()).lethalDamage(player));
+			return true;
+		});
 		ServerLivingEntityEvents.AFTER_DAMAGE.register((entity, source, baseDamage, damage, blocked) ->
 				forPlayer(entity, player -> GhostSessions.get(player.level().getServer()).afterDamage(player)));
 	}

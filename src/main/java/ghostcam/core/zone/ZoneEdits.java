@@ -18,6 +18,9 @@ import java.util.regex.Pattern;
 public final class ZoneEdits {
 	private static final Pattern ID = Pattern.compile("[a-z0-9_-]{1,32}");
 
+	/** Every box is walked again at each grant, so a zone may not collect them without end. */
+	public static final int MAX_BOXES = 64;
+
 	private ZoneEdits() {}
 
 	public sealed interface Result {
@@ -56,6 +59,9 @@ public final class ZoneEdits {
 		Zone old = existing.get();
 		if (!Permissions.canEdit(by, old)) {
 			return rejected("not permitted");
+		}
+		if (old.boxes().size() >= MAX_BOXES) {
+			return rejected("too many boxes");
 		}
 		var boxes = new ArrayList<>(old.boxes());
 		boxes.add(box);

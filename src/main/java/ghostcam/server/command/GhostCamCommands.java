@@ -7,6 +7,7 @@ import com.mojang.brigadier.arguments.StringArgumentType;
 import com.mojang.brigadier.builder.LiteralArgumentBuilder;
 import com.mojang.brigadier.context.CommandContext;
 import com.mojang.brigadier.exceptions.CommandSyntaxException;
+import com.mojang.brigadier.exceptions.SimpleCommandExceptionType;
 import ghostcam.core.geom.Box3i;
 import ghostcam.core.rules.GhostSessionPolicy.Decision;
 import ghostcam.core.view.ChunkPlanner;
@@ -33,6 +34,9 @@ import net.minecraft.world.phys.Vec3;
  * permissions allow; only reload, and removing someone else's zone, need an admin.
  */
 public final class GhostCamCommands {
+	private static final SimpleCommandExceptionType OTHER_DIMENSION =
+			new SimpleCommandExceptionType(Component.literal("Run this in the dimension you are in"));
+
 	private GhostCamCommands() {
 	}
 
@@ -60,7 +64,7 @@ public final class GhostCamCommands {
 	}
 
 	private static int createZone(CommandContext<CommandSourceStack> c) throws CommandSyntaxException {
-		ServerPlayer player = c.getSource().getPlayerOrException();
+		ServerPlayer player = playerInTheirDimension(c.getSource());
 		var result = ZoneEdits.create(zones(c).registry(), sessions(c.getSource()).config(), player.getUUID(), id(c),
 				player.level().dimension().identifier().toString(), box(c));
 		return switch (result) {
@@ -71,7 +75,7 @@ public final class GhostCamCommands {
 	}
 
 	private static int addBox(CommandContext<CommandSourceStack> c) throws CommandSyntaxException {
-		ServerPlayer player = c.getSource().getPlayerOrException();
+		ServerPlayer player = playerInTheirDimension(c.getSource());
 		GhostSessions sessions = sessions(c.getSource());
 		var result = ZoneEdits.addBox(zones(c).registry(), sessions.config(), player.getUUID(), id(c), box(c));
 		return switch (result) {
@@ -111,7 +115,7 @@ public final class GhostCamCommands {
 
 	/** The answer comes when the server decides, at the end of this tick. */
 	private static int view(CommandSourceStack source, Vec3 pos) throws CommandSyntaxException {
-		ServerPlayer player = source.getPlayerOrException();
+		ServerPlayer player = playerInTheirDimension(source);
 		var update = new CameraUpdatePayload(true, pos.x, pos.y, pos.z, 0f, 0f, player.level().dimension().identifier(),
 				OptionalInt.empty(), AudioMode.CAMERA);
 		sessions(source).submit(player, update, decision -> {
@@ -124,14 +128,20 @@ public final class GhostCamCommands {
 	}
 
 	private static int viewOff(CommandSourceStack source) throws CommandSyntaxException {
-		ServerPlayer player = source.getPlayerOrException();
-		GhostSessions sessions = sessions(source);
-		if (sessions.viewOf(player).isEmpty()) {
+		if (!sessions(source).exit(source.getPlayerOrException())) {
 			return failed(source, "You are not in ghost view");
 		}
-		sessions.end(player, "client exit");
 		reply(source, "Ghost view off");
 		return 1;
+	}
+
+	/** For commands with positions: "execute in" would measure them in a dimension the player is not in. */
+	private static ServerPlayer playerInTheirDimension(CommandSourceStack source) throws CommandSyntaxException {
+		ServerPlayer player = source.getPlayerOrException();
+		if (source.getLevel() != player.level()) {
+			throw OTHER_DIMENSION.create();
+		}
+		return player;
 	}
 
 	private static int reload(CommandSourceStack source) {

@@ -54,12 +54,12 @@ Players don't need op, except where noted. The server config (`config/ghostcam-s
 | Command | What it does |
 |---|---|
 | `/ghostcam zone create <id> <from> <to>` | Makes a zone from two corner blocks, in your dimension. You own it. |
-| `/ghostcam zone addbox <id> <from> <to>` | Adds a box to your zone. Players viewing it get the new part at once. |
+| `/ghostcam zone addbox <id> <from> <to>` | Adds a box to your zone. Players viewing it get the new part at once. A zone holds up to 64 boxes. |
 | `/ghostcam zone remove <id>` | Removes your zone and ends its views. Op and the console can remove any zone. |
 | `/ghostcam zone list` | Lists every zone with its size. |
 | `/ghostcam view <x y z>` | Puts the server's camera there, if it is in a zone. |
 | `/ghostcam view off` | Back to your body. |
-| `/ghostcam reload` | Op only: reads the config file again. A file with a mistake turns ghost viewing off. |
+| `/ghostcam reload` | Op only: reads the config file again and applies it to active views too. A file with a mistake turns ghost viewing off. |
 
 ## Trying ghost view in game
 

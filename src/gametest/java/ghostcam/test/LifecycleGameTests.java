@@ -6,10 +6,14 @@ import static ghostcam.test.GhostTestKit.centerZ;
 import static ghostcam.test.GhostTestKit.submit;
 
 import ghostcam.core.geom.Box3i;
+import ghostcam.core.rules.GhostSessionPolicy.Decision;
 import ghostcam.core.zone.Access;
+import ghostcam.core.zone.AudioMode;
 import ghostcam.core.zone.Zone;
 import ghostcam.core.zone.ZoneEdits;
 import ghostcam.net.BodyDamagedPayload;
+import ghostcam.net.CameraUpdatePayload;
+import ghostcam.net.ViewGrantedPayload;
 import ghostcam.net.ViewRevokedPayload;
 import ghostcam.server.GhostSessions;
 import ghostcam.server.ZoneStore;
@@ -19,7 +23,9 @@ import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.List;
+import java.util.OptionalInt;
 import java.util.Set;
 import net.fabricmc.fabric.api.gametest.v1.GameTest;
 import net.fabricmc.loader.api.FabricLoader;
@@ -35,10 +41,13 @@ import net.minecraft.network.protocol.game.ServerboundPlayerLoadedPacket;
 import net.minecraft.server.level.ChunkTrackingView;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.InteractionHand;
 import net.minecraft.world.effect.MobEffectInstance;
 import net.minecraft.world.effect.MobEffects;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.ai.attributes.Attributes;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.phys.Vec3;
 
@@ -149,6 +158,54 @@ public class LifecycleGameTests {
 					helper.assertValueEqual(sessions.activeCount(), before - 1, "sessions after the respawn");
 					assertEnded(helper, sessions, respawned, "respawn");
 					assertRadiusRestoredAfterCentre(helper, capture.drain());
+				})
+				.thenSucceed();
+	}
+
+	/**
+	 * The first exit from the End: the body leaves the world at once, but the respawn only comes when the
+	 * player closes the credits. The view must end by then, and not in silence.
+	 */
+	@GameTest
+	public void endCreditsEndGhostView(GameTestHelper helper) {
+		GhostSessions sessions = GhostTestKit.sessions(helper);
+		Zone zone = GhostTestKit.zoneOverTest(helper, new Access.Everyone());
+		ServerPlayer player = viewerFor(helper, zone);
+		PacketCapture capture = PacketCapture.of(player);
+		ghosting(helper, sessions, player, zone)
+				.thenExecute(() -> {
+					capture.drain();
+					player.showEndCredits();
+				})
+				.thenIdle(1)
+				.thenExecute(() -> {
+					helper.assertTrue(sessions.viewOf(player).isEmpty(), "session ended during the credits");
+					helper.assertValueEqual(revoked(player), List.of(new ViewRevokedPayload("respawn")), "revoked payloads");
+					List<Packet<?>> packets = capture.drain();
+					helper.assertValueEqual(packets.stream().filter(ClientboundSetChunkCacheRadiusPacket.class::isInstance)
+							.map(p -> ((ClientboundSetChunkCacheRadiusPacket) p).getRadius()).toList(),
+							List.of(TestServerSetup.VIEW_DISTANCE), "radius restored");
+					helper.assertTrue(packets.stream().noneMatch(ClientboundSetChunkCacheCenterPacket.class::isInstance),
+							"a body out of the world gets no chunk view");
+					ServerPlayer respawned = helper.getLevel().getServer().getPlayerList()
+							.respawn(player, true, Entity.RemovalReason.CHANGED_DIMENSION);
+					TestPlayers.replaced(helper, player, respawned);
+					assertEnded(helper, sessions, respawned, "respawn");
+				})
+				.thenSucceed();
+	}
+
+	/** The zone changes between the body leaving the world and the end of that tick. */
+	@GameTest
+	public void bodyOutOfTheWorldIsNotGrantedAgain(GameTestHelper helper) {
+		GhostSessions sessions = GhostTestKit.sessions(helper);
+		Zone zone = GhostTestKit.zoneOverTest(helper, new Access.Everyone());
+		ServerPlayer player = viewerFor(helper, zone);
+		ghosting(helper, sessions, player, zone)
+				.thenExecute(() -> {
+					player.showEndCredits();
+					sessions.refreshZone(zone);
+					helper.assertValueEqual(RecordingSink.INSTANCE.sentTo(player, ViewGrantedPayload.class).size(), 1, "grants");
 				})
 				.thenSucceed();
 	}
@@ -292,6 +349,45 @@ public class LifecycleGameTests {
 				.thenSucceed();
 	}
 
+	/** The totem heals the body before the hit is over; the alert must still tell that it took everything. */
+	@GameTest
+	public void totemPopSendsAlert(GameTestHelper helper) {
+		GhostSessions sessions = GhostTestKit.sessions(helper);
+		Zone zone = GhostTestKit.zoneOverTest(helper, new Access.Everyone());
+		ServerPlayer player = viewerFor(helper, zone);
+		player.setItemInHand(InteractionHand.OFF_HAND, new ItemStack(Items.TOTEM_OF_UNDYING));
+		player.setHealth(5f);
+		ghosting(helper, sessions, player, zone)
+				.thenExecute(() -> {
+					ServerLevel level = helper.getLevel();
+					player.hurtServer(level, level.damageSources().generic(), 10f);
+					helper.assertTrue(player.getOffhandItem().isEmpty() && !player.isDeadOrDying(), "the totem saved the body");
+					helper.assertValueEqual(alerts(player), List.of(new BodyDamagedPayload(5f, 1f)), "alerts");
+					helper.assertTrue(sessions.viewOf(player).isPresent(), "session kept");
+				})
+				.thenSucceed();
+	}
+
+	/** A hit inside the hurt cooldown is dropped halfway; what was noted for it must not outlive the view. */
+	@GameTest
+	public void noAlertAfterTheViewEnded(GameTestHelper helper) {
+		GhostSessions sessions = GhostTestKit.sessions(helper);
+		Zone zone = GhostTestKit.zoneOverTest(helper, new Access.Everyone());
+		ServerPlayer player = viewerFor(helper, zone);
+		ghosting(helper, sessions, player, zone)
+				.thenExecute(() -> {
+					ServerLevel level = helper.getLevel();
+					helper.assertTrue(player.hurtServer(level, level.damageSources().generic(), 2f), "first hit lands");
+					helper.assertFalse(player.hurtServer(level, level.damageSources().generic(), 1f), "second is in the cooldown");
+					ServerPlayer respawned = level.getServer().getPlayerList().respawn(player, false, Entity.RemovalReason.KILLED);
+					TestPlayers.replaced(helper, player, respawned);
+					respawned.connection.handleAcceptPlayerLoad(new ServerboundPlayerLoadedPacket());
+					helper.assertTrue(respawned.hurtServer(respawned.level(), level.damageSources().generic(), 8f), "new body was hurt");
+					helper.assertValueEqual(alerts(respawned).size(), 1, "alerts: only the one while viewing");
+				})
+				.thenSucceed();
+	}
+
 	/** Resistance V takes off all of it: the body was hit but not damaged. */
 	@GameTest
 	public void harmlessHitSendsNoAlert(GameTestHelper helper) {
@@ -305,6 +401,34 @@ public class LifecycleGameTests {
 					helper.assertTrue(player.hurtServer(level, level.damageSources().cactus(), 2f), "body was hit");
 					helper.assertValueEqual(player.getHealth(), 20f, "health");
 					helper.assertValueEqual(alerts(player), List.of(), "alerts");
+				})
+				.thenSucceed();
+	}
+
+	/** Whoever asked gets an answer, whichever way the player goes before the tick. */
+	@GameTest
+	public void leavingAnswersTheWaitingUpdate(GameTestHelper helper) {
+		GhostSessions sessions = GhostTestKit.sessions(helper);
+		Zone zone = GhostTestKit.zoneOverTest(helper, new Access.Everyone());
+		ServerPlayer closing = viewerFor(helper, zone);
+		ServerPlayer removed = viewerFor(helper, zone);
+		List<Decision> toClosing = new ArrayList<>();
+		List<Decision> toRemoved = new ArrayList<>();
+		var update = new CameraUpdatePayload(true, centerX(zone), centerY(zone), centerZ(zone), 0f, 0f,
+				helper.getLevel().dimension().identifier(), OptionalInt.empty(), AudioMode.CAMERA);
+		sessions.submit(closing, update, toClosing::add);
+		sessions.submit(removed, update, toRemoved::add);
+		Connection connection = ((CommonListenerAccess) closing.connection).ghostcamtest$connection();
+		connection.disconnect(Component.literal("test"));
+		connection.handleDisconnection();
+		helper.assertValueEqual(toClosing, List.of(new Decision.Deny("player left")), "answer at the disconnect");
+		// Still connected, so there is no disconnect event: only the tick can notice.
+		removed.showEndCredits();
+		helper.startSequence()
+				.thenIdle(1)
+				.thenExecute(() -> {
+					helper.assertValueEqual(toRemoved, List.of(new Decision.Deny("player left")), "answer at the tick");
+					helper.assertValueEqual(toClosing.size(), 1, "answers to the first");
 				})
 				.thenSucceed();
 	}

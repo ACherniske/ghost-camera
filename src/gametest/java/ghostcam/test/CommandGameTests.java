@@ -4,6 +4,7 @@ import ghostcam.core.geom.Box3i;
 import ghostcam.core.geom.ChunkXZ;
 import ghostcam.core.rules.ServerConfig;
 import ghostcam.core.view.ChunkPlanner;
+import ghostcam.core.view.ViewMode;
 import ghostcam.core.zone.Access;
 import ghostcam.core.zone.Zone;
 import ghostcam.net.ViewGrantedPayload;
@@ -31,6 +32,7 @@ import net.minecraft.network.protocol.common.ClientboundCustomPayloadPacket;
 import net.minecraft.network.protocol.game.ClientboundSystemChatPacket;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.level.Level;
 import net.minecraft.world.phys.Vec3;
 
 /** The /ghostcam commands, run as mock players, who are not op. Replies are read from the player's chat packets. */
@@ -243,6 +245,144 @@ public class CommandGameTests {
 				})
 				.thenIdle(1)
 				.thenExecute(() -> helper.assertValueEqual(replies(player), List.of("No ghost view: outside zone"), "second reply"))
+				.thenSucceed();
+	}
+
+	/** Both in one tick: the view must not come on after the player turned it off. */
+	@GameTest
+	public void viewOffCancelsAViewFromTheSameTick(GameTestHelper helper) {
+		GhostSessions sessions = GhostTestKit.sessions(helper);
+		Zone zone = GhostTestKit.zoneOverTest(helper, new Access.Everyone());
+		ServerPlayer player = farPlayer(helper);
+		replies(player);
+		run(player, "view " + centre(zone.boxes().getFirst()));
+		run(player, "view off");
+		helper.assertValueEqual(replies(player), List.of("No ghost view: cancelled", "Ghost view off"), "replies");
+		helper.startSequence()
+				.thenIdle(2)
+				.thenExecute(() -> {
+					helper.assertTrue(sessions.viewOf(player).isEmpty(), "still off");
+					helper.assertValueEqual(replies(player), List.of(), "later replies");
+				})
+				.thenSucceed();
+	}
+
+	@GameTest
+	public void everyViewCommandIsAnswered(GameTestHelper helper) {
+		GhostTestKit.sessions(helper);
+		Zone zone = GhostTestKit.zoneOverTest(helper, new Access.Everyone());
+		ServerPlayer player = farPlayer(helper);
+		replies(player);
+		run(player, "view " + centre(box(helper, 0, ADD_BOX_Y + 100_000)));
+		run(player, "view " + centre(zone.boxes().getFirst()));
+		helper.startSequence()
+				.thenIdle(1)
+				.thenExecute(() -> helper.assertValueEqual(replies(player),
+						List.of("No ghost view: replaced by a newer one", "Ghost view on in zone " + zone.id()), "replies"))
+				.thenSucceed();
+	}
+
+	/** "execute in" moves the coordinates to another dimension, but not the player whose dimension the zone gets. */
+	@GameTest
+	public void commandsRefuseAnotherDimensionsCoordinates(GameTestHelper helper) {
+		GhostSessions sessions = GhostTestKit.sessions(helper);
+		ServerPlayer player = farPlayer(helper);
+		CommandSourceStack elsewhere = player.createCommandSourceStack().withLevel(server(helper).getLevel(Level.NETHER));
+		List<String> refused = List.of("Run this in the dimension you are in");
+		String id = freshId(helper);
+		Box3i box = box(helper, 0, 0);
+		replies(player);
+		run(elsewhere, "zone create " + id + " " + corners(box));
+		helper.assertTrue(store(helper).registry().get(id).isEmpty(), "no zone made");
+		helper.assertValueEqual(replies(player), refused, "reply to create");
+		run(player, "zone create " + id + " " + corners(box));
+		replies(player);
+		run(elsewhere, "zone addbox " + id + " " + corners(box));
+		helper.assertValueEqual(store(helper).registry().get(id).orElseThrow().boxes(), List.of(box), "boxes");
+		helper.assertValueEqual(replies(player), refused, "reply to addbox");
+		run(elsewhere, "view " + centre(box));
+		helper.assertValueEqual(replies(player), refused, "reply to view");
+		helper.startSequence()
+				.thenIdle(1)
+				.thenExecute(() -> helper.assertTrue(sessions.viewOf(player).isEmpty(), "no view"))
+				.thenSucceed();
+	}
+
+	@GameTest
+	public void consoleRemovesZonesButCannotOwnOne(GameTestHelper helper) {
+		GhostTestKit.sessions(helper);
+		Zone zone = GhostTestKit.zoneOverTest(helper, new Access.Everyone());
+		CommandSourceStack console = server(helper).createCommandSourceStack();
+		String id = freshId(helper);
+		run(console, "zone create " + id + " " + corners(box(helper, 0, ADD_BOX_Y)));
+		helper.assertTrue(store(helper).registry().get(id).isEmpty(), "no zone without a player to own it");
+		runAndExpectSave(helper, console, "zone remove " + zone.id());
+		helper.assertTrue(store(helper).registry().get(zone.id()).isEmpty(), "zone removed");
+		helper.succeed();
+	}
+
+	/** The zone grows past wholeZoneMaxChunks while someone views it. */
+	@GameTest
+	public void addBoxCanTurnAViewIntoStreaming(GameTestHelper helper) {
+		GhostSessions sessions = GhostTestKit.sessions(helper);
+		ServerPlayer owner = farPlayer(helper);
+		String id = freshId(helper);
+		Box3i first = box(helper, 0, ADD_BOX_Y + 20_000);
+		Box3i far = box(helper, 1200, ADD_BOX_Y + 20_000);
+		run(owner, "zone create " + id + " " + corners(first));
+		run(owner, "view " + centre(first));
+		helper.startSequence()
+				.thenIdle(1)
+				.thenExecute(() -> {
+					helper.assertTrue(sessions.viewOf(owner).isPresent(), "granted first");
+					run(owner, "zone addbox " + id + " " + corners(far));
+					var grants = RecordingSink.INSTANCE.sentTo(owner, ViewGrantedPayload.class);
+					helper.assertValueEqual(grants.stream().map(ViewGrantedPayload::mode).toList(),
+							List.of(ViewMode.WHOLE_ZONE, ViewMode.STREAMING), "modes");
+					helper.assertValueEqual(grants.getLast().radius(), TestServerSetup.VIEW_DISTANCE, "radius");
+					var view = owner.getChunkTrackingView();
+					helper.assertTrue(view.contains(Math.floorDiv(first.minX() + 4, 16), Math.floorDiv(first.minZ() + 4, 16), true), "camera's chunk kept");
+					helper.assertFalse(view.contains(Math.floorDiv(far.minX() + 4, 16), Math.floorDiv(far.minZ() + 4, 16), true), "far box not in view");
+				})
+				.thenSucceed();
+	}
+
+	/** A viewer by command sends one update only, so the reload itself must reach them. Alone in its batch: it changes the config. */
+	@GameTest(environment = "ghostcam-test:reload_viewers")
+	public void reloadReachesViewersWhoStandStill(GameTestHelper helper) {
+		GhostSessions sessions = GhostTestKit.sessions(helper);
+		Path file = FabricLoader.getInstance().getConfigDir().resolve("ghostcam-server.json");
+		String original = read(file);
+		TestPlayers.atEnd(helper, () -> {
+			write(file, original);
+			sessions.reloadConfig();
+		});
+		BlockPos o = helper.absolutePos(BlockPos.ZERO);
+		Zone zone = GhostTestKit.zone(helper, Box3i.of(o.getX(), o.getY() + ADD_BOX_Y, o.getZ(), o.getX() + 63, o.getY() + ADD_BOX_Y + 7, o.getZ() + 63),
+				new Access.Everyone());
+		ServerPlayer kept = farPlayer(helper);
+		ServerPlayer excluded = farPlayer(helper);
+		run(kept, "view " + centre(zone.boxes().getFirst()));
+		run(excluded, "view " + centre(zone.boxes().getFirst()));
+		String onlyKept = "\"useGhost\": [\"" + kept.getUUID() + "\"]";
+		helper.startSequence()
+				.thenIdle(1)
+				.thenExecute(() -> {
+					helper.assertTrue(sessions.viewOf(kept).isPresent() && sessions.viewOf(excluded).isPresent(), "both granted first");
+					Vec3 camera = sessions.cameraOf(kept).orElseThrow();
+					write(file, "{" + onlyKept + "}");
+					run(asAdmin(kept), "reload");
+					helper.assertTrue(sessions.viewOf(excluded).isEmpty(), "excluded viewer's view ended");
+					helper.assertValueEqual(RecordingSink.INSTANCE.sentTo(excluded, ViewRevokedPayload.class),
+							List.of(new ViewRevokedPayload("not permitted")), "reason");
+					helper.assertValueEqual(RecordingSink.INSTANCE.sentTo(kept, ViewGrantedPayload.class).size(), 1, "grants while nothing changed");
+					write(file, "{" + onlyKept + ", \"wholeZoneMaxChunks\": 1}");
+					run(asAdmin(kept), "reload");
+					helper.assertValueEqual(RecordingSink.INSTANCE.sentTo(kept, ViewGrantedPayload.class).stream()
+							.map(ViewGrantedPayload::mode).toList(), List.of(ViewMode.WHOLE_ZONE, ViewMode.STREAMING), "modes");
+					helper.assertValueEqual(sessions.cameraOf(kept).orElseThrow(), camera, "camera kept");
+					helper.assertTrue(RecordingSink.INSTANCE.sentTo(kept, ViewRevokedPayload.class).isEmpty(), "never revoked");
+				})
 				.thenSucceed();
 	}
 

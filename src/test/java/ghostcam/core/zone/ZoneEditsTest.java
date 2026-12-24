@@ -82,6 +82,17 @@ class ZoneEditsTest {
 		assertEquals(List.of(SMALL), registry.get("a").orElseThrow().boxes());
 	}
 
+	/** Every box costs time at each grant, even one that adds nothing. */
+	@Test
+	void addBoxRejectsMoreThan64Boxes() {
+		created("a", SMALL);
+		for (int i = 2; i <= 64; i++) {
+			assertInstanceOf(ZoneEdits.Result.Ok.class, ZoneEdits.addBox(registry, CFG, A, "a", SMALL), "box " + i);
+		}
+		assertEquals("too many boxes", rejection(ZoneEdits.addBox(registry, CFG, A, "a", SMALL)));
+		assertEquals(64, registry.get("a").orElseThrow().boxes().size());
+	}
+
 	@Test
 	void addBoxRejectsWhenNewShapeTooLarge() {
 		var small = cfg(new Access.Everyone(), 100);

@@ -51,8 +51,12 @@ public final class GhostSessions {
 	/** The last reason sent to each player, so a repeated deny is not sent again. */
 	private final Map<UUID, LastReason> lastReason = new HashMap<>();
 
-	/** Health plus absorption of a viewer's body just before the hit being dealt to it. */
-	private final Map<UUID, Float> healthBeforeHit = new HashMap<>();
+	/** The hit being dealt to each viewer's body. */
+	private final Map<UUID, Hit> hits = new HashMap<>();
+
+	/** Health plus absorption just before the hit, and whether it took all of it (a totem may heal the body at once). */
+	private record Hit(float healthBefore, boolean lethal) {
+	}
 
 	private record Pending(ServerPlayer player, CameraUpdatePayload update, Consumer<Decision> whenDecided) {
 	}
@@ -159,13 +163,46 @@ public final class GhostSessions {
 		submit(player, update, decision -> {});
 	}
 
-	/** Also reports the decision, unless a newer update replaces this one before the next tick. */
+	/**
+	 * Also reports the decision, exactly once: a denial when the update is never evaluated because a newer
+	 * one replaces it, the view is turned off or the player leaves.
+	 */
 	public void submit(ServerPlayer player, CameraUpdatePayload update, Consumer<Decision> whenDecided) {
-		pending.put(player.getUUID(), new Pending(player, update, whenDecided));
+		Pending replaced = pending.put(player.getUUID(), new Pending(player, update, whenDecided));
+		if (replaced != null) {
+			replaced.whenDecided().accept(new Decision.Deny("replaced by a newer one"));
+		}
+	}
+
+	/** Takes back the player's waiting update, if any, and answers it with the reason. */
+	private boolean withdraw(ServerPlayer player, String reason) {
+		Pending waiting = pending.get(player.getUUID());
+		if (waiting == null || waiting.player() != player) {
+			return false;
+		}
+		pending.remove(player.getUUID());
+		waiting.whenDecided().accept(new Decision.Deny(reason));
+		return true;
+	}
+
+	/** The viewer turns the view off, also one asked for in this tick. False when there was neither. */
+	public boolean exit(ServerPlayer player) {
+		boolean cancelled = withdraw(player, "cancelled");
+		boolean viewing = sessionOf(player).isPresent();
+		end(player, "client exit");
+		return cancelled || viewing;
 	}
 
 	public void tick(MinecraftServer server) {
-		sessions.values().removeIf(s -> !isOnline(server, s.player()));
+		for (GhostSession s : List.copyOf(sessions.values())) {
+			ServerPlayer player = s.player();
+			if (server.getPlayerList().getPlayer(player.getUUID()) != player) {
+				drop(player);
+			} else if (player.isRemoved()) {
+				// The End credits: the body has left the world, and respawns when the player closes them.
+				end(player, "respawn");
+			}
+		}
 		lastReason.values().removeIf(r -> !isOnline(server, r.player()));
 		if (server.getTickCount() % ENTITY_CHECK_TICKS == 0) {
 			recheckEntities();
@@ -175,6 +212,8 @@ public final class GhostSessions {
 		for (Pending p : batch) {
 			if (isOnline(server, p.player())) {
 				p.whenDecided().accept(evaluate(server, p.player(), p.update()));
+			} else {
+				p.whenDecided().accept(new Decision.Deny("player left"));
 			}
 		}
 	}
@@ -198,12 +237,17 @@ public final class GhostSessions {
 			return;
 		}
 		sessions.remove(player.getUUID());
-		healthBeforeHit.remove(player.getUUID());
-		// Vanilla re-applies the body view; its centre differs from ours, so it also sends the centre.
-		chunkMap(player).ghostcam$updateChunkTracking(player);
+		hits.remove(player.getUUID());
+		boolean inWorld = !player.isRemoved();
+		if (inWorld) {
+			// Vanilla re-applies the body view; its centre differs from ours, so it also sends the centre.
+			chunkMap(player).ghostcam$updateChunkTracking(player);
+		}
 		// After the centre: on a smaller radius the client drops what is far from the centre it has then.
 		player.connection.send(new ClientboundSetChunkCacheRadiusPacket(serverViewDistance(player)));
-		entities(player).ghostcam$refreshEntities(player);
+		if (inWorld) {
+			entities(player).ghostcam$refreshEntities(player);
+		}
 		sendReason(player, reason);
 	}
 
@@ -225,20 +269,24 @@ public final class GhostSessions {
 		}
 	}
 
-	public void endAll(String reason) {
-		for (GhostSession session : List.copyOf(sessions.values())) {
-			end(session.player(), reason);
-		}
-	}
-
 	/**
-	 * Reads the config file again. Turning ghost viewing off (also what a broken file does) ends every
-	 * session now; other changes reach a session at its next camera update.
+	 * Reads the config file again and applies it to every session at once, since a still camera sends no
+	 * updates. A session ends when it is no longer allowed (also what a broken file does), and is granted
+	 * again when its chunk plan changed. A lower viewer limit ends no one's session.
 	 */
 	public ServerConfig reloadConfig() {
 		ServerConfig loaded = loadConfig();
-		if (!loaded.enabled()) {
-			endAll("disabled");
+		for (GhostSession s : List.copyOf(sessions.values())) {
+			ServerPlayer player = s.player();
+			switch (decide(player, s, player.level().dimension().identifier().toString(), s.camera())) {
+				case Decision.Grant(String zoneId) -> {
+					Zone zone = ZoneStore.get(player.level().getServer()).registry().get(zoneId).orElseThrow();
+					if (!zoneId.equals(s.zoneId()) || !ChunkPlanner.plan(zone, loaded).equals(s.plan())) {
+						grant(player, zone, s.camera(), loaded);
+					}
+				}
+				case Decision.Deny(String reason) -> end(player, reason);
+			}
 		}
 		return loaded;
 	}
@@ -258,9 +306,9 @@ public final class GhostSessions {
 	void drop(ServerPlayer player) {
 		UUID id = player.getUUID();
 		sessions.computeIfPresent(id, (k, s) -> s.player() == player ? null : s);
-		pending.computeIfPresent(id, (k, p) -> p.player() == player ? null : p);
+		withdraw(player, "player left");
 		lastReason.computeIfPresent(id, (k, r) -> r.player() == player ? null : r);
-		healthBeforeHit.remove(id);
+		hits.remove(id);
 	}
 
 	/**
@@ -268,6 +316,7 @@ public final class GhostSessions {
 	 * body's centre and chunks, so only the radius is left to put back (after the centre, as in end).
 	 */
 	void respawned(ServerPlayer newPlayer) {
+		hits.remove(newPlayer.getUUID());
 		if (sessions.remove(newPlayer.getUUID()) == null) {
 			return;
 		}
@@ -277,17 +326,23 @@ public final class GhostSessions {
 
 	void beforeDamage(ServerPlayer player) {
 		if (sessionOf(player).isPresent()) {
-			healthBeforeHit.put(player.getUUID(), player.getHealth() + player.getAbsorptionAmount());
+			hits.put(player.getUUID(), new Hit(player.getHealth() + player.getAbsorptionAmount(), false));
 		}
+	}
+
+	/** The hit took everything. Called before a totem can save the body. */
+	void lethalDamage(ServerPlayer player) {
+		hits.computeIfPresent(player.getUUID(), (k, hit) -> new Hit(hit.healthBefore(), true));
 	}
 
 	/** Alerts the viewer to what the hit really took, after armour, effects and the hurt cooldown. */
 	void afterDamage(ServerPlayer player) {
-		Float before = healthBeforeHit.remove(player.getUUID());
-		if (before == null) {
+		Hit hit = hits.remove(player.getUUID());
+		if (hit == null) {
 			return;
 		}
-		float lost = before - (player.getHealth() + player.getAbsorptionAmount());
+		float left = hit.lethal() ? 0 : player.getHealth() + player.getAbsorptionAmount();
+		float lost = hit.healthBefore() - left;
 		if (lost > 0) {
 			sink.send(player, new BodyDamagedPayload(lost, player.getHealth()));
 		}
@@ -326,16 +381,11 @@ public final class GhostSessions {
 			return new Decision.Deny("death");
 		}
 		ServerConfig cfg = config.get();
-		var zones = ZoneStore.get(server).registry();
-		var request = new GhostRequest(player.getUUID(), update.dimension().toString(),
-				new Pos(update.x(), update.y(), update.z()), player.level().dimension().identifier().toString());
-		int others = activeCount() - (session == null ? 0 : 1);
-		Decision decision = GhostSessionPolicy.evaluate(request, Optional.ofNullable(session).map(GhostSession::zoneId), zones,
-				cfg, others);
 		Vec3 camera = new Vec3(update.x(), update.y(), update.z());
+		Decision decision = decide(player, session, update.dimension().toString(), camera);
 		switch (decision) {
 			case Decision.Grant(String zoneId) -> {
-				Zone zone = zones.get(zoneId).orElseThrow();
+				Zone zone = ZoneStore.get(server).registry().get(zoneId).orElseThrow();
 				if (session != null && session.zoneId().equals(zoneId)) {
 					update(player, session, zone, camera);
 				} else {
@@ -345,6 +395,15 @@ public final class GhostSessions {
 			case Decision.Deny(String reason) -> deny(player, session, reason);
 		}
 		return decision;
+	}
+
+	/** The policy's answer for the camera under the config in force; session is the player's, or null. */
+	private Decision decide(ServerPlayer player, GhostSession session, String cameraDimension, Vec3 camera) {
+		var request = new GhostRequest(player.getUUID(), cameraDimension, new Pos(camera.x, camera.y, camera.z),
+				player.level().dimension().identifier().toString());
+		int others = activeCount() - (session == null ? 0 : 1);
+		return GhostSessionPolicy.evaluate(request, Optional.ofNullable(session).map(GhostSession::zoneId),
+				ZoneStore.get(player.level().getServer()).registry(), config(), others);
 	}
 
 	private void deny(ServerPlayer player, GhostSession session, String reason) {
@@ -362,6 +421,10 @@ public final class GhostSessions {
 	}
 
 	private void grant(ServerPlayer player, Zone zone, Vec3 camera, ServerConfig cfg) {
+		if (player.isRemoved()) {
+			// The body left the world in this tick, whose end will end the session; entities paired now would stay paired.
+			return;
+		}
 		ChunkPlan plan = ChunkPlanner.plan(zone, cfg);
 		int serverViewDistance = serverViewDistance(player);
 		GhostChunkView view;
