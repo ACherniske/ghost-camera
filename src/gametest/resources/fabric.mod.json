@@ -6,7 +6,7 @@
 	"environment": "*",
 	"entrypoints": {
 		"main": ["ghostcam.test.TestServerSetup"],
-		"fabric-gametest": ["ghostcam.test.HarnessGameTests", "ghostcam.test.ChunkViewGameTests", "ghostcam.test.EntityGameTests", "ghostcam.test.BroadcastGameTests", "ghostcam.test.SafetyGameTests", "ghostcam.test.LifecycleGameTests", "ghostcam.test.CommandGameTests"]
+		"fabric-gametest": ["ghostcam.test.HarnessGameTests", "ghostcam.test.ChunkViewGameTests", "ghostcam.test.EntityGameTests", "ghostcam.test.BroadcastGameTests", "ghostcam.test.SafetyGameTests", "ghostcam.test.LifecycleGameTests", "ghostcam.test.CommandGameTests", "ghostcam.test.ZoneInfoGameTests"]
 	},
 	"mixins": ["ghostcam-test.mixins.json"],
 	"depends": {

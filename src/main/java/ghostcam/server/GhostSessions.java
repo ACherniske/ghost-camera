@@ -25,6 +25,7 @@ import java.util.Optional;
 import java.util.UUID;
 import java.util.function.Consumer;
 import java.util.function.Supplier;
+import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
 import net.minecraft.network.protocol.game.ClientboundSetChunkCacheCenterPacket;
 import net.minecraft.network.protocol.game.ClientboundSetChunkCacheRadiusPacket;
 import net.minecraft.server.MinecraftServer;
@@ -288,7 +289,15 @@ public final class GhostSessions {
 				case Decision.Deny(String reason) -> end(player, reason);
 			}
 		}
+		if (currentServer != null) {
+			ZoneBroadcast.sendToAll(currentServer);
+		}
 		return loaded;
+	}
+
+	/** Sends the payload if the player's client has the mod. */
+	void send(ServerPlayer player, CustomPacketPayload payload) {
+		sink.send(player, payload);
 	}
 
 	/** The config in force. */
