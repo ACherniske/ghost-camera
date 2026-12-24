@@ -1,5 +1,6 @@
 package ghostcam.server;
 
+import ghostcam.core.camera.ViewState;
 import ghostcam.core.geom.ChunkXZ;
 import ghostcam.core.geom.Pos;
 import ghostcam.core.rules.GhostSessionPolicy;
@@ -33,7 +34,7 @@ import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.phys.Vec3;
 
 /**
- * Every viewer's ghost session. Camera updates are only stored when they arrive; once per server tick
+ * Every viewer's ghost session. Camera updates, except exits, are only stored when they arrive; once per server tick
  * each player's latest update is evaluated by {@link GhostSessionPolicy} and the session is granted,
  * updated or ended. All methods run on the server thread.
  */
@@ -159,7 +160,7 @@ public final class GhostSessions {
 		this.config = config;
 	}
 
-	/** Stores the update; only the latest one per player is evaluated, at the next tick. */
+	/** Stores the update; only the latest one per player is evaluated, at the next tick. An exit is not stored but done. */
 	public void submit(ServerPlayer player, CameraUpdatePayload update) {
 		submit(player, update, decision -> {});
 	}
@@ -169,6 +170,15 @@ public final class GhostSessions {
 	 * one replaces it, the view is turned off or the player leaves.
 	 */
 	public void submit(ServerPlayer player, CameraUpdatePayload update, Consumer<Decision> whenDecided) {
+		player.resetLastActionTime();
+		if (!update.active()) {
+			// Stored, it would be lost if the client asks again within the same tick.
+			exit(player, ViewState.CLIENT_EXIT);
+			// The next denial answers a new question.
+			lastReason.remove(player.getUUID());
+			whenDecided.accept(new Decision.Deny(ViewState.CLIENT_EXIT));
+			return;
+		}
 		Pending replaced = pending.put(player.getUUID(), new Pending(player, update, whenDecided));
 		if (replaced != null) {
 			replaced.whenDecided().accept(new Decision.Deny("replaced by a newer one"));
@@ -187,10 +197,10 @@ public final class GhostSessions {
 	}
 
 	/** The viewer turns the view off, also one asked for in this tick. False when there was neither. */
-	public boolean exit(ServerPlayer player) {
+	public boolean exit(ServerPlayer player, String reason) {
 		boolean cancelled = withdraw(player, "cancelled");
 		boolean viewing = sessionOf(player).isPresent();
-		end(player, "client exit");
+		end(player, reason);
 		return cancelled || viewing;
 	}
 
@@ -383,10 +393,6 @@ public final class GhostSessions {
 
 	private Decision evaluate(MinecraftServer server, ServerPlayer player, CameraUpdatePayload update) {
 		GhostSession session = sessions.get(player.getUUID());
-		if (!update.active()) {
-			end(player, "client exit");
-			return new Decision.Deny("client exit");
-		}
 		if (player.isDeadOrDying()) {
 			// Updates sent before the client knew of the death; they must not bring the view back.
 			deny(player, session, "death");

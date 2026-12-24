@@ -1,8 +1,10 @@
 package ghostcam.test.client;
 
+import ghostcam.net.CameraUpdatePayload;
 import java.util.List;
 import java.util.concurrent.CopyOnWriteArrayList;
 import net.minecraft.network.protocol.Packet;
+import net.minecraft.network.protocol.common.ServerboundCustomPayloadPacket;
 import net.minecraft.network.protocol.game.ServerboundMovePlayerPacket;
 import net.minecraft.network.protocol.game.ServerboundMoveVehiclePacket;
 import net.minecraft.network.protocol.game.ServerboundPlayerCommandPacket;
@@ -27,6 +29,10 @@ public final class PacketProbe {
 	static List<String> movement() {
 		return SENT.stream().filter(p -> p instanceof ServerboundMovePlayerPacket || p instanceof ServerboundMoveVehiclePacket)
 				.map(p -> p.getClass().getSimpleName()).toList();
+	}
+
+	static long cameraUpdates() {
+		return SENT.stream().filter(p -> p instanceof ServerboundCustomPayloadPacket c && c.payload() instanceof CameraUpdatePayload).count();
 	}
 
 	/** The sent starts and stops of sprinting, in order. */

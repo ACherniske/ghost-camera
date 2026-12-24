@@ -5,6 +5,8 @@ public final class FrameProbe {
 	public static boolean ownBodyDrawn;
 	public static boolean handsReady;
 	public static boolean outlinesOn;
+	/** Whether terrain behind solid blocks is left out. */
+	public static boolean smartCull;
 	public static float nausea;
 	public static float portal;
 	/** Counted up on every frame that draws it. */

@@ -47,4 +47,10 @@ abstract class CameraMixin {
 			detached = false;
 		}
 	}
+
+	/** Inside a solid block Minecraft hides all terrain, except for a spectator. */
+	@ModifyExpressionValue(method = "extractRenderState", at = @At(value = "INVOKE", target = "Lnet/minecraft/client/player/LocalPlayer;isSpectator()Z"))
+	private boolean ghostcam$seeFromInsideBlocks(boolean spectator) {
+		return spectator || CameraRig.get().active();
+	}
 }

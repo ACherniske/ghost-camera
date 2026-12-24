@@ -17,6 +17,12 @@ public final class BodyGuard {
 	/** The body being held, which stays held after the camera is off until its ground is back. */
 	private static @Nullable LocalPlayer holding;
 
+	/** Asked with chunk coordinates. */
+	@FunctionalInterface
+	public interface ChunkTest {
+		boolean test(int x, int z);
+	}
+
 	private BodyGuard() {
 	}
 
@@ -31,14 +37,17 @@ public final class BodyGuard {
 		return held;
 	}
 
-	/** Every chunk it touches: it may stand on the edge of a block in the next one. */
 	private static boolean hasGround(Entity entity) {
+		// False for a chunk outside the client's current centre and radius, even if it is still in memory.
+		return touchesOnly(entity, entity.level().getChunkSource()::hasChunk);
+	}
+
+	/** Every chunk it touches: it may stand on the edge of a block in the next one. */
+	public static boolean touchesOnly(Entity entity, ChunkTest test) {
 		var box = entity.getBoundingBox();
-		var chunks = entity.level().getChunkSource();
 		for (int x = SectionPos.blockToSectionCoord(box.minX); x <= SectionPos.blockToSectionCoord(box.maxX); x++) {
 			for (int z = SectionPos.blockToSectionCoord(box.minZ); z <= SectionPos.blockToSectionCoord(box.maxZ); z++) {
-				// False for a chunk outside the client's current centre and radius, even if it is still in memory.
-				if (!chunks.hasChunk(x, z)) {
+				if (!test.test(x, z)) {
 					return false;
 				}
 			}

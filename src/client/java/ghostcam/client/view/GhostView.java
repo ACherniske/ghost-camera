@@ -1,0 +1,111 @@
+package ghostcam.client.view;
+
+import ghostcam.client.body.BodyGuard;
+import ghostcam.client.camera.CameraRig;
+import ghostcam.core.camera.CameraPose;
+import ghostcam.core.camera.ViewState;
+import ghostcam.core.camera.ZoneBounds;
+import ghostcam.core.geom.Pos;
+import ghostcam.core.zone.AudioMode;
+import ghostcam.core.zone.ZoneInfo;
+import ghostcam.net.CameraUpdatePayload;
+import ghostcam.net.ViewGrantedPayload;
+import ghostcam.net.ViewRevokedPayload;
+import ghostcam.net.ZoneListPayload;
+import java.util.OptionalInt;
+import net.fabricmc.fabric.api.client.networking.v1.ClientPlayConnectionEvents;
+import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.player.LocalPlayer;
+import net.minecraft.core.SectionPos;
+import net.minecraft.util.Util;
+
+/** Asks the server for the zone the camera is in, and keeps the camera where there is something to see. */
+public final class GhostView {
+	private static final GhostView INSTANCE = new GhostView();
+	private static final double MILLIS = 1000;
+
+	private ViewState state = new ViewState();
+	/** Whether the server has a view open, which changes the render distance it tells us. */
+	private boolean open;
+	/** How many chunks around the body the server sends without a view. */
+	private int bodyDistance;
+
+	private GhostView() {
+	}
+
+	public static GhostView get() {
+		return INSTANCE;
+	}
+
+	public static void register() {
+		ClientPlayConnectionEvents.JOIN.register((handler, sender, client) -> {
+			INSTANCE.state = new ViewState();
+			INSTANCE.open = false;
+		});
+		ClientPlayNetworking.registerGlobalReceiver(ZoneListPayload.TYPE, (payload, context) -> INSTANCE.state.zones(payload.zones()));
+		ClientPlayNetworking.registerGlobalReceiver(ViewGrantedPayload.TYPE, (payload, context) -> {
+			INSTANCE.open = true;
+			INSTANCE.state.granted(payload.zoneId());
+		});
+		ClientPlayNetworking.registerGlobalReceiver(ViewRevokedPayload.TYPE, (payload, context) -> {
+			INSTANCE.open = false;
+			INSTANCE.state.revoked(payload.reason());
+		});
+	}
+
+	public ViewState state() {
+		return state;
+	}
+
+	/** Once per game tick, after the camera's own. */
+	public void tick() {
+		Minecraft minecraft = Minecraft.getInstance();
+		LocalPlayer body = minecraft.player;
+		if (body == null) {
+			return;
+		}
+		if (!open && state.idle()) {
+			bodyDistance = minecraft.options.getEffectiveRenderDistance();
+		}
+		if (!ClientPlayNetworking.canSend(CameraUpdatePayload.TYPE)) {
+			return;
+		}
+		CameraRig rig = CameraRig.get();
+		var dimension = body.level().dimension().identifier();
+		var update = rig.active()
+				? state.tick(rig.pose(), dimension.toString(), zone -> safeFor(body, zone, rig.pose().pos()), Util.getMillis() / MILLIS)
+				: state.cameraOff();
+		update.ifPresent(u -> {
+			CameraPose pose = u instanceof ViewState.Update.Active(CameraPose p) ? p : rig.pose();
+			ClientPlayNetworking.send(new CameraUpdatePayload(u instanceof ViewState.Update.Active, pose.pos().x(), pose.pos().y(), pose.pos().z(),
+					pose.yaw(), pose.pitch(), dimension, OptionalInt.empty(), AudioMode.CAMERA));
+		});
+	}
+
+	/** Where a camera move ends: a view shows nothing outside its zone, except what the body's own surroundings cover. */
+	public Pos limit(Pos from, Pos to) {
+		var zone = state.viewing();
+		LocalPlayer body = Minecraft.getInstance().player;
+		// From outside, it has just jumped elsewhere and the server does not know yet.
+		if (zone.isEmpty() || !zone.get().contains(from) || body == null || near(body.getX(), body.getZ(), to.x(), to.z())) {
+			return to;
+		}
+		return ZoneBounds.slide(zone.get().boxes(), from, to);
+	}
+
+	private boolean safeFor(LocalPlayer body, ZoneInfo zone, Pos camera) {
+		return BodyGuard.safeToHold(body) || BodyGuard.touchesOnly(body.getRootVehicle(), (x, z) -> {
+			int blockX = SectionPos.sectionToBlockCoord(x);
+			int blockZ = SectionPos.sectionToBlockCoord(z);
+			// A large zone is only sent around the camera.
+			return near(blockX, blockZ, camera.x(), camera.z()) && zone.boxes().stream().anyMatch(b ->
+					b.minX() < blockX + 16 && b.maxX() >= blockX && b.minZ() < blockZ + 16 && b.maxZ() >= blockZ);
+		});
+	}
+
+	private boolean near(double x1, double z1, double x2, double z2) {
+		return Math.abs(SectionPos.blockToSectionCoord(x1) - SectionPos.blockToSectionCoord(x2)) <= bodyDistance
+				&& Math.abs(SectionPos.blockToSectionCoord(z1) - SectionPos.blockToSectionCoord(z2)) <= bodyDistance;
+	}
+}

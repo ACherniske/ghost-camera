@@ -1,11 +1,14 @@
 package ghostcam.client.mixin;
 
 import com.llamalad7.mixinextras.injector.ModifyExpressionValue;
+import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
+import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
 import ghostcam.client.body.BodyGuard;
 import ghostcam.client.camera.BodyInput;
 import ghostcam.client.camera.CameraRig;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.Options;
+import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.world.entity.Entity;
@@ -57,5 +60,17 @@ abstract class MinecraftMixin {
 		}
 		var at = hit.getLocation();
 		return BlockHitResult.miss(at, Direction.UP, BlockPos.containing(at));
+	}
+
+	/** Torches, fire and lava smoke and sound only near this spot. */
+	@WrapOperation(method = "tick", at = @At(value = "INVOKE", target = "Lnet/minecraft/client/multiplayer/ClientLevel;animateTick(III)V"))
+	private void ghostcam$animateNearCamera(ClientLevel level, int x, int y, int z, Operation<Void> animate) {
+		CameraRig rig = CameraRig.get();
+		if (rig.active()) {
+			BlockPos camera = rig.blockPos();
+			animate.call(level, camera.getX(), camera.getY(), camera.getZ());
+		} else {
+			animate.call(level, x, y, z);
+		}
 	}
 }

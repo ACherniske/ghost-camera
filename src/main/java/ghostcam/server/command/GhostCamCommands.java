@@ -129,7 +129,7 @@ public final class GhostCamCommands {
 	}
 
 	private static int viewOff(CommandSourceStack source) throws CommandSyntaxException {
-		if (!sessions(source).exit(source.getPlayerOrException())) {
+		if (!sessions(source).exit(source.getPlayerOrException(), "turned off by command")) {
 			return failed(source, "You are not in ghost view");
 		}
 		reply(source, "Ghost view off");

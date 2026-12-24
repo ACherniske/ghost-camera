@@ -221,7 +221,7 @@ public class CommandGameTests {
 					helper.assertTrue(sessions.viewOf(player).isEmpty(), "ended");
 					helper.assertValueEqual(replies(player), List.of("Ghost view off"), "reply to off");
 					helper.assertValueEqual(RecordingSink.INSTANCE.sentTo(player, ViewRevokedPayload.class),
-							List.of(new ViewRevokedPayload("client exit")), "reason");
+							List.of(new ViewRevokedPayload("turned off by command")), "reason");
 					run(player, "view off");
 					helper.assertValueEqual(replies(player), List.of("You are not in ghost view"), "reply to a second off");
 				})

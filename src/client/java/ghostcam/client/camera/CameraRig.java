@@ -1,10 +1,12 @@
 package ghostcam.client.camera;
 
+import ghostcam.client.view.GhostView;
 import ghostcam.core.camera.CameraPose;
 import ghostcam.core.camera.Flight;
 import ghostcam.core.geom.Pos;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.player.LocalPlayer;
+import net.minecraft.core.BlockPos;
 import net.minecraft.world.entity.Entity;
 import org.jspecify.annotations.Nullable;
 
@@ -73,6 +75,11 @@ public final class CameraRig {
 		return pose;
 	}
 
+	/** The block the camera is in. */
+	public BlockPos blockPos() {
+		return BlockPos.containing(pose.pos().x(), pose.pos().y(), pose.pos().z());
+	}
+
 	/** A cut: the camera is there at once and keeps no motion. */
 	public void setPose(CameraPose pose) {
 		this.pose = pose;
@@ -96,7 +103,8 @@ public final class CameraRig {
 	/** Once per rendered frame, before the picture is placed. */
 	public void frame(double seconds) {
 		if (entity != null) {
-			pose = new CameraPose(flight.step(pose, CameraInput.read(Minecraft.getInstance().options), seconds), pose.yaw(), pose.pitch());
+			Pos to = flight.step(pose, CameraInput.read(Minecraft.getInstance().options), seconds);
+			pose = new CameraPose(GhostView.get().limit(pose.pos(), to), pose.yaw(), pose.pitch());
 			entity.moveTo(pose);
 		}
 	}

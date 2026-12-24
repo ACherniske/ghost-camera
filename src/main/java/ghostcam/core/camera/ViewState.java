@@ -1,0 +1,169 @@
+package ghostcam.core.camera;
+
+import ghostcam.core.rules.GhostSessionPolicy;
+import ghostcam.core.zone.ZoneInfo;
+import java.util.List;
+import java.util.Optional;
+import java.util.function.Predicate;
+
+/** The client's side of a ghost view: when to ask the server, and what its answers mean. */
+public final class ViewState {
+	/** The server's answer to our own exit, which is no news. */
+	public static final String CLIENT_EXIT = "client exit";
+	public static final String UNSAFE_BODY = "Stand on solid ground first";
+	private static final double SECONDS_BETWEEN_UPDATES = 0.05;
+
+	/** What to tell the server. */
+	public sealed interface Update {
+		record Active(CameraPose pose) implements Update {
+		}
+
+		record Exit() implements Update {
+		}
+	}
+
+	private List<ZoneInfo> zones = List.of();
+	/** The zone asked for or viewed, or null. */
+	private ZoneInfo asked;
+	private boolean granted;
+	/** The zone whose view was denied or ended by the server, and is not asked for again by itself. */
+	private String refused;
+	private String endReason;
+	/** Whether the next revoke is the first since asking, and so the one with the real reason. */
+	private boolean reasonOpen;
+	/** Updates on their way during a revoke may open the view again, so the server is told that it is over. */
+	private boolean exitDue;
+	private boolean cameraOn;
+	private CameraPose lastSent;
+	private double lastSentAt = Double.NEGATIVE_INFINITY;
+
+	/** Replaces the zones the player may view. The server also sends lists in which nothing changed. */
+	public void zones(List<ZoneInfo> zones) {
+		if (zones.equals(this.zones)) {
+			return;
+		}
+		this.zones = List.copyOf(zones);
+		refused = null;
+		if (asked != null) {
+			String id = asked.id();
+			asked = find(id).orElse(asked);
+		}
+	}
+
+	/** Once per game tick with the camera on; {@code bodyIsSafe} tells whether a zone may take the body's surroundings away. */
+	public Optional<Update> tick(CameraPose pose, String dimension, Predicate<ZoneInfo> bodyIsSafe, double nowSeconds) {
+		if (!cameraOn) {
+			cameraOn = true;
+			endReason = null;
+		}
+		if (exitDue) {
+			return exit();
+		}
+		ZoneInfo zone = zoneAt(pose, dimension);
+		if (zone == null) {
+			return asked == null ? Optional.empty() : exit();
+		}
+		if (asked == null || !asked.id().equals(zone.id())) {
+			if (asked != null && (serverStaysIn(asked, pose) || !bodyIsSafe.test(zone))) {
+				return exit();
+			}
+			if (zone.id().equals(refused)) {
+				return Optional.empty();
+			}
+			if (!bodyIsSafe.test(zone)) {
+				endReason = UNSAFE_BODY;
+				reasonOpen = false;
+				return Optional.empty();
+			}
+		} else if (pose.equals(lastSent)) {
+			return Optional.empty();
+		}
+		if (nowSeconds - lastSentAt < SECONDS_BETWEEN_UPDATES) {
+			return Optional.empty();
+		}
+		if (asked == null || !asked.id().equals(zone.id())) {
+			asked = zone;
+			granted = false;
+			refused = null;
+			endReason = null;
+			reasonOpen = true;
+		}
+		lastSent = pose;
+		lastSentAt = nowSeconds;
+		return Optional.of(new Update.Active(pose));
+	}
+
+	public void granted(String zoneId) {
+		// Else it answers a question from before the camera went elsewhere.
+		if (asked != null && asked.id().equals(zoneId)) {
+			granted = true;
+		}
+	}
+
+	public void revoked(String reason) {
+		if (reason.equals(CLIENT_EXIT)) {
+			return;
+		}
+		if (reasonOpen) {
+			endReason = reason;
+			reasonOpen = false;
+		}
+		if (asked != null) {
+			refused = asked.id();
+			asked = null;
+			granted = false;
+			exitDue = true;
+		}
+	}
+
+	/** The camera is off: the exit to send, if the server may still have a view open. */
+	public Optional<Update> cameraOff() {
+		cameraOn = false;
+		refused = null;
+		return asked != null || exitDue ? exit() : Optional.empty();
+	}
+
+	/** The user wants the zone the camera is in, whatever the server said before. */
+	public void askAgain() {
+		refused = null;
+	}
+
+	/** The zone whose view is open. */
+	public Optional<ZoneInfo> viewing() {
+		return granted ? Optional.of(asked) : Optional.empty();
+	}
+
+	/** Whether nothing is asked for or viewed. */
+	public boolean idle() {
+		return asked == null;
+	}
+
+	/** Why the last view ended or never began. */
+	public Optional<String> endReason() {
+		return Optional.ofNullable(endReason);
+	}
+
+	private Optional<Update> exit() {
+		asked = null;
+		granted = false;
+		exitDue = false;
+		return Optional.of(new Update.Exit());
+	}
+
+	/** The zone asked for goes first, as on the server. */
+	private ZoneInfo zoneAt(CameraPose pose, String dimension) {
+		if (asked != null && asked.dimension().equals(dimension) && asked.contains(pose.pos())) {
+			return asked;
+		}
+		return zones.stream().filter(z -> z.dimension().equals(dimension) && z.contains(pose.pos())).findFirst().orElse(null);
+	}
+
+	/** The server keeps a view this far outside its zone, and would not open the next one. */
+	private static boolean serverStaysIn(ZoneInfo zone, CameraPose pose) {
+		return zone.boxes().stream().anyMatch(b -> b.containsWithMargin(pose.pos(), GhostSessionPolicy.EXIT_MARGIN));
+	}
+
+	private Optional<ZoneInfo> find(String id) {
+		return zones.stream().filter(z -> z.id().equals(id)).findFirst();
+	}
+}

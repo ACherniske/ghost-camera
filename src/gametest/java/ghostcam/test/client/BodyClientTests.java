@@ -177,7 +177,7 @@ public class BodyClientTests implements FabricClientGameTest {
 	}
 
 	private void endView() {
-		world.getServer().runOnServer(s -> GhostSessions.get(s).exit(s.getPlayerList().getPlayers().getFirst()));
+		world.getServer().runOnServer(s -> GhostSessions.get(s).exit(s.getPlayerList().getPlayers().getFirst(), "test over"));
 	}
 
 	/** On both sides, looked at every tick on the client. */

@@ -25,6 +25,7 @@ abstract class LevelExtractorProbeMixin {
 				.anyMatch(s -> s instanceof AvatarRenderState && body.distanceToSqr(s.x, s.y, s.z) < 0.01);
 		FrameProbe.handsReady = levelRenderState.playerRenderState.avatarRenderState != null;
 		FrameProbe.outlinesOn = levelRenderState.shouldShowEntityOutlines;
+		FrameProbe.smartCull = levelRenderState.cameraRenderState.smartCull;
 		FrameProbe.nausea = levelRenderState.playerRenderState.nauseaEffectIntensity;
 		FrameProbe.portal = levelRenderState.playerRenderState.portalEffectIntensity;
 	}

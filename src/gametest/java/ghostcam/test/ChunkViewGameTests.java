@@ -550,4 +550,52 @@ public class ChunkViewGameTests {
 			});
 		});
 	}
+
+	/** An exit in between makes it a new question, also when both arrive in the same tick. */
+	@GameTest
+	public void denialAfterAnExitIsSentAgain(GameTestHelper helper) {
+		GhostSessions sessions = GhostTestKit.sessions(helper);
+		Zone zone = GhostTestKit.zoneOverTest(helper, new Access.Listed(Set.of()));
+		ServerPlayer player = viewerFor(helper, zone);
+		enter(sessions, player, zone);
+		helper.runAfterDelay(1, () -> {
+			submit(sessions, player, 0, 0, 0, false);
+			enter(sessions, player, zone);
+			helper.runAfterDelay(1, () -> {
+				helper.assertValueEqual(RecordingSink.INSTANCE.sentTo(player, ViewRevokedPayload.class),
+						List.of(new ViewRevokedPayload("not permitted"), new ViewRevokedPayload("not permitted")), "denials sent");
+				helper.succeed();
+			});
+		});
+	}
+
+	@GameTest
+	public void exitAndAskInOneTickIsGrantedAgain(GameTestHelper helper) {
+		GhostSessions sessions = GhostTestKit.sessions(helper);
+		Zone zone = GhostTestKit.zoneOverTest(helper, new Access.Everyone());
+		ServerPlayer player = viewerFor(helper, zone);
+		enter(sessions, player, zone);
+		helper.runAfterDelay(1, () -> {
+			submit(sessions, player, 0, 0, 0, false);
+			enter(sessions, player, zone);
+			helper.runAfterDelay(1, () -> {
+				helper.assertValueEqual(RecordingSink.INSTANCE.sentTo(player, ViewGrantedPayload.class).size(), 2, "grants sent");
+				helper.assertTrue(sessions.viewOf(player).isPresent(), "viewing");
+				helper.succeed();
+			});
+		});
+	}
+
+	/** Else a long shot ends in "You have been idle for too long". */
+	@GameTest
+	public void cameraUpdateCountsAsActivity(GameTestHelper helper) throws InterruptedException {
+		GhostSessions sessions = GhostTestKit.sessions(helper);
+		Zone zone = GhostTestKit.zoneOverTest(helper, new Access.Everyone());
+		ServerPlayer player = viewerFor(helper, zone);
+		long before = player.getLastActionTime();
+		Thread.sleep(5);
+		enter(sessions, player, zone);
+		helper.assertTrue(player.getLastActionTime() > before, "last action is now");
+		helper.succeed();
+	}
 }
