@@ -1,6 +1,7 @@
 package ghostcam.client.camera;
 
 import ghostcam.core.camera.CameraPose;
+import ghostcam.core.camera.Flight;
 import ghostcam.core.geom.Pos;
 import net.minecraft.client.Minecraft;
 import net.minecraft.world.entity.Entity;
@@ -10,6 +11,10 @@ import org.jspecify.annotations.Nullable;
 public final class CameraRig {
 	private static final CameraRig INSTANCE = new CameraRig();
 
+	/** Degrees per unit of mouse movement, as Minecraft turns a player. */
+	private static final double TURN = 0.15;
+
+	private final Flight flight = new Flight();
 	/** Null while the camera is off. */
 	private @Nullable CameraEntity entity;
 	private CameraPose pose = new CameraPose(new Pos(0, 0, 0), 0, 0);
@@ -33,10 +38,11 @@ public final class CameraRig {
 			return;
 		}
 		var eyes = body.getEyePosition();
-		pose = new CameraPose(new Pos(eyes.x, eyes.y, eyes.z), body.getYRot(), body.getXRot());
+		setPose(new CameraPose(new Pos(eyes.x, eyes.y, eyes.z), body.getYRot(), body.getXRot()));
 		entity = new CameraEntity(body.level());
 		entity.moveTo(pose);
 		minecraft.setCameraEntity(entity);
+		BodyInput.stop(minecraft, body);
 	}
 
 	public void turnOff() {
@@ -48,8 +54,9 @@ public final class CameraRig {
 
 	/** Minecraft hands the camera to {@code next}. If that is not this rig's entity, the camera is off. */
 	public void cameraGivenTo(@Nullable Entity next) {
-		if (next != entity) {
+		if (entity != null && next != entity) {
 			entity = null;
+			BodyInput.releaseKeys(Minecraft.getInstance().options);
 		}
 	}
 
@@ -57,13 +64,30 @@ public final class CameraRig {
 		return pose;
 	}
 
+	/** A cut: the camera is there at once and keeps no motion. */
 	public void setPose(CameraPose pose) {
 		this.pose = pose;
+		flight.stop();
+	}
+
+	/** Normal flying speed in blocks a second. */
+	public double speed() {
+		return flight.speed();
+	}
+
+	public void changeSpeed(int notches) {
+		flight.changeSpeed(notches);
+	}
+
+	/** Turns by a mouse movement, measured as Minecraft measures it for the player. */
+	public void turn(double x, double y) {
+		pose = new CameraPose(pose.pos(), (float) (pose.yaw() + x * TURN), (float) (pose.pitch() + y * TURN));
 	}
 
 	/** Once per rendered frame, before the picture is placed. */
 	public void frame(double seconds) {
 		if (entity != null) {
+			pose = new CameraPose(flight.step(pose, CameraInput.read(Minecraft.getInstance().options), seconds), pose.yaw(), pose.pitch());
 			entity.moveTo(pose);
 		}
 	}
