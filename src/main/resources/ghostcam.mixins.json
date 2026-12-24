@@ -2,7 +2,7 @@
 	"required": true,
 	"package": "ghostcam.mixin",
 	"compatibilityLevel": "JAVA_25",
-	"mixins": ["ChunkMapAccess", "ChunkMapMixin", "PlayerChunkSenderMixin", "PlayerListMixin", "TrackedEntityAccess", "TrackedEntityMixin"],
+	"mixins": ["ChunkMapAccess", "ChunkMapMixin", "ParticleCommandMixin", "PlayerChunkSenderMixin", "PlayerListMixin", "PlaySoundCommandMixin", "ServerLevelMixin", "TrackedEntityAccess", "TrackedEntityMixin"],
 	"injectors": {
 		"defaultRequire": 1
 	}
