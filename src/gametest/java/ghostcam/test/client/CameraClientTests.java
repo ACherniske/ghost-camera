@@ -10,6 +10,8 @@ import net.fabricmc.fabric.api.client.gametest.v1.context.ClientGameTestContext;
 import net.fabricmc.fabric.api.client.gametest.v1.context.TestSingleplayerContext;
 import net.minecraft.client.CameraType;
 import net.minecraft.client.Minecraft;
+import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.decoration.ArmorStand;
 import net.minecraft.world.phys.Vec3;
 
 /** The camera on and off, seen from what the game really draws. */
@@ -35,6 +37,7 @@ public class CameraClientTests implements FabricClientGameTest {
 			kit.test("bodySwirlIsNotShown", this::bodySwirlIsNotShown, this::reset);
 			kit.test("glowOutlinesStayOn", this::glowOutlinesStayOn, this::reset);
 			kit.test("anotherCameraEntityTurnsItOff", this::anotherCameraEntityTurnsItOff, this::reset);
+			kit.test("spectatingAnotherEntityKeepsItOff", this::spectatingAnotherEntityKeepsItOff, this::reset);
 			kit.test("offIsVanilla", this::offIsVanilla, this::reset);
 		});
 		kit.test("leavingWorldResetsRig", this::leavingWorldResetsRig, () -> { });
@@ -184,6 +187,21 @@ public class CameraClientTests implements FabricClientGameTest {
 		context.runOnClient(CameraClientTests::checkVanillaCamera);
 		drawFrames();
 		checkPicture(eyes(), context.computeOnClient(mc -> mc.player.getYRot()), context.computeOnClient(mc -> mc.player.getXRot()));
+	}
+
+	/** The server keeps the body at the watched entity, which our camera would hide. */
+	private void spectatingAnotherEntityKeepsItOff() {
+		world.getServer().runCommand("execute at @p run summon armor_stand ~ ~ ~3");
+		context.waitFor(mc -> mc.level.getEntitiesOfClass(ArmorStand.class, mc.player.getBoundingBox().inflate(8)).size() == 1);
+		context.runOnClient(mc -> {
+			Entity watched = mc.level.getEntitiesOfClass(ArmorStand.class, mc.player.getBoundingBox().inflate(8)).getFirst();
+			mc.setCameraEntity(watched);
+			CameraRig.get().turnOn();
+			check(!CameraRig.get().active(), "camera stays off");
+			check(mc.getCameraEntity() == watched, "still watching the entity");
+			mc.setCameraEntity(mc.player);
+		});
+		world.getServer().runCommand("kill @e[type=armor_stand]");
 	}
 
 	private void offIsVanilla() {

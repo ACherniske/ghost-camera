@@ -4,6 +4,7 @@ import ghostcam.core.camera.CameraPose;
 import ghostcam.core.camera.Flight;
 import ghostcam.core.geom.Pos;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.world.entity.Entity;
 import org.jspecify.annotations.Nullable;
 
@@ -30,11 +31,11 @@ public final class CameraRig {
 		return entity != null;
 	}
 
-	/** Starts at the body's eyes. Does nothing if the camera is already on, or outside a world. */
+	/** Starts at the body's eyes. Does nothing if the camera is already on, outside a world, with a dead body, or while spectating another entity. */
 	public void turnOn() {
 		Minecraft minecraft = Minecraft.getInstance();
 		var body = minecraft.player;
-		if (active() || body == null) {
+		if (active() || body == null || body.isDeadOrDying() || minecraft.getCameraEntity() != body) {
 			return;
 		}
 		var eyes = body.getEyePosition();
@@ -49,6 +50,14 @@ public final class CameraRig {
 		if (active()) {
 			Minecraft minecraft = Minecraft.getInstance();
 			minecraft.setCameraEntity(minecraft.player);
+		}
+	}
+
+	/** Once per game tick. Respawning gives the camera away by itself, but the death screen comes first. */
+	public void tick() {
+		LocalPlayer body = Minecraft.getInstance().player;
+		if (body != null && body.isDeadOrDying()) {
+			turnOff();
 		}
 	}
 

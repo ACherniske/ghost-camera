@@ -1,6 +1,7 @@
 package ghostcam.client.mixin;
 
 import com.llamalad7.mixinextras.injector.ModifyExpressionValue;
+import ghostcam.client.body.BodyGuard;
 import ghostcam.client.camera.BodyInput;
 import ghostcam.client.camera.CameraRig;
 import net.minecraft.client.Minecraft;
@@ -28,6 +29,9 @@ abstract class MinecraftMixin {
 	@Inject(method = "setCameraEntity", at = @At("HEAD"))
 	private void ghostcam$cameraTaken(Entity cameraEntity, CallbackInfo ci) {
 		CameraRig.get().cameraGivenTo(cameraEntity);
+		if (cameraEntity == null) {
+			BodyGuard.forget();
+		}
 	}
 
 	@Inject(method = "handleKeybinds", at = @At("HEAD"))

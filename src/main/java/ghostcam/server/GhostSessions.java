@@ -202,6 +202,9 @@ public final class GhostSessions {
 			} else if (player.isRemoved()) {
 				// The End credits: the body has left the world, and respawns when the player closes them.
 				end(player, "respawn");
+			} else {
+				// A client without the body's ground holds the body still, and cannot say that it falls.
+				player.connection.resetFlyingTicks();
 			}
 		}
 		lastReason.values().removeIf(r -> !isOnline(server, r.player()));

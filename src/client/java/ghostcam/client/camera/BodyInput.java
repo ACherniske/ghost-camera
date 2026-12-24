@@ -7,6 +7,7 @@ import net.minecraft.client.ToggleKeyMapping;
 import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.network.protocol.game.ServerboundSetCarriedItemPacket;
 import net.minecraft.world.InteractionHand;
+import net.minecraft.world.entity.player.Input;
 import net.minecraft.world.entity.player.Inventory;
 
 /** Takes the player's input away from the body, and gives it back. */
@@ -16,6 +17,8 @@ public final class BodyInput {
 
 	/** Ends what the held keys started. Without this the body walks on, as Minecraft only fades its last input. */
 	static void stop(Minecraft minecraft, LocalPlayer body) {
+		// A held body never asks the keys again, and the server must hear that they were let go.
+		body.input.keyPresses = Input.EMPTY;
 		body.xxa = 0;
 		body.zza = 0;
 		body.setJumping(false);

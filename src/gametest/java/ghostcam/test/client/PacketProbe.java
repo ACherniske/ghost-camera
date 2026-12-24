@@ -3,6 +3,10 @@ package ghostcam.test.client;
 import java.util.List;
 import java.util.concurrent.CopyOnWriteArrayList;
 import net.minecraft.network.protocol.Packet;
+import net.minecraft.network.protocol.game.ServerboundMovePlayerPacket;
+import net.minecraft.network.protocol.game.ServerboundMoveVehiclePacket;
+import net.minecraft.network.protocol.game.ServerboundPlayerCommandPacket;
+import net.minecraft.network.protocol.game.ServerboundPlayerCommandPacket.Action;
 
 /** Every packet the client sent since the last {@link #clear()}, filled by a probe mixin. */
 public final class PacketProbe {
@@ -17,6 +21,18 @@ public final class PacketProbe {
 
 	static void clear() {
 		SENT.clear();
+	}
+
+	/** Names of the sent packets that tell the server where the body or its vehicle is. */
+	static List<String> movement() {
+		return SENT.stream().filter(p -> p instanceof ServerboundMovePlayerPacket || p instanceof ServerboundMoveVehiclePacket)
+				.map(p -> p.getClass().getSimpleName()).toList();
+	}
+
+	/** The sent starts and stops of sprinting, in order. */
+	static List<Action> sprints() {
+		return SENT.stream().filter(ServerboundPlayerCommandPacket.class::isInstance).map(p -> ((ServerboundPlayerCommandPacket) p).getAction())
+				.filter(a -> a == Action.START_SPRINTING || a == Action.STOP_SPRINTING).toList();
 	}
 
 	/** Names of the sent packets, without those a player standing still sends too. */
