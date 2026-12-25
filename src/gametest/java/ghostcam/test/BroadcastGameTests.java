@@ -548,12 +548,13 @@ public class BroadcastGameTests {
 					runner.addEffect(new MobEffectInstance(MobEffects.POISON, 200));
 					player.addEffect(new MobEffectInstance(MobEffects.SPEED, 200));
 				})
-				.thenIdle(2)
+				.thenIdle(10)
 				.thenExecute(() -> {
 					var updates = capture.ofType(ClientboundUpdateMobEffectPacket.class).stream().filter(p -> p.getEntityId() == runner.getId()).toList();
 					helper.assertTrue(updates.stream().anyMatch(p -> p.getEffect().equals(MobEffects.DARKNESS) && p.getEffectDurationTicks() > 190), "darkness");
 					helper.assertTrue(updates.stream().noneMatch(p -> p.getEffect().equals(MobEffects.POISON)), "no poison");
-					helper.assertTrue(updates.size() <= 3, "not every tick, were " + updates.size());
+					// Every tick would be 20. Another test may tick the sessions once more, which doubles a repeat.
+					helper.assertTrue(updates.size() < 10, "not every tick, were " + updates.size());
 					capture.drain();
 				})
 				.thenIdle(25)

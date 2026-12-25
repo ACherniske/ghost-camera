@@ -3,6 +3,7 @@ package ghostcam.core.director;
 import ghostcam.core.director.Shot.Kind;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.function.Predicate;
 import java.util.random.RandomGenerator;
 import java.util.stream.IntStream;
 import org.jspecify.annotations.Nullable;
@@ -27,7 +28,10 @@ public final class ShotPicker {
 	/** Slower than this, a target stands about; faster, a shot from the side moves along with it. */
 	private static final double MOVING = 1;
 	private static final double WALKING = 3;
+	private static final double CLOSE = 3.5;
 	private static final double ORBIT_TURN = 12;
+	/** How many shots are tried before the last resort. */
+	private static final int TRIES = 12;
 
 	private record Choice(Kind kind, int camera, double weight) {
 	}
@@ -49,8 +53,13 @@ public final class ShotPicker {
 		shot = null;
 	}
 
-	/** The shot to show at this time. A new object is a cut. */
+	/** As the other, when every shot is good. */
 	public Shot step(Situation now, double seconds) {
+		return step(now, seconds, s -> true);
+	}
+
+	/** The shot to show at this time. A new object is a cut. {@code good} tells whether a shot would show the target well now. */
+	public Shot step(Situation now, double seconds, Predicate<Shot> good) {
 		if (!now.spoiled()) {
 			fineAt = seconds;
 		}
@@ -61,7 +70,7 @@ public final class ShotPicker {
 		if (shot != null && shot.kind() == Kind.HUNTER) {
 			hunterEnd = seconds;
 		}
-		shot = surprise ? surprised(now.surprise()) : pick(now, seconds);
+		shot = surprise ? surprised(now.surprise()) : pick(now, seconds, good);
 		if (surprise) {
 			lastSurprise = seconds;
 		}
@@ -91,23 +100,37 @@ public final class ShotPicker {
 		return shown >= (newDanger ? SHORTEST : shot.seconds());
 	}
 
-	private Shot pick(Situation now, double seconds) {
+	private Shot pick(Situation now, double seconds, Predicate<Shot> good) {
 		var choices = choices(now, seconds);
 		var others = new ArrayList<>(choices);
 		others.removeIf(c -> shot != null && c.kind() == shot.kind() && c.camera() == shot.camera());
 		// A spoiled shot is not worth showing again, but there is always a chase.
 		List<Choice> from = others.isEmpty() ? choices : others;
+		for (int i = 0; i < TRIES; i++) {
+			Shot next = shape(choose(from), length(now));
+			if (good.test(next)) {
+				return next;
+			}
+		}
+		double length = length(now);
+		// The eyes are never in a wall, and right behind the target there is nearly always room.
+		return shot == null || shot.kind() != Kind.FIRST_PERSON ? new Shot(Kind.FIRST_PERSON, 0, 0, 0, 0, 0, length)
+				: new Shot(Kind.CHASE, 0, 0, CLOSE, 1, 0, length);
+	}
+
+	private double length(Situation now) {
+		return now.danger() ? between(DANGER_MIN, DANGER_MAX) : between(CALM_MIN, CALM_MAX);
+	}
+
+	private Choice choose(List<Choice> from) {
 		double at = random.nextDouble() * from.stream().mapToDouble(Choice::weight).sum();
-		Choice chosen = from.getLast();
 		for (Choice c : from) {
 			at -= c.weight();
 			if (at < 0) {
-				chosen = c;
-				break;
+				return c;
 			}
 		}
-		double length = now.danger() ? between(DANGER_MIN, DANGER_MAX) : between(CALM_MIN, CALM_MAX);
-		return shape(chosen, length);
+		return from.getLast();
 	}
 
 	private List<Choice> choices(Situation now, double seconds) {
@@ -136,7 +159,7 @@ public final class ShotPicker {
 		double side = random.nextBoolean() ? 1 : -1;
 		return switch (c.kind()) {
 			case CHASE -> switch (random.nextInt(3)) {
-				case 0 -> new Shot(c.kind(), 0, side * between(5, 25), 3.5, 1, 0, length);
+				case 0 -> new Shot(c.kind(), 0, side * between(5, 25), CLOSE, 1, 0, length);
 				case 1 -> new Shot(c.kind(), 0, side * between(0, 20), 8, 3, 0, length);
 				default -> new Shot(c.kind(), 0, side * between(10, 30), 4.5, 0, 0, length);
 			};
