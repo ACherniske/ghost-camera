@@ -305,7 +305,7 @@ public final class CameraRig {
 		film(entity);
 		mode = switch (shot.kind()) {
 			case CHASE, SIDE -> FollowMode.CHASE;
-			case ORBIT -> FollowMode.ORBIT;
+			case ORBIT, SURPRISE -> FollowMode.ORBIT;
 			case CAMERA -> FollowMode.LOOK_AT;
 			case FIRST_PERSON, HUNTER -> FollowMode.FIRST_PERSON;
 		};

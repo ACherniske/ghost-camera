@@ -4,10 +4,12 @@ import ghostcam.client.camera.CameraFile;
 import ghostcam.client.camera.CameraRig;
 import ghostcam.client.target.Targets;
 import ghostcam.client.view.GhostView;
+import ghostcam.core.director.Ambush;
 import ghostcam.core.director.Danger;
 import ghostcam.core.director.Shot;
 import ghostcam.core.director.ShotPicker;
 import ghostcam.core.director.Situation;
+import ghostcam.core.director.Surprise;
 import ghostcam.core.geom.Pos;
 import ghostcam.core.zone.Camera;
 import java.util.LinkedHashMap;
@@ -23,6 +25,10 @@ import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.Mob;
 import net.minecraft.world.entity.monster.Enemy;
 import net.minecraft.world.level.ClipContext;
+import net.minecraft.world.level.block.BarrelBlock;
+import net.minecraft.world.level.block.entity.LidBlockEntity;
+import net.minecraft.world.level.block.entity.ShulkerBoxBlockEntity;
+import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.HitResult;
 import net.minecraft.world.phys.Vec3;
 import org.jspecify.annotations.Nullable;
@@ -38,6 +44,9 @@ public final class AutoDirector {
 	private static final double CRAMPED = 1;
 	/** How far a hunter may fall back in its own shot. */
 	private static final double HUNTER_FAR = 24;
+	/** How far away a target notices a mob, and how far away it can open a chest. */
+	private static final double NOTICED = 32;
+	private static final double REACH = 5;
 	/** Seconds a lost target is waited for. */
 	private static final double PATIENCE = 5;
 	/** How much of the old speed is kept each tick, so that one short stop does not count. */
@@ -50,6 +59,7 @@ public final class AutoDirector {
 	private final Map<Integer, Camera> cameras = new LinkedHashMap<>();
 	private ShotPicker picker = new ShotPicker(new Random());
 	private final Danger danger = new Danger();
+	private final Ambush ambush = new Ambush();
 	/** Who the film is about, or null while the director is off. Not always who the camera follows: a hunter's view is about its prey. */
 	private @Nullable Entity subject;
 	private @Nullable Shot shot;
@@ -107,6 +117,7 @@ public final class AutoDirector {
 		lastSeen = now();
 		picker.reset();
 		danger.reset();
+		ambush.start(now());
 	}
 
 	private void off() {
@@ -170,14 +181,92 @@ public final class AutoDirector {
 		Entity target = subject;
 		double step = Math.hypot(target.getX() - target.xo, target.getZ() - target.zo) * TICKS_PER_SECOND;
 		speed = speed * SPEED_KEPT + step * (1 - SPEED_KEPT);
-		Entity after = hunterOf(target);
-		if (shot == null || shot.kind() != Shot.Kind.HUNTER) {
+		boolean hurt = target instanceof LivingEntity living && living.hurtTime > 0;
+		if (hurt) {
+			ambush.hurt(now());
+		}
+		Entity sneaking = sneakingUpOn(target);
+		Entity after = sneaking != null ? sneaking : hunterOf(target);
+		if (shot == null || shot.kind() != Shot.Kind.HUNTER && shot.kind() != Shot.Kind.SURPRISE) {
 			hunter = after;
 		}
-		boolean hurt = target instanceof LivingEntity living && living.hurtTime > 0;
 		boolean inDanger = danger.step(after != null || hurt, now());
 		findCameras(target);
-		return new Situation(speed, inDanger, after != null, List.copyOf(cameras.keySet()), shot != null && spoiled(rig, target));
+		return new Situation(speed, inDanger, after != null, List.copyOf(cameras.keySet()), shot != null && spoiled(rig, target),
+				sneaking == null ? null : new Surprise(placeFor(target, sneaking)));
+	}
+
+	/** The nearest hostile mob that comes up without being noticed, or null. */
+	private @Nullable Entity sneakingUpOn(Entity target) {
+		boolean busy = looksIntoAChest(target);
+		Entity nearest = null;
+		double least = Double.POSITIVE_INFINITY;
+		for (Entity entity : Minecraft.getInstance().level.entitiesForRendering()) {
+			if (entity == target || !(entity instanceof Mob mob) || !(entity instanceof Enemy) || !Targets.canFollow(entity) || mob.distanceTo(target) > NOTICED) {
+				continue;
+			}
+			Vec3 way = mob.getEyePosition().subtract(target.getEyePosition());
+			boolean clear = clear(target.getEyePosition(), mob.getEyePosition(), target);
+			if (Ambush.inView(target.getViewVector(1).dot(way.normalize()), clear, busy)) {
+				ambush.saw(mob.getUUID(), now());
+			}
+			double distance = mob.distanceTo(target);
+			if (clear && distance < least && ambush.surprises(mob.getUUID(), distance, facing(mob, target), mob.isAggressive(), closing(mob, target), now())) {
+				nearest = mob;
+				least = distance;
+			}
+		}
+		return nearest;
+	}
+
+	/** Others cannot see a player's screen, but they see the lid. */
+	private static boolean looksIntoAChest(Entity target) {
+		if (!(target.pick(REACH, 1, false) instanceof BlockHitResult hit) || hit.getType() != HitResult.Type.BLOCK) {
+			return false;
+		}
+		var state = target.level().getBlockState(hit.getBlockPos());
+		if (state.getBlock() instanceof BarrelBlock) {
+			return state.getValue(BarrelBlock.OPEN);
+		}
+		return switch (target.level().getBlockEntity(hit.getBlockPos())) {
+			case LidBlockEntity chest -> chest.getOpenNess(1) > 0;
+			case ShulkerBoxBlockEntity box -> box.getProgress(1) > 0;
+			case null, default -> false;
+		};
+	}
+
+	/** How far round from behind the target a camera shows it and the mob, or null if walls leave no such place. */
+	private static @Nullable Double placeFor(Entity target, Entity mob) {
+		Pos eyes = pos(target.getEyePosition());
+		Pos head = pos(mob.getEyePosition());
+		for (int angle : Ambush.ANGLES) {
+			double yaw = Ambush.yaw(eyes, head, angle);
+			Pos camera = Ambush.camera(eyes, yaw, Ambush.DISTANCE);
+			// A little further, as the camera keeps off walls.
+			if (Ambush.framed(camera, eyes, head) && sees(Ambush.camera(eyes, yaw, Ambush.DISTANCE + 0.5), target, CAMERA_NEAR)
+					&& clear(new Vec3(camera.x(), camera.y(), camera.z()), mob.getEyePosition(), target)) {
+				return yaw - target.getViewYRot(1);
+			}
+		}
+		return null;
+	}
+
+	private static Pos pos(Vec3 at) {
+		return new Pos(at.x, at.y, at.z);
+	}
+
+	private static boolean clear(Vec3 from, Vec3 to, Entity target) {
+		return target.level().clip(new ClipContext(from, to, ClipContext.Block.VISUAL, ClipContext.Fluid.NONE, target)).getType() == HitResult.Type.MISS;
+	}
+
+	private static double facing(Mob mob, Entity target) {
+		return mob.getViewVector(1).dot(target.getEyePosition().subtract(mob.getEyePosition()).normalize());
+	}
+
+	/** Blocks a second by which the mob comes closer. */
+	private static double closing(Mob mob, Entity target) {
+		double before = new Vec3(mob.xo, mob.yo, mob.zo).distanceTo(new Vec3(target.xo, target.yo, target.zo));
+		return (before - mob.distanceTo(target)) * TICKS_PER_SECOND;
 	}
 
 	/** The nearest hostile mob that seems to be after the target, or null. */
@@ -189,9 +278,7 @@ public final class AutoDirector {
 				continue;
 			}
 			double distance = mob.distanceTo(target);
-			double before = new Vec3(mob.xo, mob.yo, mob.zo).distanceTo(new Vec3(target.xo, target.yo, target.zo));
-			double facing = mob.getViewVector(1).dot(target.getEyePosition().subtract(mob.getEyePosition()).normalize());
-			if (distance < least && Danger.hunts(distance, facing, mob.isAggressive(), (before - distance) * TICKS_PER_SECOND)) {
+			if (distance < least && Danger.hunts(distance, facing(mob, target), mob.isAggressive(), closing(mob, target))) {
 				nearest = mob;
 				least = distance;
 			}
@@ -204,7 +291,7 @@ public final class AutoDirector {
 		cameras.clear();
 		String dimension = target.level().dimension().identifier().toString();
 		Vec3 eyes = target.getEyePosition();
-		Pos at = new Pos(eyes.x, eyes.y, eyes.z);
+		Pos at = pos(eyes);
 		GhostView.get().state().zones().stream().filter(z -> z.dimension().equals(dimension) && z.contains(at)).findFirst()
 				.ifPresent(zone -> zone.camerasFor(at).forEach(c -> offer(SHARED + zone.cameras().indexOf(c), c, target)));
 		CameraFile.get().cameras().all().stream().filter(c -> c.dimension().equals(dimension)).forEach(c -> offer(c.number(), c.camera(), target));
@@ -219,8 +306,7 @@ public final class AutoDirector {
 	private static boolean sees(Pos camera, Entity target, double range) {
 		Vec3 eyes = target.getEyePosition();
 		Vec3 from = new Vec3(camera.x(), camera.y(), camera.z());
-		return from.distanceTo(eyes) <= range && GhostView.get().shows(camera, new Pos(eyes.x, eyes.y, eyes.z))
-				&& target.level().clip(new ClipContext(from, eyes, ClipContext.Block.VISUAL, ClipContext.Fluid.NONE, target)).getType() == HitResult.Type.MISS;
+		return from.distanceTo(eyes) <= range && GhostView.get().shows(camera, pos(eyes)) && clear(from, eyes, target);
 	}
 
 	private boolean spoiled(CameraRig rig, Entity target) {
@@ -229,8 +315,13 @@ public final class AutoDirector {
 			case CAMERA -> !sees(camera, target, CAMERA_FAR);
 			case HUNTER -> rig.targetLost() || hunter == null || hunter.distanceTo(target) > HUNTER_FAR;
 			case FIRST_PERSON -> false;
-			case CHASE, SIDE, ORBIT -> new Vec3(camera.x(), camera.y(), camera.z()).distanceTo(target.getEyePosition()) < CRAMPED;
+			case CHASE, SIDE, ORBIT -> cramped(camera, target);
+			case SURPRISE -> cramped(camera, target) || hunter == null || !Targets.canFollow(hunter) || hunter.distanceTo(target) > HUNTER_FAR;
 		};
+	}
+
+	private static boolean cramped(Pos camera, Entity target) {
+		return new Vec3(camera.x(), camera.y(), camera.z()).distanceTo(target.getEyePosition()) < CRAMPED;
 	}
 
 	private void show(CameraRig rig, Shot next) {
