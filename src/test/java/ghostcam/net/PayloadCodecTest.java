@@ -55,7 +55,7 @@ class PayloadCodecTest {
 
 	@Test
 	void viewRevokedRoundTrips() {
-		var p = new ViewRevokedPayload("left zone");
+		var p = new ViewRevokedPayload("do3", "left zone");
 		assertEquals(p, roundTrip(ViewRevokedPayload.STREAM_CODEC, p));
 	}
 

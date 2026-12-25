@@ -19,6 +19,7 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.core.SectionPos;
 import net.minecraft.util.Util;
+import org.jspecify.annotations.Nullable;
 
 /** Asks the server for the zone the camera is in, and keeps the camera where there is something to see. */
 public final class GhostView {
@@ -26,8 +27,8 @@ public final class GhostView {
 	private static final double MILLIS = 1000;
 
 	private ViewState state = new ViewState();
-	/** Whether the server has a view open, which changes the render distance it tells us. */
-	private boolean open;
+	/** The zone the server has a view open in, or null. A view changes the render distance it tells us. */
+	private @Nullable String open;
 	/** How many chunks around the body the server sends without a view. */
 	private int bodyDistance;
 
@@ -41,16 +42,16 @@ public final class GhostView {
 	public static void register() {
 		ClientPlayConnectionEvents.JOIN.register((handler, sender, client) -> {
 			INSTANCE.state = new ViewState();
-			INSTANCE.open = false;
+			INSTANCE.open = null;
 		});
 		ClientPlayNetworking.registerGlobalReceiver(ZoneListPayload.TYPE, (payload, context) -> INSTANCE.state.zones(payload.zones()));
 		ClientPlayNetworking.registerGlobalReceiver(ViewGrantedPayload.TYPE, (payload, context) -> {
-			INSTANCE.open = true;
+			INSTANCE.open = payload.zoneId();
 			INSTANCE.state.granted(payload.zoneId());
 		});
 		ClientPlayNetworking.registerGlobalReceiver(ViewRevokedPayload.TYPE, (payload, context) -> {
-			INSTANCE.open = false;
-			INSTANCE.state.revoked(payload.reason());
+			INSTANCE.open = null;
+			INSTANCE.state.revoked(payload.zoneId(), payload.reason());
 		});
 	}
 
@@ -65,7 +66,7 @@ public final class GhostView {
 		if (body == null) {
 			return;
 		}
-		if (!open && state.idle()) {
+		if (open == null && state.idle()) {
 			bodyDistance = minecraft.options.getEffectiveRenderDistance();
 		}
 		if (!ClientPlayNetworking.canSend(CameraUpdatePayload.TYPE)) {
@@ -95,7 +96,8 @@ public final class GhostView {
 	}
 
 	private boolean safeFor(LocalPlayer body, ZoneInfo zone, Pos camera) {
-		return BodyGuard.safeToHold(body) || BodyGuard.touchesOnly(body.getRootVehicle(), (x, z) -> {
+		// A view that is open has already taken what it takes.
+		return zone.id().equals(open) || BodyGuard.safeToHold(body) || BodyGuard.touchesOnly(body.getRootVehicle(), (x, z) -> {
 			int blockX = SectionPos.sectionToBlockCoord(x);
 			int blockZ = SectionPos.sectionToBlockCoord(z);
 			// A large zone is only sent around the camera.

@@ -89,20 +89,20 @@ class ViewStateTest {
 	@Test
 	void lateRevokeKeepsFirstReason() {
 		viewA();
-		state.revoked("zone removed");
+		state.revoked("", "zone removed");
 		assertEquals(Optional.empty(), state.viewing());
-		state.revoked("outside zone");
+		state.revoked("", "outside zone");
 		assertEquals(Optional.of("zone removed"), state.endReason());
 	}
 
 	@Test
 	void nextAskForgetsTheReason() {
 		viewA();
-		state.revoked("disabled");
+		state.revoked("", "disabled");
 		tick(5);
 		assertEquals(active(105), tick(105));
 		assertEquals(Optional.empty(), state.endReason());
-		state.revoked("viewer limit");
+		state.revoked("", "viewer limit");
 		assertEquals(Optional.of("viewer limit"), state.endReason());
 	}
 
@@ -112,7 +112,7 @@ class ViewStateTest {
 		viewA();
 		assertEquals(EXIT, tick(-5));
 		tick(5);
-		state.revoked(ViewState.CLIENT_EXIT);
+		state.revoked("", ViewState.CLIENT_EXIT);
 		assertEquals(Optional.empty(), state.endReason());
 		state.granted("a");
 		assertEquals(Optional.of(A), state.viewing());
@@ -122,7 +122,7 @@ class ViewStateTest {
 	void deniedDoesNotRepeat() {
 		state.zones(List.of(A, FAR));
 		tick(5);
-		state.revoked("not permitted");
+		state.revoked("", "not permitted");
 		assertEquals(EXIT, tick(5), "an update on its way may have opened the view again");
 		assertEquals(Optional.empty(), tick(6));
 		assertEquals(Optional.empty(), tick(-5));
@@ -134,7 +134,7 @@ class ViewStateTest {
 	void deniedAsksAgainWhenZonesChange() {
 		state.zones(List.of(A));
 		tick(5);
-		state.revoked("not permitted");
+		state.revoked("", "not permitted");
 		tick(5);
 		state.zones(List.of(A));
 		assertEquals(Optional.empty(), tick(5), "the same list again");
@@ -146,7 +146,7 @@ class ViewStateTest {
 	void deniedAsksAgainWhenTold() {
 		state.zones(List.of(A));
 		tick(5);
-		state.revoked("viewer limit");
+		state.revoked("", "viewer limit");
 		tick(5);
 		state.askAgain();
 		assertEquals(active(5), tick(5));
@@ -192,7 +192,7 @@ class ViewStateTest {
 	void cameraOffForgetsADenial() {
 		state.zones(List.of(A));
 		tick(5);
-		state.revoked("viewer limit");
+		state.revoked("", "viewer limit");
 		assertEquals(EXIT, state.cameraOff());
 		assertEquals(active(5), tick(5));
 	}
@@ -200,7 +200,7 @@ class ViewStateTest {
 	@Test
 	void deniedZoneIsAskedAgainAfterAnother() {
 		viewA();
-		state.revoked("viewer limit");
+		state.revoked("", "viewer limit");
 		tick(5);
 		assertEquals(active(105), tick(105));
 		assertEquals(active(5), tick(5));
@@ -222,7 +222,7 @@ class ViewStateTest {
 		safe = false;
 		tick(105);
 		tick(105);
-		state.revoked("zone removed");
+		state.revoked("", "zone removed");
 		assertEquals(Optional.of(ViewState.UNSAFE_BODY), state.endReason());
 	}
 
@@ -230,7 +230,7 @@ class ViewStateTest {
 	@Test
 	void cameraOnForgetsTheOldReason() {
 		viewA();
-		state.revoked("death");
+		state.revoked("", "death");
 		state.cameraOff();
 		assertEquals(Optional.of("death"), state.endReason());
 		tick(-5);
@@ -283,5 +283,36 @@ class ViewStateTest {
 		assertEquals(EXIT, tick(105));
 		assertEquals(Optional.empty(), tick(105));
 		assertEquals(Optional.of(ViewState.UNSAFE_BODY), state.endReason());
+	}
+
+	/** The server keeps the view there too; leaving at once would end and reopen it at every wobble. */
+	@Test
+	void justOutsideTheEdgeKeepsTheView() {
+		viewA();
+		assertEquals(active(-1), tick(-1));
+		assertEquals(Optional.of(A), state.viewing());
+		assertEquals(active(1), tick(1));
+		assertEquals(EXIT, tick(-3));
+	}
+
+	@Test
+	void justOutsideInAnotherDimensionIsLeaving() {
+		viewA();
+		now += 1;
+		assertEquals(EXIT, state.tick(at(-1), "minecraft:the_nether", zone -> true, now));
+	}
+
+	/** The old view ended while the jump to the next zone was on its way. */
+	@Test
+	void revokeOfTheLastZoneKeepsTheNext() {
+		viewA();
+		assertEquals(active(105), tick(105));
+		state.revoked("a", "turned off by command");
+		state.granted("far");
+		assertEquals(Optional.of(FAR), state.viewing());
+		assertEquals(Optional.empty(), state.endReason());
+		assertEquals(active(106), tick(106));
+		state.revoked("far", "zone removed");
+		assertEquals(Optional.of("zone removed"), state.endReason());
 	}
 }

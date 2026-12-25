@@ -76,6 +76,8 @@ public class ViewClientTests implements FabricClientGameTest {
 			kit.test("midAirBodyMayViewItsOwnZone", this::midAirBodyMayViewItsOwnZone, this::reset);
 			kit.test("secondDenialIsAnswered", this::secondDenialIsAnswered, this::reset);
 			kit.test("commandEndsTheView", this::commandEndsTheView, this::reset);
+			kit.test("cameraKnowsTheViewACommandOpened", this::cameraKnowsTheViewACommandOpened, this::reset);
+			kit.test("midAirBodyMayEnterTheViewItHas", this::midAirBodyMayEnterTheViewItHas, this::reset);
 			kit.test("withoutTheAddOnNothingIsSent", this::withoutTheAddOnNothingIsSent, this::addOnBack);
 			kit.test("farMobFallsOver", this::farMobFallsOver, this::reset);
 			kit.test("farTorchHasParticles", this::farTorchHasParticles, this::reset);
@@ -293,6 +295,26 @@ public class ViewClientTests implements FabricClientGameTest {
 		cameraTo(far.add(3, 5, 0));
 		context.waitTicks(20);
 		check(!isViewing("far"), "moving the camera does not bring it back");
+	}
+
+	private void viewFarByCommand() {
+		command("execute as @p run ghostcam view %.3f %.3f %.3f".formatted(far.x, far.y + 5, far.z));
+		waitUntil(mc -> hasChunkAt(mc, far) && !hasChunkAt(mc, mc.player.position()), "chunks of far instead of the body's ground");
+	}
+
+	/** The view has already taken the ground, so entering it makes nothing worse. */
+	private void midAirBodyMayEnterTheViewItHas() {
+		intoTheAir();
+		viewFarByCommand();
+		check(!context.computeOnClient(mc -> mc.player.onGround()), "still in the air");
+		cameraTo(far.add(0, 5, 0));
+		waitForView("far");
+	}
+
+	private void cameraKnowsTheViewACommandOpened() {
+		viewFarByCommand();
+		cameraTo(far.add(0, 5, 0));
+		waitForView("far");
 	}
 
 	private void withoutTheAddOnNothingIsSent() {

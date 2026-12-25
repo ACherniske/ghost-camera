@@ -87,11 +87,11 @@ public class LifecycleGameTests {
 	}
 
 	/** No session, the view around the body, and exactly this one reason sent. */
-	private static void assertEnded(GameTestHelper helper, GhostSessions sessions, ServerPlayer player, String reason) {
+	private static void assertEnded(GameTestHelper helper, GhostSessions sessions, ServerPlayer player, Zone zone, String reason) {
 		helper.assertTrue(sessions.viewOf(player).isEmpty(), "session ended");
 		helper.assertTrue(player.getChunkTrackingView() instanceof ChunkTrackingView.Positioned p
 				&& p.center().equals(player.chunkPosition()), "view is the body view, was " + player.getChunkTrackingView());
-		helper.assertValueEqual(revoked(player), List.of(new ViewRevokedPayload(reason)), "revoked payloads");
+		helper.assertValueEqual(revoked(player), List.of(new ViewRevokedPayload(zone.id(), reason)), "revoked payloads");
 	}
 
 	/** The last radius sent is the server's, and comes after the last centre (the client drops chunks by the centre it has). */
@@ -120,7 +120,7 @@ public class LifecycleGameTests {
 					ServerLevel level = helper.getLevel();
 					player.hurtServer(level, level.damageSources().genericKill(), Float.MAX_VALUE);
 					helper.assertTrue(player.isDeadOrDying(), "body died");
-					assertEnded(helper, sessions, player, "death");
+					assertEnded(helper, sessions, player, zone, "death");
 				})
 				.thenSucceed();
 	}
@@ -137,7 +137,7 @@ public class LifecycleGameTests {
 					player.hurtServer(level, level.damageSources().genericKill(), Float.MAX_VALUE);
 					enter(sessions, player, zone);
 					sessions.tick(level.getServer());
-					assertEnded(helper, sessions, player, "death");
+					assertEnded(helper, sessions, player, zone, "death");
 				})
 				.thenSucceed();
 	}
@@ -156,7 +156,7 @@ public class LifecycleGameTests {
 					ServerPlayer respawned = helper.getLevel().getServer().getPlayerList().respawn(player, false, Entity.RemovalReason.KILLED);
 					TestPlayers.replaced(helper, player, respawned);
 					helper.assertValueEqual(sessions.activeCount(), before - 1, "sessions after the respawn");
-					assertEnded(helper, sessions, respawned, "respawn");
+					assertEnded(helper, sessions, respawned, zone, "respawn");
 					assertRadiusRestoredAfterCentre(helper, capture.drain());
 				})
 				.thenSucceed();
@@ -180,7 +180,7 @@ public class LifecycleGameTests {
 				.thenIdle(1)
 				.thenExecute(() -> {
 					helper.assertTrue(sessions.viewOf(player).isEmpty(), "session ended during the credits");
-					helper.assertValueEqual(revoked(player), List.of(new ViewRevokedPayload("respawn")), "revoked payloads");
+					helper.assertValueEqual(revoked(player), List.of(new ViewRevokedPayload(zone.id(), "respawn")), "revoked payloads");
 					List<Packet<?>> packets = capture.drain();
 					helper.assertValueEqual(packets.stream().filter(ClientboundSetChunkCacheRadiusPacket.class::isInstance)
 							.map(p -> ((ClientboundSetChunkCacheRadiusPacket) p).getRadius()).toList(),
@@ -190,7 +190,7 @@ public class LifecycleGameTests {
 					ServerPlayer respawned = helper.getLevel().getServer().getPlayerList()
 							.respawn(player, true, Entity.RemovalReason.CHANGED_DIMENSION);
 					TestPlayers.replaced(helper, player, respawned);
-					assertEnded(helper, sessions, respawned, "respawn");
+					assertEnded(helper, sessions, respawned, zone, "respawn");
 				})
 				.thenSucceed();
 	}
@@ -223,10 +223,10 @@ public class LifecycleGameTests {
 					capture.drain();
 					player.teleportTo(nether, 0.5, 100, 0.5, Set.of(), 0f, 0f, true);
 					helper.assertTrue(player.level() == nether, "body is in the nether");
-					assertEnded(helper, sessions, player, "dimension change");
+					assertEnded(helper, sessions, player, zone, "dimension change");
 					assertRadiusRestoredAfterCentre(helper, capture.drain());
 					player.teleportTo(helper.getLevel(), home.x, home.y, home.z, Set.of(), 0f, 0f, true);
-					assertEnded(helper, sessions, player, "dimension change");
+					assertEnded(helper, sessions, player, zone, "dimension change");
 				})
 				.thenSucceed();
 	}
@@ -250,8 +250,8 @@ public class LifecycleGameTests {
 					var result = ZoneEdits.remove(registry, removed.owners().iterator().next(), removed.id());
 					helper.assertTrue(result instanceof ZoneEdits.Result.Ok, "zone removed, was " + result);
 					sessions.endZone(removed.id(), "zone removed");
-					assertEnded(helper, sessions, first, "zone removed");
-					assertEnded(helper, sessions, second, "zone removed");
+					assertEnded(helper, sessions, first, removed, "zone removed");
+					assertEnded(helper, sessions, second, removed, "zone removed");
 					helper.assertTrue(sessions.viewOf(other).isPresent(), "another zone's viewer keeps their session");
 				})
 				.thenSucceed();
@@ -282,12 +282,12 @@ public class LifecycleGameTests {
 							"a reload with ghost viewing on keeps the sessions");
 					write(file, "{\"enabled\": false}");
 					sessions.reloadConfig();
-					assertEnded(helper, sessions, first, "disabled");
-					assertEnded(helper, sessions, second, "disabled");
+					assertEnded(helper, sessions, first, zone, "disabled");
+					assertEnded(helper, sessions, second, zone2, "disabled");
 					helper.assertValueEqual(sessions.activeCount(), 0, "sessions left");
 					enter(sessions, first, zone);
 					sessions.tick(helper.getLevel().getServer());
-					assertEnded(helper, sessions, first, "disabled");
+					assertEnded(helper, sessions, first, zone, "disabled");
 				})
 				.thenSucceed();
 	}

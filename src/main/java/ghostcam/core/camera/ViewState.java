@@ -105,8 +105,13 @@ public final class ViewState {
 		}
 	}
 
-	public void revoked(String reason) {
+	/** {@code zoneId} is the zone whose view ended, or empty if none was opened. */
+	public void revoked(String zoneId, String reason) {
 		if (reason.equals(CLIENT_EXIT)) {
+			return;
+		}
+		if (!zoneId.isEmpty() && asked != null && !asked.id().equals(zoneId)) {
+			// The camera has gone on to another zone, which the server has not seen yet.
 			return;
 		}
 		if (reasonOpen) {
@@ -155,12 +160,14 @@ public final class ViewState {
 		return Optional.of(new Update.Exit());
 	}
 
-	/** The zone asked for goes first, as on the server. */
+	/** The zone asked for goes first, as on the server, and lasts a little past its edge if no other begins there. */
 	private ZoneInfo zoneAt(CameraPose pose, String dimension) {
-		if (asked != null && asked.dimension().equals(dimension) && asked.contains(pose.pos())) {
-			return asked;
+		ZoneInfo current = asked != null && asked.dimension().equals(dimension) ? asked : null;
+		if (current != null && current.contains(pose.pos())) {
+			return current;
 		}
-		return zones.stream().filter(z -> z.dimension().equals(dimension) && z.contains(pose.pos())).findFirst().orElse(null);
+		return zones.stream().filter(z -> z.dimension().equals(dimension) && z.contains(pose.pos())).findFirst()
+				.orElse(current != null && serverStaysIn(current, pose) ? current : null);
 	}
 
 	/** The server keeps a view this far outside its zone, and would not open the next one. */

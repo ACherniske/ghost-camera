@@ -86,6 +86,26 @@ public class SafetyGameTests {
 		});
 	}
 
+	/** A still camera sends nothing, and a long shot must not end in the idle kick. */
+	@GameTest
+	public void viewerWithAStillCameraIsNotIdle(GameTestHelper helper) {
+		GhostSessions sessions = GhostTestKit.sessions(helper);
+		BlockPos zone = above(helper, FLYING_HEIGHT);
+		zoneAround(helper, zone, 4);
+		Vec3 body = Vec3.atCenterOf(zone).add(BODY_OFFSET, 0, 0);
+		ServerPlayer viewer = TestPlayers.survivalAt(helper, body);
+		ServerPlayer other = TestPlayers.survivalAt(helper, body);
+		long[] before = new long[2];
+		ghosting(helper, sessions, viewer, Vec3.atCenterOf(zone))
+				.thenExecute(() -> {
+					before[0] = viewer.getLastActionTime();
+					before[1] = other.getLastActionTime();
+				})
+				.thenWaitUntil(() -> helper.assertTrue(viewer.getLastActionTime() > before[0], "viewer counts as active"))
+				.thenExecute(() -> helper.assertValueEqual(other.getLastActionTime(), before[1], "others still go idle"))
+				.thenSucceed();
+	}
+
 	private static List<Zombie> zombiesNear(GameTestHelper helper, BlockPos pos) {
 		return helper.getLevel().getEntitiesOfClass(Zombie.class, new AABB(pos).inflate(8));
 	}
