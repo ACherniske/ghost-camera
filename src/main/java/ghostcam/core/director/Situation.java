@@ -11,10 +11,15 @@ import org.jspecify.annotations.Nullable;
  * @param cameras the numbers of the saved cameras that see the target now
  * @param spoiled whether the current shot shows nothing useful any more
  * @param surprise a mob that the target has not noticed, or null
+ * @param ruined whether the current shot is so bad that it cannot wait
  */
-public record Situation(double speed, boolean danger, boolean hunted, List<Integer> cameras, boolean spoiled, @Nullable Surprise surprise) {
+public record Situation(double speed, boolean danger, boolean hunted, List<Integer> cameras, boolean spoiled, @Nullable Surprise surprise, boolean ruined) {
 	public Situation {
 		cameras = List.copyOf(cameras);
+	}
+
+	public Situation(double speed, boolean danger, boolean hunted, List<Integer> cameras, boolean spoiled, @Nullable Surprise surprise) {
+		this(speed, danger, hunted, cameras, spoiled, surprise, false);
 	}
 
 	public Situation(double speed, boolean danger, boolean hunted, List<Integer> cameras, boolean spoiled) {

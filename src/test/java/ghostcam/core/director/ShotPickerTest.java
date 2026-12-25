@@ -218,6 +218,27 @@ class ShotPickerTest {
 	}
 
 	@Test
+	void ruinedShotIsLeftAtOnce() {
+		var picker = new ShotPicker(new Random(8));
+		var ruined = new Situation(5, false, false, List.of(), true, null, true);
+		Shot shot = picker.step(RUNNING, 0);
+		assertSame(shot, picker.step(ruined, 0.15));
+		assertSame(shot, picker.step(RUNNING, 0.2), "fine again");
+		assertSame(shot, picker.step(ruined, 0.35));
+		assertNotSame(shot, picker.step(ruined, 0.4));
+	}
+
+	@Test
+	void narrowPassageIsFilmedFromItsMiddle() {
+		var picker = new ShotPicker(new Random(5));
+		for (double t = 0; t < 300; t += TICK) {
+			Shot shot = picker.step(RUNNING, t, s -> s.kind() == Kind.CHASE && s.yawOffset() == 0);
+			assertTrue(shot.kind() == Kind.CHASE || shot.kind() == Kind.FIRST_PERSON, "was " + shot);
+			assertTrue(shot.kind() != Kind.CHASE || shot.yawOffset() == 0, "was " + shot);
+		}
+	}
+
+	@Test
 	void badShotsAreNotShown() {
 		for (var situation : List.of(RUNNING, STANDING, HUNTED)) {
 			var picker = new ShotPicker(new Random(12));

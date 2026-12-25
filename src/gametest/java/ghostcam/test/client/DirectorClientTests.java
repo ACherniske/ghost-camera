@@ -92,6 +92,8 @@ public class DirectorClientTests implements FabricClientGameTest {
 			kit.test("nobodyStandsInAShot", this::nobodyStandsInAShot, this::reset);
 			kit.test("farCameraIsNoShot", this::farCameraIsNoShot, this::reset);
 			kit.test("shotIsLeftWhenWallsCloseIn", this::shotIsLeftWhenWallsCloseIn, this::reset);
+			kit.test("chaseIsSteadyWhenSheLooksBack", this::chaseIsSteadyWhenSheLooksBack, this::reset);
+			kit.test("chaseInATunnelKeepsOffTheWalls", this::chaseInATunnelKeepsOffTheWalls, this::reset);
 			kit.test("pursuitShowsBothOnTheRun", this::pursuitShowsBothOnTheRun, this::reset);
 			kit.test("pursuitIsSteadyWhenSheLooksBack", this::pursuitIsSteadyWhenSheLooksBack, this::reset);
 			kit.test("pursuitEndsWithoutThePursuer", this::pursuitEndsWithoutThePursuer, this::reset);
@@ -475,6 +477,54 @@ public class DirectorClientTests implements FabricClientGameTest {
 			}
 		});
 		context.waitTick();
+	}
+
+	private void chaseIsSteadyWhenSheLooksBack() {
+		join("alice", start.add(0, 0, 8));
+		film("alice");
+		double z = 8;
+		int chases = 0;
+		for (int i = 0; i < 700 && chases < 60; i++) {
+			z += 0.28;
+			boolean back = i % 40 > 25;
+			world.getServer().runOnServer(s -> s.getPlayerList().getPlayers().getLast().setYHeadRot(back ? 150 : 0));
+			run(z, false);
+			if (kind() == Shot.Kind.CHASE && i > 5) {
+				chases++;
+				check(offCentre("alice") < 12, "alice in the middle, off by " + offCentre("alice"));
+				check(camera().pos().z() < start.z + z - 1.5, "behind her, was " + camera() + " for " + (start.z + z));
+			}
+		}
+		check(chases >= 60, "enough of a chase, was " + chases);
+	}
+
+	private void chaseInATunnelKeepsOffTheWalls() {
+		join("alice", start.add(0, 0, 8));
+		// Three wide and three high.
+		String at = "%d %d %d %d %d %d".formatted((int) Math.floor(start.x) - 2, (int) start.y - 1, (int) start.z, (int) Math.floor(start.x) + 2, (int) start.y + 3, (int) start.z + 110);
+		command("fill " + at + " stone hollow");
+		try {
+			film("alice");
+			double z = 8;
+			int chases = 0;
+			for (int i = 0; i < 380; i++) {
+				z += 0.25;
+				run(z, false);
+				if (kind() == Shot.Kind.CHASE) {
+					chases++;
+					double off = Math.abs(camera().pos().x() - start.x);
+					check(off < 1, "the middle of the tunnel, off by " + off + " in " + shot());
+				}
+			}
+			check(chases > 30, "a chase, was " + chases);
+		} finally {
+			command("fill " + at + " air replace stone");
+			command("fill %d %d %d %d %d %d grass_block".formatted((int) Math.floor(start.x) - 2, (int) start.y - 1, (int) start.z, (int) Math.floor(start.x) + 2, (int) start.y - 1, (int) start.z + 110));
+		}
+	}
+
+	private Shot shot() {
+		return context.computeOnClient(mc -> AutoDirector.get().shot().orElseThrow());
 	}
 
 	private double pursuit() {

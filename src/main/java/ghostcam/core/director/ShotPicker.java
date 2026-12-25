@@ -14,6 +14,8 @@ public final class ShotPicker {
 	static final double SHORTEST = 2;
 	/** How long a spoiled shot is kept: a pillar that passes by is no reason to cut. */
 	static final double SPOILED = 0.7;
+	/** The same for a ruined one: just not for a single frame. */
+	static final double RUINED = 0.2;
 	/** Seconds between two hunter shots. */
 	static final double HUNTER_PAUSE = 25;
 	/** Seconds between two first person shots: in and out of the eyes again and again, nobody knows where they are. */
@@ -43,6 +45,7 @@ public final class ShotPicker {
 	private double since;
 	private boolean inDanger;
 	private double fineAt;
+	private double bearableAt;
 	private double hunterEnd = Double.NEGATIVE_INFINITY;
 	private double eyesEnd = Double.NEGATIVE_INFINITY;
 	private double lastSurprise = Double.NEGATIVE_INFINITY;
@@ -66,6 +69,9 @@ public final class ShotPicker {
 		if (!now.spoiled()) {
 			fineAt = seconds;
 		}
+		if (!now.ruined()) {
+			bearableAt = seconds;
+		}
 		boolean surprise = surprises(now, seconds);
 		if (shot != null && !surprise && !over(now, seconds)) {
 			return shot;
@@ -82,6 +88,7 @@ public final class ShotPicker {
 		}
 		since = seconds;
 		fineAt = seconds;
+		bearableAt = seconds;
 		inDanger = now.danger();
 		return shot;
 	}
@@ -99,7 +106,7 @@ public final class ShotPicker {
 
 	private boolean over(Situation now, double seconds) {
 		double shown = seconds - since;
-		if (seconds - fineAt >= SPOILED) {
+		if (seconds - fineAt >= SPOILED || seconds - bearableAt >= RUINED) {
 			return true;
 		}
 		boolean newDanger = now.danger() && !inDanger;
@@ -119,6 +126,11 @@ public final class ShotPicker {
 			}
 		}
 		double length = length(now);
+		// In a narrow passage only the middle of it is free.
+		Shot straight = new Shot(Kind.CHASE, 0, 0, 4, 1.2, 0, length);
+		if ((shot == null || shot.kind() != Kind.CHASE) && good.test(straight)) {
+			return straight;
+		}
 		// The eyes are never in a wall, and right behind the target there is nearly always room.
 		return shot == null || shot.kind() != Kind.FIRST_PERSON ? new Shot(Kind.FIRST_PERSON, 0, 0, 0, 0, 0, length)
 				: new Shot(Kind.CHASE, 0, 0, CLOSE, 1, 0, length);

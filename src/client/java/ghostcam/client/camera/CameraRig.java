@@ -95,8 +95,8 @@ public final class CameraRig {
 	private Control control = Control.USER;
 	/** The director's shot, while it is in control. */
 	private @Nullable Shot directed;
-	/** Who is after the target in a {@link Shot.Kind#PURSUIT}, else null. */
-	private @Nullable Entity pursuer;
+	/** Which way the target of a directed shot goes; null for where it looks. */
+	private @Nullable Way way;
 
 	private CameraRig() {
 	}
@@ -293,21 +293,20 @@ public final class CameraRig {
 	 *
 	 * @param entity whom to follow: in a hunter's shot the hunter
 	 * @param camera the saved camera of the shot, if it has one
-	 * @param hunter who is after it, if anyone
+	 * @param way which way it goes, for a shot that moves along with it; null for where it looks
 	 */
-	public void direct(Shot shot, Entity entity, @Nullable Camera camera, @Nullable Entity hunter) {
+	public void direct(Shot shot, Entity entity, @Nullable Camera camera, @Nullable Way way) {
 		turnOn();
 		if (!active()) {
 			return;
 		}
-		Entity after = shot.kind() == Shot.Kind.PURSUIT ? hunter : null;
-		double yaw = heading(entity, after, 1) + shot.yawOffset();
+		double yaw = (way == null ? entity.getViewYRot(1) : way.yaw(1)) + shot.yawOffset();
 		setPose(camera != null ? new CameraPose(camera.pos(), camera.yaw(), camera.pitch())
 				: new CameraPose(pose.pos(), (float) yaw, (float) Math.toDegrees(Math.atan2(shot.height(), Math.max(shot.distance(), 1)))));
 		arrival = null;
 		shotFov = camera == null ? null : camera.fov();
 		film(entity);
-		pursuer = after;
+		this.way = way;
 		mode = switch (shot.kind()) {
 			case CHASE, SIDE, PURSUIT -> FollowMode.CHASE;
 			case ORBIT, SURPRISE -> FollowMode.ORBIT;
@@ -328,18 +327,14 @@ public final class CameraRig {
 	public void endDirection() {
 		control = Control.USER;
 		directed = null;
-		pursuer = null;
+		way = null;
 		follow.setStyle(null);
 	}
 
-	/** The way a target faces, or runs from its pursuer: then it may look over its shoulder without the camera swinging round. */
-	public static float heading(Entity target, @Nullable Entity pursuer, float partialTick) {
-		if (pursuer == null) {
-			return target.getViewYRot(partialTick);
-		}
-		var from = pursuer.getPosition(partialTick);
-		var to = target.getPosition(partialTick);
-		return (float) Math.toDegrees(Math.atan2(from.x - to.x, to.z - from.z));
+	/** A direction that changes from tick to tick. */
+	public interface Way {
+		/** Minecraft's angle, between the last tick (0) and this one (1). */
+		float yaw(float partialTick);
 	}
 
 	private void film(Entity entity) {
@@ -535,7 +530,7 @@ public final class CameraRig {
 		eyeHeight = mode == FollowMode.FIRST_PERSON && eyeHeight >= 0 ? height + (eyeHeight - height) * Math.exp(-seconds / SNEAK_EASE) : height;
 		var eyes = now.getEyePosition(partialTick).add(0, eyeHeight - height, 0);
 		boolean firstPerson = mode == FollowMode.FIRST_PERSON;
-		CameraPose next = follow.frame(mode, firstPerson ? coarse : pose, new Follow.Target(new Pos(eyes.x, eyes.y, eyes.z), heading(now, pursuer, partialTick), now.getViewXRot(partialTick)),
+		CameraPose next = follow.frame(mode, firstPerson ? coarse : pose, new Follow.Target(new Pos(eyes.x, eyes.y, eyes.z), way == null ? now.getViewYRot(partialTick) : way.yaw(partialTick), now.getViewXRot(partialTick)),
 				seconds, (from, to) -> clearDistance(now, from, to));
 		// The server waits too while the game is paused.
 		double played = Minecraft.getInstance().isPaused() ? 0 : seconds;
