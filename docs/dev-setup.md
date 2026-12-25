@@ -80,7 +80,7 @@ F6 turns the camera off and ends the view. Your body must still be where you lef
 
 ### Checks without and with Sodium
 
-Do all of these once, then restart the client with `-Pwith_sodium` and do E1, E3 and the shots again.
+Do all of these once, then restart the client with `-Pwith_sodium` and do them all again.
 
 | Check | Do | Expect | A wrong result means |
 |---|---|---|---|

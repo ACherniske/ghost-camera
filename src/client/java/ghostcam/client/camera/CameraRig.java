@@ -330,6 +330,9 @@ public final class CameraRig {
 		if (target != null) {
 			mode = MODES[(mode.ordinal() + 1) % MODES.length];
 			stillFlying = true;
+			stopGlide();
+			// Else the motion comes back in the next freecam.
+			flight.stop();
 		}
 	}
 

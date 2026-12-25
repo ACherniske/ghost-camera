@@ -99,6 +99,8 @@ public class SavedCameraClientTests implements FabricClientGameTest {
 			kit.test("mouseEndsAGlide", this::mouseEndsAGlide, this::reset);
 			kit.test("keyHeldFromBeforeKeepsTheGlide", this::keyHeldFromBeforeKeepsTheGlide, this::reset);
 			kit.test("glideToAnotherZoneIsACut", this::glideToAnotherZoneIsACut, this::reset);
+			kit.test("newModeEndsAGlide", this::newModeEndsAGlide, this::reset);
+			kit.test("newModeForgetsTheFlight", this::newModeForgetsTheFlight, this::reset);
 			kit.test("listGoesToTheCamera", this::listGoesToTheCamera, this::reset);
 			kit.test("listRenames", this::listRenames, this::reset);
 			kit.test("listRemovesOnceConfirmed", this::listRemovesOnceConfirmed, this::reset);
@@ -636,6 +638,47 @@ public class SavedCameraClientTests implements FabricClientGameTest {
 		add("other too", pose(other.add(10, 5, 0), 45, 30));
 		pressNumber(3);
 		check(distance(camera().pos(), there.pos()) < 5, "glides inside a zone, was " + camera());
+	}
+
+	private void newModeEndsAGlide() {
+		add("one", OVERWORLD, pose(start.add(10, 5, 8), 90, 0), 40.0, CameraKind.LOOK_AT_TARGET);
+		followPig();
+		context.runOnClient(mc -> ClientTestKit.glide(true));
+		context.getInput().pressKey(InputConstants.KEY_1);
+		context.waitTicks(8);
+		context.runOnClient(mc -> CameraRig.get().nextMode());
+		context.waitTicks(2);
+		var held = camera();
+		float fov = fov();
+		check(context.computeOnClient(mc -> CameraRig.get().mode()) == FollowMode.FIRST_PERSON, "first person comes after look at");
+		check(fov > 41 && fov < 69, "stopped on the way, was " + fov);
+		command("kill @e[type=pig]");
+		waitUntil(mc -> CameraRig.get().targetLost(), "the pig is lost");
+		context.waitTicks(3);
+		checkCamera(held);
+		context.waitTicks(30);
+		checkCamera(held);
+		checkFov(fov);
+	}
+
+	private void newModeForgetsTheFlight() {
+		followPig();
+		context.runOnClient(mc -> {
+			CameraRig.get().nextMode();
+			CameraRig.get().nextMode();
+		});
+		context.waitTicks(2);
+		var before = camera();
+		context.getInput().holdKey(o -> o.keyJump);
+		context.waitTicks(10);
+		check(camera().pos().y() > before.pos().y() + 1, "flies in look at, from " + before + " to " + camera());
+		context.runOnClient(mc -> CameraRig.get().nextMode());
+		context.getInput().releaseKey(o -> o.keyJump);
+		context.waitTicks(5);
+		context.runOnClient(mc -> CameraRig.get().unfollow());
+		var free = camera();
+		context.waitTicks(10);
+		checkCamera(free);
 	}
 
 	private void listGoesToTheCamera() {

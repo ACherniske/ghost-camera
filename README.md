@@ -8,7 +8,7 @@ The mod is not finished. To build or test it, see [docs/dev-setup.md](docs/dev-s
 
 ## Keys
 
-All can be changed under "Ghost Camera" in Controls.
+All but 1 to 9 can be changed under "Ghost Camera" in Controls. Those nine are Minecraft's hotbar keys and change with them.
 
 | Key | What it does |
 |---|---|
@@ -18,7 +18,7 @@ All can be changed under "Ghost Camera" in Controls.
 | B | How a target is followed: chase, orbit, look at, first person |
 | K | Save this shot as a camera |
 | 1 to 9 | Go to that saved camera, while the camera is on |
-| *not set* | Clean View: hides the mod's texts |
+| *not set* | Clean View: hides the mod's texts, except short messages such as "Saved as camera 1" |
 | *not set* | Camera Settings |
 
 You fly with your normal movement keys: jump is up, sneak is down, sprint is three times as fast. The wheel changes the speed, or the distance to a target in chase and orbit. Moving ends following, except in look at.
@@ -35,4 +35,4 @@ Changes count at once. They are kept in `config/ghostcam-client.json`, and saved
 | Follow Distance: how far from a target you are until you use the wheel | `followDistance` | 2 to 32 blocks | 5 |
 | Smoothing: how softly the camera flies and follows | `smoothing` | 0 (off) to 3 | 1 (100%) |
 
-A glide becomes a cut when the way there leads through a place your game has not loaded.
+A glide becomes a cut when the way there goes into, out of or across a zone, or too far from your body.
