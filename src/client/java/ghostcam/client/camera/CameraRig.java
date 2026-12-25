@@ -7,8 +7,12 @@ import ghostcam.core.camera.CameraPose;
 import ghostcam.core.camera.Flight;
 import ghostcam.core.camera.Follow;
 import ghostcam.core.camera.FollowMode;
+import ghostcam.core.camera.Glide;
+import ghostcam.core.camera.SavedCameras;
 import ghostcam.core.geom.Box3i;
 import ghostcam.core.geom.Pos;
+import ghostcam.core.zone.Camera;
+import ghostcam.core.zone.CameraKind;
 import ghostcam.core.zone.ZoneInfo;
 import java.util.Objects;
 import java.util.Optional;
@@ -19,6 +23,7 @@ import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.client.renderer.state.level.PlayerRenderState;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.SectionPos;
+import net.minecraft.network.chat.Component;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.level.ClipContext;
 import net.minecraft.world.level.levelgen.Heightmap;
@@ -61,6 +66,13 @@ public final class CameraRig {
 	private double eyeHeight;
 	private final TargetHands hands = new TargetHands();
 
+	private boolean gliding;
+	/** Null unless on the way to a saved camera. */
+	private @Nullable Glide glide;
+	private double glideSeconds;
+	/** The field of view of the saved camera shown last, kept while flying on from it. Null for the player's setting. */
+	private @Nullable Double shotFov;
+
 	private CameraRig() {
 	}
 
@@ -88,10 +100,15 @@ public final class CameraRig {
 	}
 
 	/**
-	 * Shows a zone the user chose, turning the camera on if needed. It starts in the middle of the first box,
-	 * and moves above the ground once the client knows where that is.
+	 * Shows a zone the user chose, turning the camera on if needed. It starts at the first saved camera there.
+	 * Without one it starts in the middle of the first box, and moves above the ground once the client knows where that is.
 	 */
 	public void enterZone(ZoneInfo zone) {
+		var first = CameraFile.get().cameras().firstIn(zone);
+		if (first.isPresent()) {
+			goTo(first.get());
+			return;
+		}
 		turnOn();
 		Box3i box = zone.boxes().getFirst();
 		Pos middle = new Pos(middle(box.minX(), box.maxX()), middle(box.minY(), box.maxY()), middle(box.minZ(), box.maxZ()));
@@ -167,8 +184,64 @@ public final class CameraRig {
 	/** A cut to a freecam shot: the camera is there at once and keeps no motion. */
 	public void setPose(CameraPose pose) {
 		unfollow();
+		glide = null;
+		shotFov = null;
 		this.pose = pose;
 		flight.stop();
+	}
+
+	/**
+	 * Shows a saved camera, turning this one on if needed. It is a cut, or with gliding on a glide if nothing
+	 * between the two shots is hidden. A camera that looks at a target keeps the current one.
+	 */
+	public void goTo(SavedCameras.Saved saved) {
+		Minecraft minecraft = Minecraft.getInstance();
+		if (!saved.dimension().equals(CameraFile.dimension(minecraft))) {
+			CameraFile.tell(Component.translatable("ghostcam.cameras.other_dimension", saved.number()));
+			return;
+		}
+		boolean wasActive = active();
+		turnOn();
+		if (!active()) {
+			return;
+		}
+		Camera camera = saved.camera();
+		var to = new CameraPose(camera.pos(), camera.yaw(), camera.pitch());
+		CameraPose from = pose;
+		double fromFov = fov();
+		Entity before = target;
+		boolean glides = gliding && wasActive && GhostView.get().sameSurroundings(from.pos(), to.pos());
+		setPose(glides ? from : to);
+		arrival = null;
+		shotFov = camera.fov();
+		if (glides) {
+			glide = new Glide(from, fromFov, to, fov());
+			glideSeconds = 0;
+			stillFlying = true;
+		}
+		if (camera.kind() == CameraKind.LOOK_AT_TARGET && before != null) {
+			film(before);
+			mode = FollowMode.LOOK_AT;
+		}
+		GhostView.get().state().askAgain();
+	}
+
+	/** Whether saved cameras are glided to instead of cut to. */
+	public void setGliding(boolean gliding) {
+		this.gliding = gliding;
+	}
+
+	/** The field of view of the shot in degrees: the saved camera's own, or the player's setting. */
+	public double fov() {
+		if (glide != null) {
+			return glide.fov(glideSeconds);
+		}
+		return shotFov != null ? shotFov : Minecraft.getInstance().options.fov().get();
+	}
+
+	/** Whether {@link #fov()} is not simply the player's setting. */
+	public boolean hasOwnFov() {
+		return active() && (glide != null || shotFov != null);
 	}
 
 	/** Films this entity from the next frame on, turning the camera on if needed. */
@@ -177,8 +250,12 @@ public final class CameraRig {
 		if (!active()) {
 			return;
 		}
+		setPose(pose);
 		arrival = null;
-		flight.stop();
+		film(entity);
+	}
+
+	private void film(Entity entity) {
 		follow.reset();
 		target = entity;
 		targetLost = false;
@@ -244,6 +321,9 @@ public final class CameraRig {
 
 	/** Turns by a mouse movement, measured as Minecraft measures it for the player. A target decides where the camera looks, but not from where it is orbited. */
 	public void turn(double x, double y) {
+		if (x != 0 || y != 0) {
+			glide = null;
+		}
 		if (target == null || targetLost && mode == FollowMode.LOOK_AT) {
 			pose = new CameraPose(pose.pos(), (float) (pose.yaw() + x * TURN), (float) (pose.pitch() + y * TURN));
 		} else if (!targetLost && mode == FollowMode.ORBIT) {
@@ -260,10 +340,19 @@ public final class CameraRig {
 		var input = CameraInput.read(Minecraft.getInstance().options);
 		boolean moving = input.forward() != 0 || input.left() != 0 || input.up() != 0;
 		stillFlying &= moving;
-		if (moving && !stillFlying && mode != FollowMode.LOOK_AT) {
-			unfollow();
+		if (moving && !stillFlying) {
+			glide = null;
+			if (mode != FollowMode.LOOK_AT) {
+				unfollow();
+			}
 		}
-		if (target == null || mode == FollowMode.LOOK_AT) {
+		if (glide != null) {
+			glideSeconds += seconds;
+			pose = glide.pose(glideSeconds);
+			if (glideSeconds >= Glide.SECONDS) {
+				glide = null;
+			}
+		} else if (target == null || mode == FollowMode.LOOK_AT) {
 			Pos to = flight.step(pose, input, seconds);
 			pose = new CameraPose(GhostView.get().limit(pose.pos(), to), pose.yaw(), pose.pitch());
 		}

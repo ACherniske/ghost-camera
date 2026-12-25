@@ -20,12 +20,14 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.core.SectionPos;
 import net.minecraft.util.Util;
+import net.minecraft.world.phys.Vec3;
 import org.jspecify.annotations.Nullable;
 
 /** Asks the server for the zone the camera is in, and keeps the camera where there is something to see. */
 public final class GhostView {
 	private static final GhostView INSTANCE = new GhostView();
 	private static final double MILLIS = 1000;
+	private static final double ROUNDING = 1e-6;
 
 	private ViewState state = new ViewState();
 	/** The zone the server has a view open in, or null. A view changes the render distance it tells us. */
@@ -102,6 +104,21 @@ public final class GhostView {
 	/** Whether there is something to see at a place: everywhere the client knows, unless a zone is viewed. */
 	public boolean covers(Pos pos) {
 		return state.viewing().map(zone -> zone.contains(pos) || nearBody(pos)).orElse(true);
+	}
+
+	/** Whether two places are in the same zone with nothing outside it between them, or both in none. */
+	public boolean sameSurroundings(Pos from, Pos to) {
+		var zone = zoneAt(from);
+		return zone.equals(zoneAt(to)) && zone.map(z -> ZoneBounds.reach(z.boxes(), from, to) >= distance(from, to) - ROUNDING).orElse(true);
+	}
+
+	private static double distance(Pos a, Pos b) {
+		return new Vec3(a.x(), a.y(), a.z()).distanceTo(new Vec3(b.x(), b.y(), b.z()));
+	}
+
+	private Optional<ZoneInfo> zoneAt(Pos pos) {
+		String dimension = Minecraft.getInstance().level.dimension().identifier().toString();
+		return state.zones().stream().filter(z -> z.dimension().equals(dimension) && z.contains(pos)).findFirst();
 	}
 
 	/** The zone that a camera move must stay in, if any. */

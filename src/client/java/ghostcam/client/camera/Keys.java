@@ -2,12 +2,15 @@ package ghostcam.client.camera;
 
 import com.mojang.blaze3d.platform.InputConstants;
 import ghostcam.client.target.Targets;
+import ghostcam.client.ui.NameScreen;
 import ghostcam.client.ui.PickerScreen;
 import java.util.HashSet;
 import java.util.Set;
 import net.fabricmc.fabric.api.client.keymapping.v1.KeyMappingHelper;
 import net.minecraft.client.KeyMapping;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.Options;
+import net.minecraft.network.chat.Component;
 import net.minecraft.resources.Identifier;
 
 /** The mod's own keys, as listed under "Ghost Camera" in Controls. */
@@ -28,6 +31,9 @@ public final class Keys {
 
 	public static final KeyMapping FOLLOW_MODE = KeyMappingHelper.registerKeyMapping(
 			new KeyMapping("key.ghostcam.follow_mode", InputConstants.KEY_B, CATEGORY));
+
+	public static final KeyMapping SAVE_CAMERA = KeyMappingHelper.registerKeyMapping(
+			new KeyMapping("key.ghostcam.save_camera", InputConstants.KEY_K, CATEGORY));
 
 	/** The keys that were down at the last tick. */
 	private static final Set<KeyMapping> HELD = new HashSet<>();
@@ -61,6 +67,41 @@ public final class Keys {
 		if (pressed(FOLLOW_MODE)) {
 			rig.nextMode();
 		}
+		if (pressed(SAVE_CAMERA)) {
+			saveCamera(rig);
+		}
+		if (!rig.active()) {
+			// Else a slot key that is still held when the camera comes on looks like a new press.
+			for (KeyMapping slot : Minecraft.getInstance().options.keyHotbarSlots) {
+				wasDown(slot);
+			}
+		}
+	}
+
+	/** While the camera is on, the hotbar's keys show the saved cameras. */
+	static void goToCameras(Options options) {
+		for (int i = 0; i < options.keyHotbarSlots.length; i++) {
+			if (pressed(options.keyHotbarSlots[i])) {
+				CameraFile.get().goTo(i + 1);
+			}
+		}
+	}
+
+	private static void saveCamera(CameraRig rig) {
+		if (!rig.active()) {
+			CameraFile.tell(Component.translatable("ghostcam.cameras.camera_off"));
+			return;
+		}
+		var number = CameraFile.get().cameras().freeNumber();
+		if (number.isEmpty()) {
+			CameraFile.tell(Component.translatable("ghostcam.cameras.full"));
+			return;
+		}
+		Minecraft minecraft = Minecraft.getInstance();
+		// Taken now, as the camera may go on while the name is typed.
+		var shot = CameraFile.shot(minecraft);
+		minecraft.gui.setScreen(new NameScreen(Component.translatable("ghostcam.name.save"),
+				Component.translatable("ghostcam.name.default", number.get()).getString(), null, name -> CameraFile.get().add(name, shot)));
 	}
 
 	/** Whether the key went down since the last tick. A held key repeats, and every repeat counts as a press. */
@@ -69,7 +110,11 @@ public final class Keys {
 		while (key.consumeClick()) {
 			clicked = true;
 		}
-		boolean wasDown = key.isDown() ? !HELD.add(key) : HELD.remove(key);
-		return clicked && !wasDown;
+		return !wasDown(key) && clicked;
+	}
+
+	/** Whether the key was down at the last tick; notes whether it is now. */
+	private static boolean wasDown(KeyMapping key) {
+		return key.isDown() ? !HELD.add(key) : HELD.remove(key);
 	}
 }

@@ -1,8 +1,10 @@
 package ghostcam.client.ui;
 
+import ghostcam.client.camera.CameraFile;
 import ghostcam.client.camera.CameraRig;
 import ghostcam.client.target.Targets;
 import ghostcam.client.view.GhostView;
+import ghostcam.core.camera.SavedCameras.Saved;
 import ghostcam.core.zone.ZoneInfo;
 import java.util.ArrayList;
 import java.util.List;
@@ -12,13 +14,15 @@ import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.components.EditBox;
 import net.minecraft.client.gui.components.ObjectSelectionList;
 import net.minecraft.client.gui.components.StringWidget;
+import net.minecraft.client.gui.screens.ConfirmScreen;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.input.KeyEvent;
 import net.minecraft.client.input.MouseButtonEvent;
 import net.minecraft.network.chat.Component;
 import net.minecraft.world.entity.Entity;
+import org.jspecify.annotations.Nullable;
 
-/** Whom to follow or where to put the camera: a searchable list. Mobs are as near as they were when it was last filled. */
+/** Which saved camera to show, whom to follow or where to put the camera: a searchable list. Mobs are as near as they were when it was last filled. */
 public class PickerScreen extends Screen {
 	private static final Component SEARCH = Component.translatable("ghostcam.picker.search");
 	private static final Component NO_ZONES = Component.translatable("ghostcam.picker.no_zones");
@@ -31,9 +35,16 @@ public class PickerScreen extends Screen {
 	private static final int BOTTOM_MARGIN = 20;
 	private static final int ROW_HEIGHT = 18;
 	private static final int WHITE = 0xFFFFFFFF;
+	private static final int GRAY = 0xFFA0A0A0;
+	private static final Component RENAME = Component.translatable("ghostcam.picker.rename");
+	private static final Component REMOVE = Component.translatable("ghostcam.picker.remove");
+	private static final int GAP = 8;
 
-	/** One line of the list and what choosing it does. */
-	private record Row(String label, Runnable choose) {
+	/** One line of the list and what choosing it does. A saved camera can also be renamed and removed. */
+	private record Row(String label, Runnable choose, @Nullable Saved camera) {
+		Row(String label, Runnable choose) {
+			this(label, choose, null);
+		}
 	}
 
 	private List<ZoneInfo> zones = List.of();
@@ -87,6 +98,7 @@ public class PickerScreen extends Screen {
 	private void showRows() {
 		String wanted = search.getValue().toLowerCase(Locale.ROOT);
 		var rows = new ArrayList<Row>();
+		CameraFile.get().cameras().all().forEach(c -> rows.add(new Row(c.number() + ": " + c.camera().name(), () -> CameraRig.get().goTo(c), c)));
 		Targets.players().forEach(p -> rows.add(follow(p)));
 		Targets.mobs(wanted).forEach(m -> rows.add(follow(m)));
 		zones.forEach(z -> rows.add(new Row(z.name(), () -> CameraRig.get().enterZone(z))));
@@ -103,6 +115,26 @@ public class PickerScreen extends Screen {
 
 	private static Row follow(Entity entity) {
 		return new Row(Targets.label(entity), () -> CameraRig.get().follow(entity));
+	}
+
+	private void rename(Saved camera) {
+		minecraft.gui.setScreen(new NameScreen(Component.translatable("ghostcam.name.rename", camera.number()), camera.camera().name(), this,
+				name -> CameraFile.get().rename(camera.number(), name)));
+	}
+
+	/** Asks first, as a shot cannot be brought back. */
+	private void remove(Saved camera) {
+		minecraft.gui.setScreen(new ConfirmScreen(yes -> {
+			if (yes) {
+				CameraFile.get().remove(camera.number());
+			}
+			minecraft.gui.setScreen(this);
+		}, Component.translatable("ghostcam.picker.remove_title", camera.number()), Component.literal(camera.camera().name())) {
+			@Override
+			public boolean isPauseScreen() {
+				return false;
+			}
+		});
 	}
 
 	private static final class RowList extends ObjectSelectionList<RowEntry> {
@@ -125,12 +157,33 @@ public class PickerScreen extends Screen {
 
 		@Override
 		public void extractContent(GuiGraphicsExtractor graphics, int mouseX, int mouseY, boolean hovered, float a) {
-			graphics.text(font, row.label(), getContentX() + 2, getContentYMiddle() - font.lineHeight / 2, WHITE);
+			int y = getContentYMiddle() - font.lineHeight / 2;
+			if (row.camera() == null) {
+				graphics.text(font, row.label(), getContentX() + 2, y, WHITE);
+				return;
+			}
+			graphics.text(font, font.plainSubstrByWidth(row.label(), renameX() - GAP - getContentX()), getContentX() + 2, y, WHITE);
+			graphics.text(font, RENAME, renameX(), y, hovered && mouseX >= renameX() && mouseX < removeX() ? WHITE : GRAY);
+			graphics.text(font, REMOVE, removeX(), y, hovered && mouseX >= removeX() ? WHITE : GRAY);
+		}
+
+		private int removeX() {
+			return getContentRight() - font.width(REMOVE) - 2;
+		}
+
+		private int renameX() {
+			return removeX() - GAP - font.width(RENAME);
 		}
 
 		@Override
 		public boolean mouseClicked(MouseButtonEvent event, boolean doubleClick) {
-			choose();
+			if (row.camera() == null || event.x() < renameX()) {
+				choose();
+			} else if (event.x() < removeX()) {
+				rename(row.camera());
+			} else {
+				remove(row.camera());
+			}
 			return true;
 		}
 

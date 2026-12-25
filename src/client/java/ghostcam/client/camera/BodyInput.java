@@ -63,9 +63,7 @@ public final class BodyInput {
 		drain(options.keySwapOffhand);
 		drain(options.keyInventory);
 		drain(options.keyTogglePerspective);
-		for (KeyMapping slot : options.keyHotbarSlots) {
-			drain(slot);
-		}
+		Keys.goToCameras(options);
 	}
 
 	private static void drain(KeyMapping key) {

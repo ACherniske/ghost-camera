@@ -1,5 +1,6 @@
 package ghostcam.client;
 
+import ghostcam.client.camera.CameraFile;
 import ghostcam.client.camera.CameraRig;
 import ghostcam.client.camera.Keys;
 import ghostcam.client.view.GhostView;
@@ -11,6 +12,7 @@ public class GhostCamClient implements ClientModInitializer {
 	public void onInitializeClient() {
 		Keys.register();
 		GhostView.register();
+		CameraFile.register();
 		ClientTickEvents.END_CLIENT_TICK.register(client -> {
 			Keys.tick();
 			CameraRig.get().tick();

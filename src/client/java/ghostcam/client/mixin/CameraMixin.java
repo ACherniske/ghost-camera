@@ -9,6 +9,7 @@ import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
+import org.spongepowered.asm.mixin.injection.ModifyArg;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 /** Takes the picture from the rig while it is on. */
@@ -44,6 +45,13 @@ abstract class CameraMixin {
 			setPosition(pose.pos().x(), pose.pos().y(), pose.pos().z());
 			detached = false;
 		}
+	}
+
+	/** Water still narrows it, as it does the player's own. */
+	@ModifyArg(method = "calculateFov", at = @At(value = "INVOKE", target = "Lnet/minecraft/client/Camera;modifyFovBasedOnDeathOrFluid(FF)F"), index = 1)
+	private float ghostcam$fovOfTheShot(float fov) {
+		CameraRig rig = CameraRig.get();
+		return rig.hasOwnFov() ? (float) rig.fov() : fov;
 	}
 
 	/** Inside a solid block Minecraft hides all terrain, except for a spectator. */
