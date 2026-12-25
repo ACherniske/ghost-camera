@@ -15,6 +15,11 @@ public final class ShotPicker {
 	static final double SPOILED = 0.7;
 	/** Seconds between two hunter shots. */
 	static final double HUNTER_PAUSE = 25;
+	/** A surprise is over soon, so it need not wait as long; and it is one only if it is rare. */
+	static final double SURPRISE_WAIT = 1;
+	static final double SURPRISE_PAUSE = 20;
+	private static final double SURPRISE_MIN = 2.5;
+	private static final double SURPRISE_MAX = 4;
 	private static final double CALM_MIN = 5;
 	private static final double CALM_MAX = 9;
 	private static final double DANGER_MIN = 2.5;
@@ -33,12 +38,13 @@ public final class ShotPicker {
 	private boolean inDanger;
 	private double fineAt;
 	private double hunterEnd = Double.NEGATIVE_INFINITY;
+	private double lastSurprise = Double.NEGATIVE_INFINITY;
 
 	public ShotPicker(RandomGenerator random) {
 		this.random = random;
 	}
 
-	/** Forgets the current shot, as for a new target. The pause between hunter shots goes on. */
+	/** Forgets the current shot, as for a new target. The pauses between hunter shots and surprises go on. */
 	public void reset() {
 		shot = null;
 	}
@@ -48,17 +54,32 @@ public final class ShotPicker {
 		if (!now.spoiled()) {
 			fineAt = seconds;
 		}
-		if (shot != null && !over(now, seconds)) {
+		boolean surprise = surprises(now, seconds);
+		if (shot != null && !surprise && !over(now, seconds)) {
 			return shot;
 		}
 		if (shot != null && shot.kind() == Kind.HUNTER) {
 			hunterEnd = seconds;
 		}
-		shot = pick(now, seconds);
+		shot = surprise ? surprised(now.surprise()) : pick(now, seconds);
+		if (surprise) {
+			lastSurprise = seconds;
+		}
 		since = seconds;
 		fineAt = seconds;
 		inDanger = now.danger();
 		return shot;
+	}
+
+	private boolean surprises(Situation now, double seconds) {
+		return now.surprise() != null && seconds - lastSurprise >= SURPRISE_PAUSE
+				&& (shot == null || shot.kind() != Kind.HUNTER && seconds - since >= SURPRISE_WAIT);
+	}
+
+	private Shot surprised(Surprise surprise) {
+		double length = between(SURPRISE_MIN, SURPRISE_MAX);
+		return surprise.yawOffset() == null ? new Shot(Kind.HUNTER, 0, 0, 0, 0, 0, length)
+				: new Shot(Kind.SURPRISE, 0, surprise.yawOffset(), Ambush.DISTANCE, Ambush.HEIGHT, 0, length);
 	}
 
 	private boolean over(Situation now, double seconds) {
@@ -121,7 +142,7 @@ public final class ShotPicker {
 			};
 			case SIDE -> new Shot(c.kind(), 0, side * between(95, 125), 4.5, 0.5, 0, length);
 			case ORBIT -> new Shot(c.kind(), 0, side * between(20, 160), between(4, 7), between(0.5, 2.5), side * ORBIT_TURN, length);
-			case CAMERA, FIRST_PERSON, HUNTER -> new Shot(c.kind(), c.camera(), 0, 0, 0, 0, length);
+			case CAMERA, FIRST_PERSON, HUNTER, SURPRISE -> new Shot(c.kind(), c.camera(), 0, 0, 0, 0, length);
 		};
 	}
 

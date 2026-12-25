@@ -132,6 +132,42 @@ class ShotPickerTest {
 		assertTrue(hunters > 5, "were " + hunters);
 	}
 
+	private static Situation surprised(Double angle) {
+		return new Situation(0, true, true, List.of(), false, new Surprise(angle));
+	}
+
+	@Test
+	void surpriseCutsInFasterThanOtherDanger() {
+		var picker = new ShotPicker(new Random(5));
+		Shot calm = picker.step(STANDING, 10);
+		assertSame(calm, picker.step(surprised(-155.0), 10.95));
+		Shot shot = picker.step(surprised(-155.0), 11);
+		assertEquals(Kind.SURPRISE, shot.kind());
+		assertEquals(-155, shot.yawOffset());
+		assertEquals(0, shot.turn());
+		assertTrue(shot.seconds() >= 2.5 && shot.seconds() <= 4, "was " + shot.seconds());
+		assertSame(shot, picker.step(surprised(-120.0), 13.4), "a later place does not move it");
+	}
+
+	@Test
+	void withoutAPlaceTheMobShowsIt() {
+		var picker = new ShotPicker(new Random(5));
+		picker.step(STANDING, 10);
+		assertEquals(Kind.HUNTER, picker.step(surprised(null), 11).kind());
+	}
+
+	@Test
+	void surprisesAreFarApart() {
+		var picker = new ShotPicker(new Random(5));
+		picker.step(STANDING, 10);
+		assertEquals(Kind.SURPRISE, picker.step(surprised(20.0), 11).kind());
+		for (double t = 11.05; t < 30.9; t += TICK) {
+			Shot shot = picker.step(surprised(20.0), t);
+			assertTrue(shot.kind() != Kind.SURPRISE || t <= 15.1, "again at " + t);
+		}
+		assertTrue(film(5, 31, 34, surprised(20.0), picker).stream().anyMatch(c -> c.shot().kind() == Kind.SURPRISE), "again after 20 seconds");
+	}
+
 	@Test
 	void spoiledShotIsLeftAfterAMoment() {
 		var picker = new ShotPicker(new Random(8));

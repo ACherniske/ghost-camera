@@ -26,6 +26,7 @@ import net.fabricmc.fabric.api.client.gametest.v1.FabricClientGameTest;
 import net.fabricmc.fabric.api.client.gametest.v1.context.ClientGameTestContext;
 import net.fabricmc.fabric.api.client.gametest.v1.context.TestSingleplayerContext;
 import net.minecraft.client.Minecraft;
+import net.minecraft.core.BlockPos;
 import net.minecraft.network.Connection;
 import net.minecraft.network.protocol.PacketFlow;
 import net.minecraft.network.protocol.game.ServerboundPlayerLoadedPacket;
@@ -77,6 +78,10 @@ public class DirectorClientTests implements FabricClientGameTest {
 			kit.test("modeKeyTakesOver", this::modeKeyTakesOver, this::reset);
 			kit.test("nextPlayerIsFilmed", this::nextPlayerIsFilmed, this::reset);
 			kit.test("hunterShowsItsView", this::hunterShowsItsView, this::reset);
+			kit.test("surpriseShowsBoth", this::surpriseShowsBoth, this::reset);
+			kit.test("openChestHidesTheMob", this::openChestHidesTheMob, this::reset);
+			kit.test("mobThatWasSeenIsNoSurprise", this::mobThatWasSeenIsNoSurprise, this::reset);
+			kit.test("surpriseInANookIsTheMobsView", this::surpriseInANookIsTheMobsView, this::reset);
 			kit.test("lostTargetIsHeldThenTheNextPlayer", this::lostTargetIsHeldThenTheNextPlayer, this::reset);
 		});
 		kit.finish();
@@ -344,6 +349,106 @@ public class DirectorClientTests implements FabricClientGameTest {
 		context.takeScreenshot("director-hunter");
 		waitUntil(mc -> CameraRig.get().target().filter(e -> e.getName().getString().equals("alice")).isPresent(), "back to alice");
 		check(on(), "still on");
+	}
+
+	private void attack(String name) {
+		world.getServer().runOnServer(s -> {
+			for (Entity entity : s.overworld().getAllEntities()) {
+				if (entity instanceof Mob mob && mob.getName().getString().equals(name)) {
+					mob.setAggressive(true);
+				}
+			}
+		});
+	}
+
+	/** Films alice, who looks south, for long enough that a surprise counts. */
+	private void filmAlice(Vec3 at) {
+		join("alice", at);
+		film("alice");
+		context.waitTicks(65);
+	}
+
+	private Shot.Kind kind() {
+		return context.computeOnClient(mc -> AutoDirector.get().shot().orElseThrow().kind());
+	}
+
+	private void waitForKind(Shot.Kind kind) {
+		waitUntil(mc -> AutoDirector.get().shot().filter(s -> s.kind() == kind).isPresent(), "a shot " + kind);
+	}
+
+	private void surpriseShowsBoth() {
+		filmAlice(start.add(0, 0, 14));
+		summon("ravager", "Beast", start.add(0, 0, 5), 0);
+		attack("Beast");
+		waitForKind(Shot.Kind.SURPRISE);
+		context.waitTicks(3);
+		check(followed().equals("alice") && subject().equals("alice"), "alice, was " + followed());
+		check(offCentre("alice") < 1, "alice in the middle, off by " + offCentre("alice"));
+		check(offCentre("Beast") > 3 && offCentre("Beast") < 45, "the beast beside her, off by " + offCentre("Beast"));
+		check(camera().pos().z() > start.z + 15, "seen from in front of her, was " + camera());
+		CameraPose before = camera();
+		world.getServer().runOnServer(s -> s.getPlayerList().getPlayers().getLast().setYHeadRot(90));
+		context.waitTicks(10);
+		check(camera().equals(before), "stands still when she turns, was " + camera());
+		context.takeScreenshot("director-surprise");
+	}
+
+	/** The mob is right in front of her, behind the chest. */
+	private void openChestHidesTheMob() {
+		filmAlice(start.add(0, 0, 2));
+		command("setblock ~ ~ ~4 chest[facing=north]");
+		world.getServer().runOnServer(s -> {
+			var alice = s.getPlayerList().getPlayers().getLast();
+			alice.setXRot(35);
+			var chest = BlockPos.containing(start.add(0, 0, 4));
+			s.overworld().blockEvent(chest, s.overworld().getBlockState(chest).getBlock(), 1, 1);
+		});
+		context.waitTicks(10);
+		summon("ravager", "Beast", start.add(0, 0, 11), 180);
+		attack("Beast");
+		boolean[] shown = new boolean[1];
+		for (int i = 0; i < 60 && !shown[0]; i++) {
+			context.waitTick();
+			shown[0] = kind() == Shot.Kind.SURPRISE;
+		}
+		context.takeScreenshot("director-surprise-chest");
+		command("setblock ~ ~ ~4 air");
+		check(shown[0], "a surprise in the chest");
+	}
+
+	private void mobThatWasSeenIsNoSurprise() {
+		filmAlice(start.add(0, 0, 2));
+		summon("ravager", "Beast", start.add(0, 0, 11), 180);
+		attack("Beast");
+		for (int i = 0; i < 100; i++) {
+			context.waitTick();
+			check(kind() != Shot.Kind.SURPRISE, "no surprise, as she sees it");
+			if (i == 40) {
+				world.getServer().runOnServer(s -> {
+					var alice = s.getPlayerList().getPlayers().getLast();
+					alice.teleportTo(s.overworld(), alice.getX(), alice.getY(), alice.getZ(), Set.of(), 180, 0, true);
+				});
+			}
+		}
+	}
+
+	/** Walls on both sides and in front leave no place for the camera. */
+	private void surpriseInANookIsTheMobsView() {
+		String walls = "fill ~-1 ~ ~13 ~1 ~3 ~15 ";
+		command(walls + "stone");
+		command("fill ~ ~ ~13 ~ ~3 ~14 air");
+		try {
+			filmAlice(start.add(0, 0, 14));
+			summon("ravager", "Beast", start.add(0, 0, 5), 0);
+			attack("Beast");
+			Shot.Kind before = kind();
+			waitUntil(mc -> AutoDirector.get().shot().orElseThrow().kind() != before, "a cut");
+			check(kind() == Shot.Kind.HUNTER, "the first cut is to the beast, was " + kind());
+			context.waitTicks(2);
+			check(followed().equals("Beast") && subject().equals("alice"), "the beast's view of alice, was " + followed());
+		} finally {
+			command(walls + "air");
+		}
 	}
 
 	private void lostTargetIsHeldThenTheNextPlayer() {
