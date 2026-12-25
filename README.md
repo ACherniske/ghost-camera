@@ -21,10 +21,13 @@ All but 1 to 9 can be changed under "Ghost Camera" in Controls. Those nine are M
 | *not set* | Clean View: hides the mod's texts, except short messages such as "Saved as camera 1" |
 | *not set* | Camera Settings |
 | G | Director on or off (see below) |
+| U | Mark a corner of a zone (see below) |
 
 You fly with your normal movement keys: jump is up, sneak is down, sprint is three times as fast. The wheel changes the speed, or the distance to a target in chase and orbit. Moving ends following, except in look at.
 
 **Director** (G): films whoever you follow by itself, or the first player in view. It cuts between chase, side and orbit shots, your saved cameras and first person, and faster when a hostile mob comes close or the player is hurt; then it sometimes shows the mob's view. `[` and `]` change whom it films. Flying, or the follow mode key, gives you the camera back; the mouse and the wheel do nothing until then.
+
+**Zones without commands**: press U at two opposite corners (the block the camera is in, or without the camera the one you look at); the box is outlined. Then the list (J) under Zones offers "New zone from the marked box". "Edit" next to a zone you own is for everything else: name, boxes, who may view it, owners, the voice chat group viewers may hear, shared cameras and areas. Shared cameras are in everybody's list and used by the director, those of the area the player is in first. Admins may edit every zone.
 
 ## Settings
 

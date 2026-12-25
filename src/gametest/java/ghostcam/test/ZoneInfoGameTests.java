@@ -86,7 +86,7 @@ public class ZoneInfoGameTests {
 		String id = freshId(helper);
 		run(owner, "zone create " + id + " " + corners(box(helper, 0)));
 		helper.assertValueEqual(told(owner, id).map(ZoneInfo::boxes), Optional.of(List.of(box(helper, 0))), "the owner's copy");
-		helper.assertValueEqual(told(other, id), told(owner, id), "another player's copy");
+		helper.assertValueEqual(told(other, id).map(ZoneInfo::boxes), Optional.of(List.of(box(helper, 0))), "another player's copy");
 		helper.succeed();
 	}
 

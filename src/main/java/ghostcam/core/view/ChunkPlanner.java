@@ -16,6 +16,11 @@ public final class ChunkPlanner {
 	private ChunkPlanner() {
 	}
 
+	/** For boxes that nobody has checked yet: too large ones are too many chunks to list. */
+	public static long chunkCount(Box3i b) {
+		return (chunk(b.maxX()) - chunk(b.minX()) + 1L) * (chunk(b.maxZ()) - chunk(b.minZ()) + 1L);
+	}
+
 	public static Set<ChunkXZ> chunksOf(List<Box3i> boxes) {
 		Set<ChunkXZ> out = new HashSet<>();
 		for (Box3i b : boxes) {

@@ -79,7 +79,7 @@ public final class CameraFile {
 	}
 
 	/** What the camera shows now. */
-	static Shot shot(Minecraft minecraft) {
+	public static Shot shot(Minecraft minecraft) {
 		CameraRig rig = CameraRig.get();
 		boolean looksAtTarget = rig.target().isPresent() && rig.mode() == FollowMode.LOOK_AT;
 		return new Shot(dimension(minecraft), rig.pose(), rig.fov(), looksAtTarget ? CameraKind.LOOK_AT_TARGET : CameraKind.FIXED);

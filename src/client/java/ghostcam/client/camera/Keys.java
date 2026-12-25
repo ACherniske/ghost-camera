@@ -7,6 +7,7 @@ import ghostcam.client.ui.CameraHud;
 import ghostcam.client.ui.NameScreen;
 import ghostcam.client.ui.PickerScreen;
 import ghostcam.client.ui.SettingsScreen;
+import ghostcam.client.zone.ZoneEditor;
 import java.util.HashSet;
 import java.util.Set;
 import net.fabricmc.fabric.api.client.keymapping.v1.KeyMappingHelper;
@@ -40,6 +41,9 @@ public final class Keys {
 
 	public static final KeyMapping SAVE_CAMERA = KeyMappingHelper.registerKeyMapping(
 			new KeyMapping("key.ghostcam.save_camera", InputConstants.KEY_K, CATEGORY));
+
+	public static final KeyMapping ZONE_CORNER = KeyMappingHelper.registerKeyMapping(
+			new KeyMapping("key.ghostcam.zone_corner", InputConstants.KEY_U, CATEGORY));
 
 	public static final KeyMapping CLEAN_VIEW = KeyMappingHelper.registerKeyMapping(
 			new KeyMapping("key.ghostcam.clean_view", InputConstants.UNKNOWN.getValue(), CATEGORY));
@@ -81,6 +85,9 @@ public final class Keys {
 		}
 		if (pressed(DIRECTOR)) {
 			AutoDirector.get().toggle();
+		}
+		if (pressed(ZONE_CORNER)) {
+			ZoneEditor.get().markCorner();
 		}
 		if (pressed(CLEAN_VIEW)) {
 			CameraHud.get().toggleCleanView();

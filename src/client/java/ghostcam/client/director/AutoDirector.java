@@ -4,13 +4,15 @@ import ghostcam.client.camera.CameraFile;
 import ghostcam.client.camera.CameraRig;
 import ghostcam.client.target.Targets;
 import ghostcam.client.view.GhostView;
-import ghostcam.core.camera.SavedCameras.Saved;
 import ghostcam.core.director.Danger;
 import ghostcam.core.director.Shot;
 import ghostcam.core.director.ShotPicker;
 import ghostcam.core.director.Situation;
 import ghostcam.core.geom.Pos;
+import ghostcam.core.zone.Camera;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.Random;
 import java.util.random.RandomGenerator;
@@ -41,6 +43,11 @@ public final class AutoDirector {
 	/** How much of the old speed is kept each tick, so that one short stop does not count. */
 	private static final double SPEED_KEPT = 0.8;
 
+	/** Shared cameras are numbered from here, the user's own from 1. */
+	private static final int SHARED = 100;
+
+	/** What may be cut to now, by number, the best first. */
+	private final Map<Integer, Camera> cameras = new LinkedHashMap<>();
 	private ShotPicker picker = new ShotPicker(new Random());
 	private final Danger danger = new Danger();
 	/** Who the film is about, or null while the director is off. Not always who the camera follows: a hunter's view is about its prey. */
@@ -169,7 +176,8 @@ public final class AutoDirector {
 		}
 		boolean hurt = target instanceof LivingEntity living && living.hurtTime > 0;
 		boolean inDanger = danger.step(after != null || hurt, now());
-		return new Situation(speed, inDanger, after != null, camerasFor(target), shot != null && spoiled(rig, target));
+		findCameras(target);
+		return new Situation(speed, inDanger, after != null, List.copyOf(cameras.keySet()), shot != null && spoiled(rig, target));
 	}
 
 	/** The nearest hostile mob that seems to be after the target, or null. */
@@ -191,11 +199,21 @@ public final class AutoDirector {
 		return nearest;
 	}
 
-	private static List<Integer> camerasFor(Entity target) {
+	/** The shared cameras of where the target is, those of its area first, and then the user's own. */
+	private void findCameras(Entity target) {
+		cameras.clear();
 		String dimension = target.level().dimension().identifier().toString();
-		return CameraFile.get().cameras().all().stream()
-				.filter(c -> c.dimension().equals(dimension) && sees(c.camera().pos(), target, CAMERA_NEAR))
-				.map(Saved::number).toList();
+		Vec3 eyes = target.getEyePosition();
+		Pos at = new Pos(eyes.x, eyes.y, eyes.z);
+		GhostView.get().state().zones().stream().filter(z -> z.dimension().equals(dimension) && z.contains(at)).findFirst()
+				.ifPresent(zone -> zone.camerasFor(at).forEach(c -> offer(SHARED + zone.cameras().indexOf(c), c, target)));
+		CameraFile.get().cameras().all().stream().filter(c -> c.dimension().equals(dimension)).forEach(c -> offer(c.number(), c.camera(), target));
+	}
+
+	private void offer(int number, Camera camera, Entity target) {
+		if (sees(camera.pos(), target, CAMERA_NEAR)) {
+			cameras.put(number, camera);
+		}
 	}
 
 	private static boolean sees(Pos camera, Entity target, double range) {
@@ -217,7 +235,7 @@ public final class AutoDirector {
 
 	private void show(CameraRig rig, Shot next) {
 		shot = next;
-		var camera = next.kind() == Shot.Kind.CAMERA ? CameraFile.get().cameras().get(next.camera()).orElseThrow().camera() : null;
+		var camera = next.kind() == Shot.Kind.CAMERA ? cameras.get(next.camera()) : null;
 		rig.direct(next, next.kind() == Shot.Kind.HUNTER ? hunter : subject, camera);
 	}
 }

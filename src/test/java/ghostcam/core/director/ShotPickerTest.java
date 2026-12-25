@@ -53,6 +53,15 @@ class ShotPickerTest {
 	}
 
 	@Test
+	void theFirstCameraIsPreferred() {
+		var shots = film(3, 6000, new Situation(5, false, false, List.of(104, 101, 2), false)).stream().map(Cut::shot).filter(s -> s.kind() == Kind.CAMERA).toList();
+		long first = shots.stream().filter(s -> s.camera() == 104).count();
+		long second = shots.stream().filter(s -> s.camera() == 101).count();
+		long third = shots.stream().filter(s -> s.camera() == 2).count();
+		assertTrue(first > second * 1.2 && second > third * 1.1 && third > 10, first + ", " + second + ", " + third);
+	}
+
+	@Test
 	void calmShotsAreLongAndDangerShotsShort() {
 		assertLengths(film(1, 600, RUNNING), 5, 9);
 		assertLengths(film(1, 600, HUNTED), 2.5, 4.5);
