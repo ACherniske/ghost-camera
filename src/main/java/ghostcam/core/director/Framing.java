@@ -23,6 +23,11 @@ public final class Framing {
 				eyes.z() - Math.cos(turn) * Math.cos(pitch) * distance);
 	}
 
+	/** How far down the camera of a shot that goes with its target looks, in degrees. */
+	public static double pitch(Shot shot) {
+		return Math.toDegrees(Math.atan2(shot.height(), shot.distance()));
+	}
+
 	/** How far the camera of a shot that goes with its target is from the eyes. */
 	public static double distance(Shot shot) {
 		return shot.kind() == Shot.Kind.ORBIT || shot.kind() == Shot.Kind.HIGH ? shot.distance() : Math.hypot(shot.distance(), shot.height());

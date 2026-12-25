@@ -132,6 +132,11 @@ public final class Follow {
 		orbitPitch = Math.clamp(orbitPitch + dPitch, -90, 90);
 	}
 
+	/** Has an orbit look down by this many degrees. */
+	public void tilt(double pitch) {
+		orbitPitch = pitch;
+	}
+
 	/** Changes the distance by scroll-wheel notches; positive is closer. */
 	public void zoom(int notches) {
 		distance = Math.clamp(distance * Math.pow(NOTCH, -notches), MIN_DISTANCE, MAX_DISTANCE);

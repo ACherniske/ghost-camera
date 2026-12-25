@@ -13,10 +13,16 @@ import org.jspecify.annotations.Nullable;
  * @param surprise a mob that the target has not noticed, or null
  * @param newPlace whether the target has come to a place that no {@link Shot.Kind#HIGH} shot has shown
  * @param ruined whether the current shot is so bad that it cannot wait
+ * @param entrance a big mob that has not been shown yet, or null
  */
-public record Situation(double speed, boolean danger, boolean hunted, List<Integer> cameras, boolean spoiled, @Nullable Surprise surprise, boolean ruined, boolean newPlace) {
+public record Situation(double speed, boolean danger, boolean hunted, List<Integer> cameras, boolean spoiled, @Nullable Surprise surprise, boolean ruined, boolean newPlace,
+		@Nullable Entrance entrance) {
 	public Situation {
 		cameras = List.copyOf(cameras);
+	}
+
+	public Situation(double speed, boolean danger, boolean hunted, List<Integer> cameras, boolean spoiled, @Nullable Surprise surprise, boolean ruined, boolean newPlace) {
+		this(speed, danger, hunted, cameras, spoiled, surprise, ruined, newPlace, null);
 	}
 
 	public Situation(double speed, boolean danger, boolean hunted, List<Integer> cameras, boolean spoiled, @Nullable Surprise surprise) {

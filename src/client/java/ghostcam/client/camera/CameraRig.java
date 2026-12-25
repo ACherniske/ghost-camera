@@ -12,7 +12,9 @@ import ghostcam.core.camera.Follow;
 import ghostcam.core.camera.FollowMode;
 import ghostcam.core.camera.Glide;
 import ghostcam.core.camera.SavedCameras;
+import ghostcam.core.director.Framing;
 import ghostcam.core.director.Operator;
+import ghostcam.core.director.Reveal;
 import ghostcam.core.director.Shot;
 import ghostcam.core.geom.Box3i;
 import ghostcam.core.geom.Pos;
@@ -101,6 +103,10 @@ public final class CameraRig {
 	private Operator.Look look = Operator.Look.NONE;
 	/** Which way the target of a directed shot goes; null for where it looks. */
 	private @Nullable Way way;
+	/** The camera's own way through the world in a directed shot, or null. */
+	private Reveal.@Nullable Track track;
+	/** Seconds since the director's last cut. */
+	private double shown;
 
 	private CameraRig() {
 	}
@@ -310,26 +316,60 @@ public final class CameraRig {
 	 * @param way which way it goes, for a shot that moves along with it; null for where it looks
 	 */
 	public void direct(Shot shot, Entity entity, @Nullable Camera camera, @Nullable Way way) {
+		direct(shot, entity, camera, way, null);
+	}
+
+	/** As the other, for a camera that goes its own way while it looks at the entity. */
+	public void direct(Shot shot, Entity entity, @Nullable Camera camera, @Nullable Way way, Reveal.@Nullable Track track) {
 		turnOn();
 		if (!active()) {
 			return;
 		}
 		double yaw = (way == null ? entity.getViewYRot(1) : way.yaw(1)) + shot.yawOffset();
 		setPose(camera != null ? new CameraPose(camera.pos(), camera.yaw(), camera.pitch())
-				: new CameraPose(pose.pos(), (float) yaw, (float) Math.toDegrees(Math.atan2(shot.height(), Math.max(shot.distance(), 1)))));
+				: new CameraPose(track != null ? track.from() : pose.pos(), (float) yaw, (float) Framing.pitch(shot)));
 		arrival = null;
 		shotFov = camera == null ? null : camera.fov();
 		film(entity);
 		this.way = way;
 		mode = switch (shot.kind()) {
 			case CHASE, SIDE, PURSUIT, HERO -> FollowMode.CHASE;
-			case ORBIT, SURPRISE, HIGH -> FollowMode.ORBIT;
-			case CAMERA -> FollowMode.LOOK_AT;
+			case ORBIT, SURPRISE, HIGH, TOP, CRANE, MONSTER -> FollowMode.ORBIT;
+			case CAMERA, REVEAL -> FollowMode.LOOK_AT;
 			case FIRST_PERSON, HUNTER -> FollowMode.FIRST_PERSON;
 		};
-		follow.setStyle(shot.distance() > 0 ? new Follow.Style(shot.yawOffset(), shot.distance(), shot.height()) : null);
+		follow.setStyle(style(shot));
+		this.track = track;
+		shown = 0;
 		directed = shot;
 		control = Control.DIRECTOR;
+	}
+
+	private static Follow.@Nullable Style style(Shot shot) {
+		return switch (shot.kind()) {
+			case CHASE, SIDE, PURSUIT, HERO, SURPRISE -> new Follow.Style(shot.yawOffset(), shot.distance(), shot.height());
+			case ORBIT, HIGH, TOP, CRANE, MONSTER -> new Follow.Style(shot.yawOffset(), Framing.distance(shot), shot.height());
+			case CAMERA, FIRST_PERSON, HUNTER, REVEAL -> null;
+		};
+	}
+
+	/** Moves the camera of a shot that does not keep its place. */
+	private void move(Shot shot, double seconds) {
+		shown += seconds;
+		follow.orbit(shot.turn() * seconds, 0);
+		if (shot.end() != null) {
+			Shot now = shot.after(shown);
+			follow.setStyle(style(now));
+			follow.tilt(Framing.pitch(now));
+		}
+		if (track != null) {
+			pose = new CameraPose(track.at(shown / shot.seconds()), pose.yaw(), pose.pitch());
+		}
+	}
+
+	/** Seconds since the director's last cut. */
+	public double shown() {
+		return shown;
 	}
 
 	/** Who decided on the shot shown now. */
@@ -342,6 +382,7 @@ public final class CameraRig {
 		control = Control.USER;
 		directed = null;
 		way = null;
+		track = null;
 		look = Operator.Look.NONE;
 		follow.setStyle(null);
 	}
@@ -512,7 +553,7 @@ public final class CameraRig {
 			pose = new CameraPose(GhostView.get().limit(pose.pos(), to), pose.yaw(), pose.pitch());
 		}
 		if (directed != null && !minecraft.isPaused()) {
-			follow.orbit(directed.turn() * seconds, 0);
+			move(directed, seconds);
 		}
 		if (target != null) {
 			followTarget(target, seconds, time);

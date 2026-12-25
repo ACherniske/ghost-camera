@@ -3,6 +3,7 @@ package ghostcam.client.director;
 import ghostcam.client.camera.CameraRig;
 import ghostcam.client.camera.SettingsFile;
 import ghostcam.core.camera.ClientSettings.Look;
+import ghostcam.core.director.Shot;
 import ghostcam.core.geom.Pos;
 import java.util.Locale;
 import java.util.Optional;
@@ -58,7 +59,9 @@ public final class Finish {
 
 	/** Whether the name over somebody only covers the picture. */
 	public boolean hidesNameOf(Entity entity, double distanceSquared) {
-		return on && distanceSquared < NEAR * NEAR && AutoDirector.get().subject().filter(s -> s.getId() == entity.getId()).isPresent();
+		// From right above, it would hide the player and not only the sky; and through a wall, it would tell who comes.
+		boolean covers = distanceSquared < NEAR * NEAR || AutoDirector.get().shot().filter(s -> s.kind() == Shot.Kind.TOP || s.kind() == Shot.Kind.REVEAL).isPresent();
+		return on && covers && AutoDirector.get().subject().filter(s -> s.getId() == entity.getId()).isPresent();
 	}
 
 	/** Below all texts. */

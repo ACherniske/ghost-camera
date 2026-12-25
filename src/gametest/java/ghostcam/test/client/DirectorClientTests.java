@@ -8,6 +8,7 @@ import ghostcam.client.camera.CameraFile;
 import ghostcam.client.camera.CameraRig;
 import ghostcam.client.camera.SettingsFile;
 import ghostcam.client.director.AutoDirector;
+import ghostcam.client.director.Finish;
 import ghostcam.core.camera.CameraPose;
 import ghostcam.core.camera.ClientSettings;
 import ghostcam.core.camera.FollowMode;
@@ -42,8 +43,10 @@ import net.minecraft.server.network.CommonListenerCookie;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.Mob;
+import net.minecraft.world.level.ClipContext;
 import net.minecraft.world.level.GameType;
 import net.minecraft.world.level.Level;
+import net.minecraft.world.phys.HitResult;
 import net.minecraft.world.phys.Vec3;
 
 /** The camera that films by itself. */
@@ -114,6 +117,14 @@ public class DirectorClientTests implements FabricClientGameTest {
 			kit.test("pursuitShowsBothOnTheRun", this::pursuitShowsBothOnTheRun, this::reset);
 			kit.test("pursuitIsSteadyWhenSheLooksBack", this::pursuitIsSteadyWhenSheLooksBack, this::reset);
 			kit.test("pursuitEndsWithoutThePursuer", this::pursuitEndsWithoutThePursuer, this::reset);
+			kit.test("topLooksStraightDown", this::topLooksStraightDown, this::reset);
+			kit.test("craneRises", this::craneRises, this::reset);
+			kit.test("revealComesOutFromBehindAPillar", this::revealComesOutFromBehindAPillar, this::reset);
+			kit.test("bigMobGetsItsEntrance", this::bigMobGetsItsEntrance, this::reset);
+			kit.test("dangerIsToldFromWideToClose", this::dangerIsToldFromWideToClose, this::reset);
+			kit.test("entranceKeepsOutOfTheGrass", this::entranceKeepsOutOfTheGrass, this::reset);
+			kit.test("entranceKeepsOutOfTheGrassOnItsWay", this::entranceKeepsOutOfTheGrassOnItsWay, this::reset);
+			kit.test("roofLeavesNoShotFromTheTop", this::roofLeavesNoShotFromTheTop, this::reset);
 			kit.test("lostTargetIsHeldThenTheNextPlayer", this::lostTargetIsHeldThenTheNextPlayer, this::reset);
 		});
 		kit.finish();
@@ -295,7 +306,7 @@ public class DirectorClientTests implements FabricClientGameTest {
 		context.runOnClient(mc -> CameraFile.get().cameras().add("tower", mc.level.dimension().identifier().toString(),
 				new CameraPose(at, 0, 0), 50.0, CameraKind.FIXED));
 		film("Hamlet");
-		waitUntil(mc -> AutoDirector.get().shot().filter(s -> s.kind() == Shot.Kind.CAMERA).isPresent(), "the saved camera is used");
+		check(picks(Shot.Kind.CAMERA, 100), "the saved camera is used");
 		context.waitTicks(2);
 		check(camera().pos().equals(at), "at the camera, was " + camera());
 		check(offCentre("Hamlet") < 1, "and turned to Hamlet, off by " + offCentre("Hamlet"));
@@ -362,11 +373,12 @@ public class DirectorClientTests implements FabricClientGameTest {
 
 	private void hunterShowsItsView() {
 		join("alice", start.add(0, 0, 14));
-		context.runOnClient(mc -> AutoDirector.get().setRandomForTest(LAST));
+		context.runOnClient(mc -> AutoDirector.get().setLooseForTest(LAST));
 		film("alice");
 		context.waitTicks(20);
 		check(followed().equals("alice"), "alice while all is calm, was " + followed());
-		summon("ravager", "Beast", start.add(0, 0, 4), 0);
+		// Too near for an entrance.
+		summon("ravager", "Beast", start.add(0, 0, 8), 0);
 		world.getServer().runOnServer(s -> {
 			for (Entity entity : s.overworld().getAllEntities()) {
 				if (entity instanceof Mob mob && mob.getName().getString().equals("Beast")) {
@@ -519,7 +531,7 @@ public class DirectorClientTests implements FabricClientGameTest {
 		Pos at = new Pos(start.x + 10, start.y + 2, start.z + 12);
 		context.runOnClient(mc -> CameraFile.get().cameras().add("east", mc.level.dimension().identifier().toString(), new CameraPose(at, 0, 0), 70.0, CameraKind.FIXED));
 		film("alice");
-		waitUntil(mc -> AutoDirector.get().shot().filter(s -> s.kind() == Shot.Kind.CAMERA).isPresent(), "the saved camera is used");
+		check(picks(Shot.Kind.CAMERA, 100), "the saved camera is used");
 		context.waitTicks(2);
 		check(Math.abs(look().x) < 1, "in the middle while she stands, was " + look().x);
 		double z = 8;
@@ -565,7 +577,7 @@ public class DirectorClientTests implements FabricClientGameTest {
 		Pos at = new Pos(start.x + 14, start.y + 2, start.z + 8);
 		context.runOnClient(mc -> CameraFile.get().cameras().add("far", mc.level.dimension().identifier().toString(), new CameraPose(at, 0, 0), 70.0, CameraKind.FIXED));
 		film("alice");
-		waitUntil(mc -> AutoDirector.get().shot().filter(s -> s.kind() == Shot.Kind.CAMERA).isPresent(), "the saved camera is used");
+		check(picks(Shot.Kind.CAMERA, 100), "the saved camera is used");
 		context.waitTicks(2);
 		check(look().z > 0.5 && look().z < 0.65, "alice is brought closer, was " + look().z);
 		check(context.computeOnClient(mc -> CameraRig.get().fov()) == 70, "the camera itself stays as it is");
@@ -605,6 +617,7 @@ public class DirectorClientTests implements FabricClientGameTest {
 
 	private void newPlaceIsShownFromAbove() {
 		join("alice", start.add(0, 0, 8));
+		context.runOnClient(mc -> AutoDirector.get().setRandomForTest(random(1)));
 		film("alice");
 		// It may be the third or fourth shot.
 		for (int i = 0; i < 700 && kind() != Shot.Kind.HIGH; i++) {
@@ -622,10 +635,10 @@ public class DirectorClientTests implements FabricClientGameTest {
 		}
 		// 65 blocks from there.
 		run(-57, false);
-		for (int i = 0; i < 700 && kind() != Shot.Kind.HIGH; i++) {
+		for (int i = 0; i < 700 && kind() != Shot.Kind.HIGH && kind() != Shot.Kind.CRANE; i++) {
 			context.waitTick();
 		}
-		check(kind() == Shot.Kind.HIGH, "another place, from above again");
+		check(kind() == Shot.Kind.HIGH || kind() == Shot.Kind.CRANE && shot().height() > 4, "another place, from above again, was " + shot());
 	}
 
 	private void heroIsSeenFromBelow() {
@@ -655,6 +668,8 @@ public class DirectorClientTests implements FabricClientGameTest {
 	private void chaseIsSteadyWhenSheLooksBack() {
 		join("alice", start.add(0, 0, 8));
 		film("alice");
+		// Before she runs out of sight of the body.
+		check(picks(Shot.Kind.CHASE, 100), "a chase");
 		double z = 8;
 		int chases = 0;
 		for (int i = 0; i < 700 && chases < 60; i++) {
@@ -727,7 +742,7 @@ public class DirectorClientTests implements FabricClientGameTest {
 				run(z, false);
 			}
 			// A new picker cuts at once.
-			context.runOnClient(mc -> AutoDirector.get().setRandomForTest(random(s)));
+			context.runOnClient(mc -> AutoDirector.get().setLooseForTest(random(s)));
 			run(11.2, false);
 			run(11.5, false);
 			kinds.add(kind());
@@ -770,7 +785,7 @@ public class DirectorClientTests implements FabricClientGameTest {
 		join("alice", start.add(0, 0, 8));
 		summon("ravager", "Beast", start.add(0, 0, 2), 0);
 		attack("Beast");
-		context.runOnClient(mc -> AutoDirector.get().setRandomForTest(new Random(4)));
+		context.runOnClient(mc -> AutoDirector.get().setLooseForTest(new Random(4)));
 		film("alice");
 		for (double z = 8; z < 60; z += 0.25) {
 			run(z, true);
@@ -830,7 +845,7 @@ public class DirectorClientTests implements FabricClientGameTest {
 			int seed = i;
 			context.runOnClient(mc -> {
 				AutoDirector.get().toggle();
-				AutoDirector.get().setRandomForTest(random(seed));
+				AutoDirector.get().setLooseForTest(random(seed));
 				AutoDirector.get().toggle();
 			});
 			context.waitTicks(2);
@@ -840,8 +855,8 @@ public class DirectorClientTests implements FabricClientGameTest {
 
 	private static boolean fromOutside(Shot shot) {
 		return switch (shot.kind()) {
-			case CHASE, SIDE, ORBIT, PURSUIT, HERO, HIGH -> true;
-			case CAMERA, FIRST_PERSON, HUNTER, SURPRISE -> false;
+			case CHASE, SIDE, ORBIT, PURSUIT, HERO, HIGH, TOP, CRANE -> true;
+			case CAMERA, FIRST_PERSON, HUNTER, SURPRISE, REVEAL, MONSTER -> false;
 		};
 	}
 
@@ -912,7 +927,7 @@ public class DirectorClientTests implements FabricClientGameTest {
 		while (!fromOutside(context.computeOnClient(mc -> AutoDirector.get().shot().orElseThrow()))) {
 			context.runOnClient(mc -> {
 				AutoDirector.get().toggle();
-				AutoDirector.get().setRandomForTest(random(seed[0]++));
+				AutoDirector.get().setLooseForTest(random(seed[0]++));
 				AutoDirector.get().toggle();
 			});
 			context.waitTicks(2);
@@ -931,6 +946,174 @@ public class DirectorClientTests implements FabricClientGameTest {
 			check(soon, "something that fits, was " + context.computeOnClient(mc -> AutoDirector.get().shot().orElseThrow()));
 		} finally {
 			command(walls + "air");
+		}
+	}
+
+	private void topLooksStraightDown() {
+		join("alice", start.add(0, 0, 8));
+		direct(new Shot(Shot.Kind.TOP, 0, 20, 0.4, 11, 4, 5), "alice", null);
+		check(camera().pitch() > 85 && camera().pos().y() > start.y + 11, "right above her, was " + camera());
+		check(offCentre("alice") < 1, "alice in the middle, off by " + offCentre("alice"));
+		context.takeScreenshot("director-top");
+	}
+
+	private void craneRises() {
+		join("alice", start.add(0, 0, 8));
+		direct(new Shot(Shot.Kind.CRANE, 0, 30, 3.8, -0.4, 3, 6, new Shot.End(12, 7.5)), "alice", null);
+		double before = camera().pos().y();
+		check(before < start.y + 1.6, "low at first, was " + camera());
+		context.takeScreenshot("director-crane-low");
+		for (int i = 0; i < 110; i++) {
+			context.waitTick();
+			double now = camera().pos().y();
+			check(now >= before - 0.01 && now < before + 0.2, "rises gently, from " + before + " to " + now);
+			check(offCentre("alice") < 3, "alice in the middle, off by " + offCentre("alice"));
+			before = now;
+		}
+		check(Math.abs(before - (start.y + 1.62 + 7.5)) < 0.2 && Math.abs(cameraDistance("alice") - Math.hypot(12, 7.5)) < 0.2, "at its end, was " + camera());
+		context.takeScreenshot("director-crane-high");
+	}
+
+	private boolean visible(String name) {
+		return context.computeOnClient(mc -> {
+			Pos at = CameraRig.get().pose().pos();
+			return mc.level.clip(new ClipContext(new Vec3(at.x(), at.y(), at.z()), entity(mc, name).orElseThrow().getEyePosition(), ClipContext.Block.VISUAL, ClipContext.Fluid.NONE, mc.player))
+					.getType() == HitResult.Type.MISS;
+		});
+	}
+
+	/** Has the director pick again and again until it is this kind. */
+	private boolean picks(Shot.Kind kind, int times) {
+		for (int seed = 0; seed < times; seed++) {
+			int s = seed;
+			context.runOnClient(mc -> {
+				AutoDirector.get().toggle();
+				AutoDirector.get().setLooseForTest(random(s));
+				AutoDirector.get().toggle();
+			});
+			if (kind() == kind) {
+				return true;
+			}
+			context.waitTick();
+		}
+		return false;
+	}
+
+	private void revealComesOutFromBehindAPillar() {
+		join("alice", start.add(0, 0, 8));
+		film("alice");
+		check(!picks(Shot.Kind.REVEAL, 40), "nothing to come out from behind of in the open");
+		command("fill ~ ~ ~12 ~ ~3 ~12 stone");
+		try {
+			waitUntil(mc -> !mc.level.getBlockState(BlockPos.containing(start.add(0, 1, 12))).isAir(), "the pillar is there");
+			boolean picked = picks(Shot.Kind.REVEAL, 200);
+			check(picked, "a reveal");
+			context.waitTicks(1);
+			check(!visible("alice"), "hidden at first, from " + camera());
+			check(context.computeOnClient(mc -> Finish.get().hidesNameOf(entity(mc, "alice").orElseThrow(), 400)), "and no name through the wall");
+			context.takeScreenshot("director-reveal-hidden");
+			context.waitTicks(30);
+			check(kind() == Shot.Kind.REVEAL, "still on, was " + kind());
+			for (int i = 0; i < 50; i++) {
+				check(visible("alice"), "in sight from now on, from " + camera());
+				context.waitTick();
+			}
+			check(kind() == Shot.Kind.REVEAL && offCentre("alice") < 1, "to the end, off by " + offCentre("alice"));
+			context.takeScreenshot("director-reveal-seen");
+		} finally {
+			command("fill ~ ~ ~12 ~ ~3 ~12 air");
+		}
+	}
+
+	private void bigMobGetsItsEntrance() {
+		join("alice", start.add(0, 0, 16));
+		world.getServer().runOnServer(s -> s.getPlayerList().getPlayers().getLast().setYHeadRot(180));
+		film("alice");
+		context.waitTicks(30);
+		// She sees it, so it is no surprise.
+		summon("ravager", "Beast", start.add(0, 0, 4), 0);
+		attack("Beast");
+		waitForKind(Shot.Kind.MONSTER);
+		context.waitTicks(3);
+		check(followed().equals("Beast") && subject().equals("alice"), "the beast in alice's film, was " + followed() + " of " + subject());
+		check(camera().pos().y() < start.y + 0.7 && camera().pitch() < -5, "from the ground, was " + camera());
+		check(camera().pos().z() > start.z + 6, "from before it, was " + camera());
+		check(offCentre("Beast") < 3, "the beast in the middle, off by " + offCentre("Beast"));
+		context.takeScreenshot("director-monster");
+		waitUntil(mc -> AutoDirector.get().shot().orElseThrow().kind() != Shot.Kind.MONSTER, "it ends");
+		for (int i = 0; i < 200; i++) {
+			context.waitTick();
+			check(kind() != Shot.Kind.MONSTER, "only once");
+		}
+	}
+
+	/** The film begins with her in peace; then the beast comes. */
+	private void dangerIsToldFromWideToClose() {
+		join("alice", start.add(0, 0, 8));
+		film("alice");
+		double z = 8;
+		for (int i = 0; i < 50; i++) {
+			run(z += 0.25, false);
+		}
+		Shot calm = shot();
+		summon("ravager", "Beast", start.add(0, 0, z - 6), 0);
+		attack("Beast");
+		var shots = new java.util.ArrayList<Shot>();
+		for (int i = 0; i < 260 && shots.size() < 4; i++) {
+			run(z += 0.25, true);
+			// It may surprise her; then the sequence goes on.
+			if (shot() != calm && kind() != Shot.Kind.SURPRISE && (shots.isEmpty() || shots.getLast() != shot())) {
+				shots.add(shot());
+				context.takeScreenshot("director-danger-" + shots.size());
+			}
+		}
+		check(shots.size() >= 3, "three shots, were " + shots);
+		check(shots.get(0).kind() == Shot.Kind.TOP || shots.get(0).kind() == Shot.Kind.CHASE && shots.get(0).distance() >= 8, "wide first, were " + shots);
+		check(shots.get(2).kind() == Shot.Kind.FIRST_PERSON || Framing.distance(shots.get(2)) < 4, "close last, were " + shots);
+		check(shots.get(0).seconds() > shots.get(1).seconds() && shots.get(1).seconds() > shots.get(2).seconds(), "faster and faster, were " + shots);
+	}
+
+	private void entranceKeepsOutOfTheGrass() {
+		entranceBeside("fill ~-8 ~ ~-2 ~8 ~ ~14 ");
+	}
+
+	/** The camera goes backwards before the mob. */
+	private void entranceKeepsOutOfTheGrassOnItsWay() {
+		entranceBeside("fill ~-8 ~ ~11 ~8 ~ ~14 ");
+	}
+
+	private void entranceBeside(String grass) {
+		join("alice", start.add(0, 0, 16));
+		world.getServer().runOnServer(s -> s.getPlayerList().getPlayers().getLast().setYHeadRot(180));
+		command(grass + "short_grass");
+		try {
+			film("alice");
+			context.waitTicks(30);
+			summon("ravager", "Beast", start.add(0, 0, 4), 0);
+			attack("Beast");
+			waitForKind(Shot.Kind.MONSTER);
+			context.waitTicks(3);
+			check(camera().pos().y() > start.y + 0.95 && camera().pitch() < 0, "above the grass and looking up, was " + camera());
+			context.takeScreenshot("director-monster-grass");
+		} finally {
+			command(grass + "air");
+		}
+	}
+
+	private void roofLeavesNoShotFromTheTop() {
+		join("alice", start.add(0, 0, 8));
+		film("alice");
+		check(picks(Shot.Kind.CRANE, 200), "a crane in the open");
+		command("fill ~-12 ~4 ~-4 ~12 ~4 ~20 stone");
+		try {
+			waitUntil(mc -> !mc.level.getBlockState(BlockPos.containing(start.add(0, 4, 8))).isAir(), "the roof is there");
+			check(!picks(Shot.Kind.CRANE, 60), "no crane through the roof");
+			for (int i = 0; i < 900; i++) {
+				context.waitTick();
+				check(kind() != Shot.Kind.TOP && kind() != Shot.Kind.CRANE, "nothing from above the roof, was " + kind());
+			}
+		} finally {
+			command("fill ~-12 ~4 ~-4 ~12 ~4 ~20 air");
 		}
 	}
 

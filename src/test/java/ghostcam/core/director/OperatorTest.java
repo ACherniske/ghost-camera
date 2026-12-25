@@ -81,6 +81,15 @@ class OperatorTest {
 	}
 
 	@Test
+	void aMovingCameraIsLeftToItsMove() {
+		for (Kind kind : new Kind[] {Kind.CRANE, Kind.REVEAL, Kind.MONSTER}) {
+			assertEquals(1, film(shot(kind), view(0, 0, false, Double.NaN, 0.3), 5, 0).fovScale(), 0.001, "no zoom in " + kind);
+		}
+		assertEquals(0, film(shot(Kind.TOP), view(90, 5, true, 20, 0.3), 1, 0).yaw(), 1e-9, "from above a turn would roll the picture");
+		assertEquals(0, film(shot(Kind.MONSTER), view(90, 5, true, 20, 0.3), 1, 0).yaw(), 1e-9, "it is not about her");
+	}
+
+	@Test
 	void theHandBreathesALittle() {
 		double most = 0;
 		double before = 0;

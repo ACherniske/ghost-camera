@@ -91,9 +91,9 @@ public final class Operator {
 			return last;
 		}
 		double keep = cut ? 0 : Math.exp(-seconds / EASE);
-		yaw = turn(view) + (yaw - turn(view)) * keep;
+		yaw = turn(shot, view) + (yaw - turn(shot, view)) * keep;
 		scale = lens(shot, view) + (scale - lens(shot, view)) * keep;
-		double push = view.danger() || view.speed() > RUNNING ? 1 : 1 - PUSH * smooth(shown / shot.seconds());
+		double push = moves(shot) || view.danger() || view.speed() > RUNNING ? 1 : 1 - PUSH * smooth(shown / shot.seconds());
 		double hand = SWAY * motion * (shot.kind() == Shot.Kind.CAMERA ? 0.4 : 0.5 + 0.5 * Math.min(1, view.speed() / RUNNING));
 		double shake = SHAKE * motion * jolt * jolt;
 		// Waves that never meet again look like chance, and are the same at any frame rate.
@@ -114,7 +114,11 @@ public final class Operator {
 	}
 
 	/** Degrees the picture turns away from the target: halfway to the mob it fights, or else to where it goes. */
-	private static double turn(View view) {
+	private static double turn(Shot shot, View view) {
+		if (shot.kind() == Shot.Kind.TOP || shot.kind() == Shot.Kind.MONSTER) {
+			// From above it would roll the picture, and a mob's entrance is not about the target.
+			return 0;
+		}
 		if (Math.abs(view.mob()) <= WITH_MOB) {
 			return Math.clamp(view.mob() / 2, -MOST_TURN, MOST_TURN);
 		}
@@ -125,11 +129,19 @@ public final class Operator {
 		return LEAD * view.fov() * across * Math.min(1, view.speed() / RUNNING);
 	}
 
+	/** Whether the camera itself makes the move of the shot. */
+	private static boolean moves(Shot shot) {
+		return shot.end() != null || switch (shot.kind()) {
+			case CRANE, REVEAL, MONSTER -> true;
+			case CHASE, SIDE, ORBIT, CAMERA, FIRST_PERSON, HUNTER, SURPRISE, PURSUIT, HERO, HIGH, TOP -> false;
+		};
+	}
+
 	private static double lens(Shot shot, View view) {
 		return switch (shot.kind()) {
 			case CAMERA -> Math.clamp(view.part() / TALL, MOST_ZOOM, 1);
 			case CHASE, SIDE, PURSUIT -> view.danger() ? view.speed() > MOVING ? WIDE : TIGHT : 1;
-			case ORBIT, SURPRISE, FIRST_PERSON, HUNTER, HERO, HIGH -> 1;
+			case ORBIT, SURPRISE, FIRST_PERSON, HUNTER, HERO, HIGH, TOP, CRANE, REVEAL, MONSTER -> 1;
 		};
 	}
 
