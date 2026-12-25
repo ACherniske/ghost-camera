@@ -22,6 +22,7 @@ import java.util.List;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
+import java.util.function.Consumer;
 import java.util.function.Predicate;
 import net.fabricmc.fabric.api.client.gametest.v1.FabricClientGameTest;
 import net.fabricmc.fabric.api.client.gametest.v1.context.ClientGameTestContext;
@@ -29,19 +30,28 @@ import net.fabricmc.fabric.api.client.gametest.v1.context.TestSingleplayerContex
 import net.minecraft.client.KeyMapping;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.components.ObjectSelectionList;
+import net.minecraft.client.renderer.state.level.PlayerRenderState;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.SectionPos;
+import net.minecraft.core.component.DataComponents;
 import net.minecraft.network.Connection;
 import net.minecraft.network.protocol.PacketFlow;
 import net.minecraft.network.protocol.game.ServerboundPlayerLoadedPacket;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.server.network.CommonListenerCookie;
+import net.minecraft.world.InteractionHand;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.Mob;
 import net.minecraft.world.entity.Pose;
+import net.minecraft.world.item.Item;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
+import net.minecraft.world.item.component.SwingAnimation;
 import net.minecraft.world.level.GameType;
 import net.minecraft.world.level.Level;
+import net.minecraft.world.level.saveddata.maps.MapId;
+import net.minecraft.world.level.saveddata.maps.MapItemSavedData;
 import net.minecraft.world.phys.Vec3;
 
 /** Following players and mobs that the real server sends. */
@@ -105,6 +115,12 @@ public class FollowClientTests implements FabricClientGameTest {
 			kit.test("otherModesDrawTheTarget", this::otherModesDrawTheTarget, this::reset);
 			kit.test("targetThatLeftTheZoneIsDrawn", this::targetThatLeftTheZoneIsDrawn, this::reset);
 			kit.test("newTargetInFirstPersonIsAtItsEyes", this::newTargetInFirstPersonIsAtItsEyes, this::reset);
+			kit.test("heldItemsOfTheTargetAreDrawn", this::heldItemsOfTheTargetAreDrawn, this::reset);
+			kit.test("newItemOfTheTargetComesUp", this::newItemOfTheTargetComesUp, this::reset);
+			kit.test("targetSwingsAndDrawsItsBow", this::targetSwingsAndDrawsItsBow, this::reset);
+			kit.test("nextTargetShowsItsOwnItem", this::nextTargetShowsItsOwnItem, this::reset);
+			kit.test("noHandsWithoutAPlayerTarget", this::noHandsWithoutAPlayerTarget, this::reset);
+			kit.test("burningBodyDoesNotShow", this::burningBodyDoesNotShow, this::reset);
 			kit.test("sneakingTargetLowersTheCamera", this::sneakingTargetLowersTheCamera, this::reset);
 		});
 		kit.finish();
@@ -683,7 +699,11 @@ public class FollowClientTests implements FabricClientGameTest {
 		context.waitTicks(3);
 		context.getInput().holdKeyFor(o -> o.keyDown, 10);
 		context.waitTicks(3);
-		check(targetName().equals("nobody") && drawn("Hamlet"), "drawn in freecam again");
+		String name = targetName();
+		boolean drawn = drawn("Hamlet");
+		// Only with a target can the mode be put back for the next test.
+		follow("Hamlet");
+		check(name.equals("nobody") && drawn, "drawn in freecam again");
 	}
 
 	/** The camera stays behind at the edge, so the target is no longer around it. */
@@ -727,5 +747,148 @@ public class FollowClientTests implements FabricClientGameTest {
 		double sneaking = camera().pos().y();
 		check(Math.abs(sneaking - eyes("alice").y) < 0.01 && sneaking < standing - 0.3, "at her sneaking eyes, was " + sneaking + " from " + standing);
 		check(sinking > sneaking + 0.02, "sinks and does not jump, was at " + sinking + " between " + standing + " and " + sneaking);
+	}
+
+	/** Runs on the server's side of a joined player. Nobody ticks those, so what they hold is sent by a tick by hand. */
+	private void as(String name, Consumer<ServerPlayer> action) {
+		world.getServer().runOnServer(s -> {
+			ServerPlayer player = s.getPlayerList().getPlayerByName(name);
+			action.accept(player);
+			player.doTick();
+		});
+	}
+
+	private void hold(String name, Item main, Item off) {
+		as(name, p -> {
+			p.setItemInHand(InteractionHand.MAIN_HAND, new ItemStack(main));
+			p.setItemInHand(InteractionHand.OFF_HAND, new ItemStack(off));
+		});
+		waitUntil(mc -> entity(mc, name).orElseThrow() instanceof LivingEntity e && e.getMainHandItem().is(main) && e.getOffhandItem().is(off), name + " holds " + main);
+	}
+
+	private List<FrameProbe.Hand> hands() {
+		return context.computeOnClient(mc -> List.copyOf(FrameProbe.hands));
+	}
+
+	private List<Item> handItems() {
+		return hands().stream().map(FrameProbe.Hand::item).toList();
+	}
+
+	private void heldItemsOfTheTargetAreDrawn() {
+		command("item replace entity @a weapon.mainhand with stone");
+		join("alice", start.add(0, 0, 6));
+		hold("alice", Items.DIAMOND_SWORD, Items.SHIELD);
+		follow("alice");
+		context.waitTicks(3);
+		check(hands().isEmpty(), "none in a chase, were " + hands());
+		mode(FollowMode.FIRST_PERSON);
+		context.waitTicks(30);
+		check(handItems().equals(List.of(Items.DIAMOND_SWORD, Items.SHIELD)), "hers, were " + hands());
+		check(hands().stream().allMatch(h -> h.lowered() < 0.01 && h.swing() == 0), "held up and still, were " + hands());
+		MapId id = new MapId(12345);
+		as("alice", p -> {
+			ItemStack map = new ItemStack(Items.FILLED_MAP);
+			map.set(DataComponents.MAP_ID, id);
+			p.setItemInHand(InteractionHand.MAIN_HAND, map);
+		});
+		context.waitTicks(30);
+		check(handItems().getFirst() == Items.FILLED_MAP, "a map, were " + hands());
+		check(!context.computeOnClient(mc -> FrameProbe.mapKnown), "without a picture, as only its owner is sent that");
+		context.runOnClient(mc -> mc.level.overrideMapData(id, MapItemSavedData.createForClient((byte) 0, false, Level.OVERWORLD)));
+		context.waitTicks(2);
+		check(context.computeOnClient(mc -> FrameProbe.mapKnown), "with the picture once it is known");
+		as("alice", p -> p.setHealth(0));
+		waitUntil(mc -> CameraRig.get().targetLost(), "lost when dead");
+		context.waitTicks(2);
+		check(hands().isEmpty(), "none when dead, were " + hands());
+	}
+
+	private void newItemOfTheTargetComesUp() {
+		join("alice", start.add(0, 0, 6));
+		hold("alice", Items.DIAMOND_SWORD, Items.AIR);
+		follow("alice");
+		mode(FollowMode.FIRST_PERSON);
+		context.waitTicks(30);
+		hold("alice", Items.STICK, Items.AIR);
+		boolean swordGoesDown = false;
+		boolean stickComesUp = false;
+		for (int i = 0; i < 30; i++) {
+			var main = hands().getFirst();
+			swordGoesDown |= main.item() == Items.DIAMOND_SWORD && main.lowered() > 0.1;
+			stickComesUp |= main.item() == Items.STICK && main.lowered() > 0.1 && main.lowered() < 0.95;
+			context.waitTick();
+		}
+		check(swordGoesDown, "the sword goes down first");
+		check(stickComesUp, "the stick comes up");
+		check(hands().getFirst().item() == Items.STICK && hands().getFirst().lowered() < 0.01, "the stick is up, was " + hands());
+	}
+
+	private void targetSwingsAndDrawsItsBow() {
+		join("alice", start.add(0, 0, 6));
+		hold("alice", Items.BOW, Items.TORCH);
+		follow("alice");
+		mode(FollowMode.FIRST_PERSON);
+		context.waitTicks(30);
+		check(handItems().equals(List.of(Items.BOW, Items.TORCH)), "both hands, were " + hands());
+		as("alice", p -> p.swing(InteractionHand.OFF_HAND, SwingAnimation.DEFAULT, false));
+		boolean swung = false;
+		for (int i = 0; i < 10; i++) {
+			context.waitTick();
+			swung |= hands().getLast().swing() > 0 && hands().getFirst().swing() == 0;
+		}
+		check(swung, "the off hand swings");
+		as("alice", p -> p.startUsingItem(InteractionHand.MAIN_HAND));
+		waitUntil(mc -> FrameProbe.useTicksLeft > 0, "draws the bow");
+		context.waitTicks(2);
+		check(handItems().equals(List.of(Items.BOW)), "the bow alone, were " + hands());
+	}
+
+	private void nextTargetShowsItsOwnItem() {
+		join("alice", start.add(0, 0, 6));
+		join("bob", start.add(3, 0, 6));
+		hold("alice", Items.DIAMOND_SWORD, Items.AIR);
+		hold("bob", Items.STICK, Items.AIR);
+		follow("alice");
+		mode(FollowMode.FIRST_PERSON);
+		context.waitTicks(30);
+		var next = new PlayerRenderState();
+		// A frame can come before the next tick.
+		context.runOnClient(mc -> {
+			CameraRig.get().follow(entity(mc, "bob").orElseThrow());
+			CameraRig.get().extractHands(mc.getDeltaTracker(), next);
+		});
+		var hands = next.firstPersonHandsAndItems;
+		check(hands.mainHandItem.is(Items.STICK) && hands.mainHandHeight == 1, "his at once, was " + hands.mainHandItem);
+	}
+
+	private void noHandsWithoutAPlayerTarget() {
+		command("item replace entity @a weapon.mainhand with stone");
+		context.runOnClient(mc -> CameraRig.get().turnOn());
+		context.waitTicks(3);
+		check(hands().isEmpty(), "none in freecam, were " + hands());
+		pig("Hamlet", start.add(0, 0, 12));
+		follow("Hamlet");
+		mode(FollowMode.FIRST_PERSON);
+		context.waitTicks(3);
+		check(hands().isEmpty(), "none on a pig, were " + hands());
+		context.runOnClient(mc -> CameraRig.get().turnOff());
+		context.waitTicks(30);
+		check(handItems().contains(Items.STONE), "the body's own again, were " + hands());
+	}
+
+	private void burningBodyDoesNotShow() {
+		join("alice", start.add(0, 0, 6));
+		command("effect give @a fire_resistance 60");
+		world.getServer().runOnServer(s -> s.getPlayerList().getPlayers().getFirst().setRemainingFireTicks(400));
+		waitUntil(mc -> FrameProbe.bodyOverlay, "the body sees fire");
+		follow("alice");
+		mode(FollowMode.FIRST_PERSON);
+		context.waitTicks(3);
+		boolean fire = context.computeOnClient(mc -> FrameProbe.bodyOverlay);
+		boolean ready = context.computeOnClient(mc -> FrameProbe.handsReady);
+		world.getServer().runOnServer(s -> s.getPlayerList().getPlayers().getFirst().clearFire());
+		command("effect clear @a");
+		waitUntil(mc -> !mc.player.isOnFire(), "the fire is out");
+		check(ready && !fire, "her hands without the fire of the body");
 	}
 }

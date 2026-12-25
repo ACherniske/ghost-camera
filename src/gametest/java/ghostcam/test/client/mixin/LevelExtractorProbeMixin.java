@@ -26,6 +26,10 @@ abstract class LevelExtractorProbeMixin {
 				.anyMatch(s -> s instanceof AvatarRenderState && body.distanceToSqr(s.x, s.y, s.z) < 0.01);
 		FrameProbe.entities = levelRenderState.entityRenderStates.stream()
 				.map(s -> new FrameProbe.Drawn(s.entityType, new Vec3(s.x, s.y, s.z))).toList();
+		FrameProbe.hands.clear();
+		FrameProbe.useTicksLeft = levelRenderState.playerRenderState.firstPersonHandsAndItems.useItemRemainingTicks;
+		FrameProbe.mapKnown = levelRenderState.playerRenderState.firstPersonHandsAndItems.hasMainHandMapData;
+		FrameProbe.bodyOverlay = levelRenderState.playerRenderState.isOnFire || levelRenderState.playerRenderState.waterOverlay != null;
 		FrameProbe.handsReady = levelRenderState.playerRenderState.avatarRenderState != null;
 		FrameProbe.outlinesOn = levelRenderState.shouldShowEntityOutlines;
 		FrameProbe.smartCull = levelRenderState.cameraRenderState.smartCull;

@@ -1,7 +1,10 @@
 package ghostcam.test.client;
 
+import java.util.ArrayList;
 import java.util.List;
+import net.minecraft.world.InteractionHand;
 import net.minecraft.world.entity.EntityType;
+import net.minecraft.world.item.Item;
 import net.minecraft.world.phys.Vec3;
 
 /** What the last drawn frame held. Minecraft empties its lists after drawing, so the probe mixins copy them here. */
@@ -9,6 +12,17 @@ public final class FrameProbe {
 	public record Drawn(EntityType<?> type, Vec3 at) {
 	}
 
+	/** A hand in front of the camera, with how far it is lowered (0 to 1) and swung. */
+	public record Hand(InteractionHand hand, Item item, float lowered, float swing) {
+	}
+
+	/** Filled while the last frame was drawn. */
+	public static final List<Hand> hands = new ArrayList<>();
+	public static int useTicksLeft;
+	/** Whether the map in the main hand has a picture. */
+	public static boolean mapKnown;
+	/** Fire or water over the whole picture. */
+	public static boolean bodyOverlay;
 	public static List<Drawn> entities = List.of();
 	public static boolean ownBodyDrawn;
 	public static boolean handsReady;

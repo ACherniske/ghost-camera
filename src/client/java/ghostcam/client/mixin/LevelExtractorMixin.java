@@ -13,7 +13,7 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
-/** With the camera on, the own body is drawn like any other, and nothing the body sees or holds is. In first person the target is not drawn. */
+/** With the camera on, the own body is drawn like any other, and nothing the body sees or holds is. In first person only the hands of the target are drawn. */
 @Mixin(LevelExtractor.class)
 abstract class LevelExtractorMixin {
 	/** Minecraft skips the own body here unless it is the camera. */
@@ -27,7 +27,7 @@ abstract class LevelExtractorMixin {
 		return visible && !CameraRig.get().inHeadOf(entity);
 	}
 
-	/** Leaves out hands, water, fire and block overlays, and the nausea and portal swirl. */
+	/** Leaves out the hands of the body, water, fire and block overlays, and the nausea and portal swirl. */
 	@Inject(method = "extractPlayerState", at = @At("HEAD"), cancellable = true)
 	private void ghostcam$noBodyView(Camera camera, DeltaTracker deltaTracker, float worldPartialTicks, PlayerRenderState state, CallbackInfo ci) {
 		if (CameraRig.get().active()) {
@@ -37,6 +37,10 @@ abstract class LevelExtractorMixin {
 			// reset() keeps these from the last frame.
 			state.nauseaEffectIntensity = 0;
 			state.portalEffectIntensity = 0;
+			state.isOnFire = false;
+			state.isEyeInWater = false;
+			state.isUnderWater = false;
+			CameraRig.get().extractHands(deltaTracker, state);
 			ci.cancel();
 		}
 	}

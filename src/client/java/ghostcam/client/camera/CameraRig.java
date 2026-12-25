@@ -1,5 +1,6 @@
 package ghostcam.client.camera;
 
+import ghostcam.client.target.TargetHands;
 import ghostcam.client.target.Targets;
 import ghostcam.client.view.GhostView;
 import ghostcam.core.camera.CameraPose;
@@ -13,7 +14,9 @@ import java.util.Objects;
 import java.util.Optional;
 import net.minecraft.client.DeltaTracker;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.player.AbstractClientPlayer;
 import net.minecraft.client.player.LocalPlayer;
+import net.minecraft.client.renderer.state.level.PlayerRenderState;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.SectionPos;
 import net.minecraft.world.entity.Entity;
@@ -56,6 +59,7 @@ public final class CameraRig {
 	private boolean stillFlying;
 	/** The target's eye height, eased in first person. Negative before the first frame of a target. */
 	private double eyeHeight;
+	private final TargetHands hands = new TargetHands();
 
 	private CameraRig() {
 	}
@@ -136,6 +140,9 @@ public final class CameraRig {
 		if (body != null && body.isDeadOrDying()) {
 			turnOff();
 		}
+		if (target instanceof AbstractClientPlayer player) {
+			hands.tick(player);
+		}
 		arrive();
 	}
 
@@ -199,6 +206,13 @@ public final class CameraRig {
 	public boolean inHeadOf(Entity entity) {
 		// One that left the zone alive has left the camera behind.
 		return entity == target && mode == FollowMode.FIRST_PERSON && !(targetLost && entity.isAlive());
+	}
+
+	/** In first person, adds the hands of a living player to what is drawn. */
+	public void extractHands(DeltaTracker time, PlayerRenderState out) {
+		if (target instanceof AbstractClientPlayer player && inHeadOf(player) && player.isAlive()) {
+			hands.extract(player, partialTick(player, time), out);
+		}
 	}
 
 	/** How a target is followed. It stays the same from one target to the next. */
@@ -268,13 +282,17 @@ public final class CameraRig {
 		if (targetLost) {
 			return;
 		}
-		// The same spot between two ticks as Minecraft draws it at.
-		float partialTick = time.getGameTimeDeltaPartialTick(!level.tickRateManager().isEntityFrozen(now));
+		float partialTick = partialTick(now, time);
 		double height = now.getEyeHeight();
 		eyeHeight = mode == FollowMode.FIRST_PERSON && eyeHeight >= 0 ? height + (eyeHeight - height) * Math.exp(-seconds / SNEAK_EASE) : height;
 		var eyes = now.getEyePosition(partialTick).add(0, eyeHeight - height, 0);
 		pose = follow.frame(mode, pose, new Follow.Target(new Pos(eyes.x, eyes.y, eyes.z), now.getViewYRot(partialTick), now.getViewXRot(partialTick)),
 				seconds, (from, to) -> clearDistance(now, from, to));
+	}
+
+	/** The same moment between two ticks as Minecraft draws it at. */
+	private static float partialTick(Entity entity, DeltaTracker time) {
+		return time.getGameTimeDeltaPartialTick(!entity.level().tickRateManager().isEntityFrozen(entity));
 	}
 
 	private static double clearDistance(Entity target, Pos from, Pos to) {
