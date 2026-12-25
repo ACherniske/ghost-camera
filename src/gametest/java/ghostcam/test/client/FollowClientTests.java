@@ -415,7 +415,12 @@ public class FollowClientTests implements FabricClientGameTest {
 		waitUntil(mc -> Targets.mobs("cow").size() == 1, "cow in sight");
 		press(InputConstants.KEY_J);
 		check(context.computeOnClient(mc -> mc.gui.screen() instanceof PickerScreen), "the list is open");
-		check(labels().equals(List.of("alice", "Cow", "Hamlet (Pig)", "far")), "players, mobs, zones, were " + labels());
+		ClientTestKit.tab(context, "players");
+		check(labels().equals(List.of("alice")), "players, were " + labels());
+		ClientTestKit.tab(context, "zones");
+		check(labels().equals(List.of("far")), "zones, were " + labels());
+		ClientTestKit.tab(context, "mobs");
+		check(labels().equals(List.of("Cow", "Hamlet (Pig)")), "mobs, were " + labels());
 		context.getInput().typeChars("pig");
 		context.waitTick();
 		check(labels().equals(List.of("Hamlet (Pig)")), "the pig only, were " + labels());

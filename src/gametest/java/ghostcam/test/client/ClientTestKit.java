@@ -4,8 +4,11 @@ import ghostcam.client.camera.SettingsFile;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.function.Consumer;
+import com.mojang.blaze3d.platform.InputConstants;
 import net.fabricmc.fabric.api.client.gametest.v1.context.ClientGameTestContext;
 import net.fabricmc.fabric.api.client.gametest.v1.context.TestSingleplayerContext;
+import net.minecraft.client.gui.components.Button;
+import net.minecraft.locale.Language;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -49,6 +52,23 @@ final class ClientTestKit {
 	static void glide(boolean on) {
 		var file = SettingsFile.get();
 		file.set(file.settings().withGlide(on));
+	}
+
+	/** Shows a tab of the open list: players, cameras, zones or mobs. */
+	static void tab(ClientGameTestContext context, String name) {
+		String key = "ghostcam.picker.tab." + name;
+		String label = context.computeOnClient(mc -> Language.getInstance().getOrDefault(key));
+		double[] at = context.computeOnClient(mc -> {
+			var button = mc.gui.screen().children().stream().filter(c -> c instanceof Button b && b.getMessage().getString().equals(label))
+					.map(Button.class::cast).findFirst().orElseThrow(() -> new AssertionError("expected: a tab " + label));
+			double scale = (double) mc.getWindow().getScreenWidth() / mc.getWindow().getGuiScaledWidth();
+			return new double[] {(button.getX() + button.getWidth() / 2.0) * scale, (button.getY() + button.getHeight() / 2.0) * scale};
+		});
+		// A real click, which also moves the focus.
+		context.getInput().setCursorPos(at[0], at[1]);
+		context.waitTick();
+		context.getInput().pressMouse(InputConstants.MOUSE_BUTTON_LEFT);
+		context.waitTicks(2);
 	}
 
 	static void check(boolean ok, String expected) {

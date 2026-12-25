@@ -327,7 +327,7 @@ public class SettingsClientTests implements FabricClientGameTest {
 		cameraOnWithAShot(40.0);
 		context.getInput().pressKey(InputConstants.KEY_1);
 		context.waitTicks(40);
-		context.runOnClient(mc -> CameraRig.get().turn(10, 0));
+		context.getInput().holdKeyFor(o -> o.keyJump, 3);
 		context.waitTicks(2);
 		float stopped = fov();
 		check(stopped > 42 && stopped < 68, "as it was on the way, was " + stopped);

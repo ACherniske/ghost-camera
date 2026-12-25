@@ -358,10 +358,11 @@ public final class CameraRig {
 		}
 	}
 
-	/** Turns by a mouse movement, measured as Minecraft measures it for the player. A target decides where the camera looks, but not from where it is orbited. */
+	/** Turns by a mouse movement, measured as Minecraft measures it for the player. A target decides where the camera looks, but not from where it is orbited. Does nothing during a glide. */
 	public void turn(double x, double y) {
-		if (x != 0 || y != 0) {
-			stopGlide();
+		if (glide != null) {
+			// A hand on the mouse must not spoil the shot.
+			return;
 		}
 		if (target == null || targetLost && mode == FollowMode.LOOK_AT) {
 			pose = new CameraPose(pose.pos(), (float) (pose.yaw() + x * TURN), (float) (pose.pitch() + y * TURN));

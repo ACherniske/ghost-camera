@@ -96,7 +96,7 @@ public class SavedCameraClientTests implements FabricClientGameTest {
 			kit.test("savingCanBeCancelled", this::savingCanBeCancelled, this::reset);
 			kit.test("glideTakesItsTime", this::glideTakesItsTime, this::reset);
 			kit.test("movingEndsAGlide", this::movingEndsAGlide, this::reset);
-			kit.test("mouseEndsAGlide", this::mouseEndsAGlide, this::reset);
+			kit.test("mouseLeavesAGlideAlone", this::mouseLeavesAGlideAlone, this::reset);
 			kit.test("keyHeldFromBeforeKeepsTheGlide", this::keyHeldFromBeforeKeepsTheGlide, this::reset);
 			kit.test("glideToAnotherZoneIsACut", this::glideToAnotherZoneIsACut, this::reset);
 			kit.test("newModeEndsAGlide", this::newModeEndsAGlide, this::reset);
@@ -313,6 +313,7 @@ public class SavedCameraClientTests implements FabricClientGameTest {
 	private void openList() {
 		press(InputConstants.KEY_J);
 		checkScreen(PickerScreen.class);
+		ClientTestKit.tab(context, "cameras");
 	}
 
 	/** Clicks a row this many GUI pixels from its right end. */
@@ -598,17 +599,26 @@ public class SavedCameraClientTests implements FabricClientGameTest {
 		check(is.pos().x() > start.x + 0.1 && is.pos().x() < start.x + 9.5, "stopped on the way, was " + is);
 	}
 
-	private void mouseEndsAGlide() {
-		add("one", pose(start.add(10, 5, 0), 90, 0));
+	/** Owner's ruling: a hand on the mouse must not spoil a shot. */
+	private void mouseLeavesAGlideAlone() {
+		var to = pose(start.add(10, 5, 0), 90, 0);
+		add("one", to);
 		cameraOn();
 		context.runOnClient(mc -> ClientTestKit.glide(true));
 		context.getInput().pressKey(InputConstants.KEY_1);
 		context.waitTicks(8);
-		context.runOnClient(mc -> CameraRig.get().turn(10, 0));
-		var stopped = camera();
-		context.waitTicks(20);
-		checkCamera(stopped);
-		checkOnTheWay(stopped);
+		var before = camera();
+		boolean same = context.computeOnClient(mc -> {
+			var pose = CameraRig.get().pose();
+			CameraRig.get().turn(200, 100);
+			return pose.equals(CameraRig.get().pose());
+		});
+		check(same, "the mouse turns nothing");
+		checkOnTheWay(before);
+		context.waitTicks(30);
+		checkCamera(to);
+		context.runOnClient(mc -> CameraRig.get().turn(200, 0));
+		check(Math.abs(camera().yaw() - 120) < 0.01, "the mouse turns it again, was " + camera());
 	}
 
 	private void keyHeldFromBeforeKeepsTheGlide() {
@@ -686,7 +696,7 @@ public class SavedCameraClientTests implements FabricClientGameTest {
 		add("Tower", one);
 		add("Hell", "minecraft:the_nether", one, null, CameraKind.FIXED);
 		openList();
-		check(labels().equals(List.of("1: Tower", "2: Hell", "far", "other")), "cameras first, were " + labels());
+		check(labels().equals(List.of("1: Tower", "2: Hell")), "the cameras, were " + labels());
 		click("1: Tower", 110);
 		checkScreen(null);
 		checkCamera(one);
@@ -719,7 +729,7 @@ public class SavedCameraClientTests implements FabricClientGameTest {
 		context.clickScreenButton("gui.yes");
 		context.waitTicks(2);
 		checkScreen(PickerScreen.class);
-		check(labels().equals(List.of("2: Bridge", "far", "other")), "gone, and the other keeps its number, were " + labels());
+		check(labels().equals(List.of("2: Bridge")), "gone, and the other keeps its number, were " + labels());
 		check(onDisk().equals(saved()) && saved().size() == 1, "on disk too, were " + onDisk());
 	}
 

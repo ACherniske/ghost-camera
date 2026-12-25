@@ -13,7 +13,7 @@ All but 1 to 9 can be changed under "Ghost Camera" in Controls. Those nine are M
 | Key | What it does |
 |---|---|
 | F6 | Camera on or off |
-| J | Go to a saved camera, a player, a mob or a zone; also opens the settings |
+| J | The list of players, cameras, zones and mobs to go to, with a tab for each; also opens the settings |
 | ] and [ | Follow the next or previous player |
 | B | How a target is followed: chase, orbit, look at, first person |
 | K | Save this shot as a camera |
@@ -34,5 +34,7 @@ Changes count at once. They are kept in `config/ghostcam-client.json`, and saved
 | Glide Time | `glideSeconds` | 0.5 to 10 seconds | 1.5 |
 | Follow Distance: how far from a target you are until you use the wheel | `followDistance` | 2 to 32 blocks | 5 |
 | Smoothing: how softly the camera flies and follows | `smoothing` | 0 (off) to 3 | 1 (100%) |
+
+During a glide the mouse does nothing. A movement key takes over.
 
 A glide becomes a cut when the way there goes into, out of or across a zone, or too far from your body.

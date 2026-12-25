@@ -74,7 +74,7 @@ The keys and settings are in the [README](../README.md). The camera asks the ser
 2. Put a zone around it, about 100 blocks wide. Its corners are `X-50 Y-20 Z-50` and `X+50 Y+40 Z+50`: `/ghostcam zone create test <corner> <corner>`.
 3. Keep the spot loaded with a fake runner about 40 blocks from it: `/player Bot1 spawn at <x y z>`. **This matters:** ghost view never loads chunks, so without anyone there you see nothing.
 4. Go 500 or more blocks away and stand on solid ground, somewhere safe.
-5. Press J and choose `test`. Expect the zone within a second or two, and `Zone: test` at the top left.
+5. Press J, open the Zones tab and choose `test`. Expect the zone within a second or two, and `Zone: test` at the top left.
 
 F6 turns the camera off and ends the view. Your body must still be where you left it.
 
@@ -90,6 +90,7 @@ Do all of these once, then restart the client with `-Pwith_sodium` and do them a
 | E5: spawner stays asleep | Before viewing, place a spawner with a mob in it, 5 blocks from the camera and over 16 from Bot1. View for two minutes | None of its mobs appear | The camera counts as a player: a gameplay bug, stop and report it |
 | E5: camera loads nothing | While viewing, run `/player Bot1 kill`, wait a minute, then `/execute if loaded <X Y Z>`. Also `/forceload query` | `Test failed`, and no forced chunks | `Test passed`: something keeps the chunks loaded. Check that no one is near, and that it isn't the world spawn |
 | E6: Lithium | Nothing extra: the dev server always loads it | All the checks above pass with it | If one fails, repeat it without Lithium to see which mod is at fault |
+| Players far apart | In the zone of E7, press J, choose Bot2 and look at the Players tab again. Then press ] a few times | Every bot in the zone is listed, and ] goes through them all in order of name | Some are missing: players are only sent near the camera |
 | E7: memory | Note the memory on the F3 screen before viewing and after two minutes in a zone of 640 by 640 blocks, with four fake runners spread out so most of it is loaded | A clear rise at first, then steady | Still climbing: chunks are not released. Note the numbers; they decide `wholeZoneMaxChunks` |
 | Shots | Follow Bot1 with ], go through the modes with B, save two cameras with K and go between them with 1 and 2, with gliding off and on | Smooth pictures, no flash of another place at a cut. In first person Bot1's hands show, and not its head | Note which step, and whether Sodium was on |
 | Settings | Change every setting, restart the game, open the settings again | The changes are still there | The file is not written, or not read at the start |
@@ -111,6 +112,7 @@ Take jars out of `run/mods` afterwards: the dev server and Tango's client share 
 
 - Ghost view never loads chunks. A zone nobody is near is empty.
 - Without a view, only what is loaded around your body can be seen. There a server with an idle limit can still kick you while you fly the camera.
+- A zone too large to be sent whole (`wholeZoneMaxChunks`) is only sent around the camera, and so are the players in it.
 - If you jump from zone to zone quickly on a slow connection, a late refusal of the first can count for the second. Choose the zone again.
 - While viewing, an alert tells you that your body was hurt. A second hit replaces the first. With the camera on but no view, a hit that golden hearts take completely gives no alert.
 - With `/ghostcam view` and the camera off, your body can sink a little (0.08 blocks) and is put back, as in plain Minecraft.

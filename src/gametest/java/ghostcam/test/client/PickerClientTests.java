@@ -22,6 +22,7 @@ import net.fabricmc.fabric.api.client.gametest.v1.FabricClientGameTest;
 import net.fabricmc.fabric.api.client.gametest.v1.context.ClientGameTestContext;
 import net.fabricmc.fabric.api.client.gametest.v1.context.TestSingleplayerContext;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.components.ObjectSelectionList;
 import net.minecraft.client.gui.components.StringWidget;
 import net.minecraft.core.SectionPos;
@@ -74,6 +75,8 @@ public class PickerClientTests implements FabricClientGameTest {
 			reset();
 			kit.test("keyOpensTheList", this::keyOpensTheList, this::reset);
 			kit.test("listShowsOnlyThisDimension", this::listShowsOnlyThisDimension, this::reset);
+			kit.test("everyTabHasItsOwnRows", this::everyTabHasItsOwnRows, this::reset);
+			kit.test("listReopensOnTheLastTab", this::listReopensOnTheLastTab, this::reset);
 			kit.test("choosingAZoneEntersIt", this::choosingAZoneEntersIt, this::reset);
 			kit.test("enterKeyChooses", this::enterKeyChooses, this::reset);
 			kit.test("searchFiltersRows", this::searchFiltersRows, this::reset);
@@ -164,6 +167,7 @@ public class PickerClientTests implements FabricClientGameTest {
 		context.getInput().pressKey(InputConstants.KEY_J);
 		context.waitTicks(2);
 		check(context.computeOnClient(mc -> mc.gui.screen() instanceof PickerScreen), "the list is open");
+		ClientTestKit.tab(context, "zones");
 	}
 
 	private static Optional<ObjectSelectionList<?>> list(Minecraft mc) {
@@ -213,6 +217,37 @@ public class PickerClientTests implements FabricClientGameTest {
 		openList();
 		check(rows().stream().sorted().toList().equals(List.of("cave", "far", "near", "pit")), "the four zones of the overworld, were " + rows());
 		check(messages().stream().noneMatch(m -> m.equals("No zones here")), "no message, were " + messages());
+	}
+
+	private void everyTabHasItsOwnRows() {
+		openList();
+		context.getInput().typeChars("ne");
+		context.waitTick();
+		check(rows().equals(List.of("near")), "the zone found, was " + rows());
+		ClientTestKit.tab(context, "players");
+		check(rows().isEmpty() && messages().contains("Nothing found"), "the search goes on in the next tab, were " + rows() + messages());
+		context.getInput().pressKey(InputConstants.KEY_BACKSPACE);
+		context.getInput().pressKey(InputConstants.KEY_BACKSPACE);
+		context.waitTick();
+		check(rows().isEmpty() && messages().contains("No other players in sight"), "typing still searches, were " + rows() + messages());
+		ClientTestKit.tab(context, "cameras");
+		check(rows().isEmpty() && messages().contains("No saved cameras"), "no cameras, were " + rows() + messages());
+		ClientTestKit.tab(context, "mobs");
+		check(rows().isEmpty() && messages().contains("No mobs in sight"), "no mobs, were " + rows() + messages());
+		ClientTestKit.tab(context, "zones");
+		check(rows().size() == 4, "the zones again, were " + rows());
+		check(context.computeOnClient(mc -> mc.gui.screen().children().stream()
+				.filter(c -> c instanceof Button b && !b.active).map(c -> ((Button) c).getMessage().getString()).toList()).equals(List.of("Zones")), "only the open tab cannot be pressed");
+	}
+
+	private void listReopensOnTheLastTab() {
+		openList();
+		ClientTestKit.tab(context, "mobs");
+		context.getInput().pressKey(InputConstants.KEY_ESCAPE);
+		context.waitTicks(2);
+		context.getInput().pressKey(InputConstants.KEY_J);
+		context.waitTicks(2);
+		check(messages().contains("No mobs in sight"), "mobs again, were " + messages());
 	}
 
 	private void choosingAZoneEntersIt() {
