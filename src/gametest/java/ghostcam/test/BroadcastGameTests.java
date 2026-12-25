@@ -3,14 +3,22 @@ package ghostcam.test;
 import static ghostcam.test.GhostTestKit.submit;
 
 import com.mojang.brigadier.exceptions.CommandSyntaxException;
+import ghostcam.core.audio.Listening;
 import ghostcam.core.geom.Box3i;
 import ghostcam.core.zone.Access;
+import ghostcam.core.zone.AudioMode;
 import ghostcam.core.zone.Zone;
+import ghostcam.net.CameraUpdatePayload;
 import ghostcam.server.GhostSessions;
 import java.util.List;
 import java.util.Locale;
+import java.util.Optional;
+import java.util.OptionalInt;
+import java.util.Set;
+import java.util.stream.Collectors;
 import net.fabricmc.fabric.api.gametest.v1.GameTest;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.Holder;
 import net.minecraft.core.particles.ParticleTypes;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.gametest.framework.GameTestSequence;
@@ -19,10 +27,16 @@ import net.minecraft.network.protocol.game.ClientboundBlockEventPacket;
 import net.minecraft.network.protocol.game.ClientboundExplodePacket;
 import net.minecraft.network.protocol.game.ClientboundLevelEventPacket;
 import net.minecraft.network.protocol.game.ClientboundLevelParticlesPacket;
+import net.minecraft.network.protocol.game.ClientboundRemoveMobEffectPacket;
 import net.minecraft.network.protocol.game.ClientboundSoundPacket;
+import net.minecraft.network.protocol.game.ClientboundStopSoundPacket;
+import net.minecraft.network.protocol.game.ClientboundUpdateMobEffectPacket;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.sounds.SoundEvents;
 import net.minecraft.sounds.SoundSource;
+import net.minecraft.world.effect.MobEffect;
+import net.minecraft.world.effect.MobEffectInstance;
+import net.minecraft.world.effect.MobEffects;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.LevelEvent;
@@ -401,5 +415,171 @@ public class BroadcastGameTests {
 					helper.assertValueEqual(notesAt(capture, camera.add(0, 0, 2)), 1L, "minimum-volume notes beside the camera");
 				})
 				.thenSucceed();
+	}
+
+	/** A viewer high above the test, whose camera is 170 blocks from the runner in the same zone. */
+	private static GameTestSequence listening(GameTestHelper helper, ServerPlayer player, ServerPlayer runner, Vec3 camera, AudioMode audio, PacketCapture capture) {
+		GhostSessions sessions = GhostTestKit.sessions(helper);
+		return helper.startSequence()
+				.thenExecute(() -> sessions.submit(player, new CameraUpdatePayload(true, camera.x, camera.y, camera.z, 0, 0,
+						player.level().dimension().identifier(), OptionalInt.of(runner.getId()), audio)))
+				.thenIdle(1)
+				.thenExecute(() -> {
+					helper.assertTrue(sessions.cameraOf(player).isPresent(), "granted");
+					capture.drain();
+				});
+	}
+
+	private static Vec3 tallZone(GameTestHelper helper) {
+		BlockPos o = helper.absolutePos(BlockPos.ZERO);
+		GhostTestKit.zone(helper, Box3i.of(o.getX(), o.getY() + 400, o.getZ(), o.getX() + 7, o.getY() + 580, o.getZ() + 7), new Access.Everyone());
+		return new Vec3(o.getX() + 4, o.getY() + 575, o.getZ() + 4);
+	}
+
+	private static void playTo(ServerPlayer player, Vec3 at) {
+		player.connection.send(new ClientboundSoundPacket(SoundEvents.NOTE_BLOCK_HARP, SoundSource.RECORDS, at.x, at.y, at.z, 1, 1, 0));
+	}
+
+	@GameTest
+	public void runnerModeHearsWhatIsNearTheRunner(GameTestHelper helper) {
+		Vec3 camera = tallZone(helper);
+		Vec3 at = camera.add(0, -170, 0);
+		ServerPlayer player = TestPlayers.survivalAt(helper, camera.add(BODY_OFFSET));
+		ServerPlayer runner = TestPlayers.survivalAt(helper, at);
+		PacketCapture capture = PacketCapture.of(player);
+		listening(helper, player, runner, camera, AudioMode.RUNNER, capture)
+				.thenExecute(() -> {
+					playNote(helper, at);
+					helper.assertValueEqual(notesAt(capture, at), 1L, "near the runner, once");
+					playNote(helper, camera);
+					helper.assertValueEqual(notesAt(capture, camera), 0L, "near the camera");
+					helper.getLevel().playSound(runner, at.x, at.y, at.z, SoundEvents.NOTE_BLOCK_HARP.value(), SoundSource.PLAYERS, 1f, 1f);
+					helper.assertValueEqual(notesAt(capture, at), 1L, "the runner's own");
+				})
+				.thenSucceed();
+	}
+
+	@GameTest
+	public void cameraModeStaysWithTheCamera(GameTestHelper helper) {
+		Vec3 camera = tallZone(helper);
+		Vec3 at = camera.add(0, -170, 0);
+		ServerPlayer player = TestPlayers.survivalAt(helper, camera.add(BODY_OFFSET));
+		ServerPlayer runner = TestPlayers.survivalAt(helper, at);
+		PacketCapture capture = PacketCapture.of(player);
+		listening(helper, player, runner, camera, AudioMode.CAMERA, capture)
+				.thenExecute(() -> {
+					playNote(helper, at);
+					helper.assertValueEqual(notesAt(capture, at), 0L, "near the runner");
+					playNote(helper, camera);
+					helper.assertValueEqual(notesAt(capture, camera), 1L, "near the camera");
+					playTo(runner, at);
+					helper.assertValueEqual(notesAt(capture, at), 0L, "for the runner alone");
+					playTo(player, at);
+					helper.assertValueEqual(notesAt(capture, at), 1L, "for the viewer");
+				})
+				.thenSucceed();
+	}
+
+	/** As Decked Out's fear does it. */
+	@GameTest
+	public void soundsForTheRunnerAloneAreShared(GameTestHelper helper) {
+		Vec3 camera = tallZone(helper);
+		Vec3 at = camera.add(0, -170, 0);
+		ServerPlayer player = TestPlayers.survivalAt(helper, camera.add(BODY_OFFSET));
+		ServerPlayer runner = TestPlayers.survivalAt(helper, at);
+		PacketCapture capture = PacketCapture.of(player);
+		PacketCapture runners = PacketCapture.of(runner);
+		listening(helper, player, runner, camera, AudioMode.RUNNER, capture)
+				.thenExecute(() -> {
+					runners.drain();
+					playTo(runner, at);
+					helper.assertValueEqual(notesAt(capture, at), 1L, "for the viewer");
+					helper.assertValueEqual(notesAt(runners, at), 1L, "for the runner");
+					playTo(player, at);
+					helper.assertValueEqual(notesAt(capture, at), 0L, "the viewer's own, or a sound for all would come twice");
+					helper.assertValueEqual(notesAt(runners, at), 0L, "nothing goes back to the runner");
+					runner.connection.send(new ClientboundStopSoundPacket(null, null));
+					helper.assertValueEqual(capture.ofType(ClientboundStopSoundPacket.class).size(), 1, "stop");
+					GhostTestKit.sessions(helper).exit(player, "test");
+					capture.drain();
+					playTo(runner, at);
+					helper.assertValueEqual(notesAt(capture, at), 0L, "after the view");
+				})
+				.thenSucceed();
+	}
+
+	/** Voice chat reads this from its own threads. */
+	@GameTest
+	public void voiceChatIsToldWhoListens(GameTestHelper helper) {
+		Vec3 camera = tallZone(helper);
+		Vec3 at = camera.add(0, -170, 0);
+		ServerPlayer player = TestPlayers.survivalAt(helper, camera.add(BODY_OFFSET));
+		ServerPlayer runner = TestPlayers.survivalAt(helper, at);
+		ServerPlayer near = TestPlayers.survivalAt(helper, camera.add(0, -20, 0));
+		PacketCapture capture = PacketCapture.of(player);
+		listening(helper, player, runner, camera, AudioMode.RUNNER, capture)
+				.thenIdle(1)
+				.thenExecute(() -> {
+					helper.assertTrue(ears(player).equals(List.of(new Listening(player.getUUID(), runner.getUUID(), true, Optional.empty()))), "the runner's ears, was " + ears(player));
+					GhostTestKit.submit(GhostTestKit.sessions(helper), player, camera.x, camera.y, camera.z, true);
+				})
+				.thenIdle(2)
+				.thenExecute(() -> {
+					helper.assertTrue(ears(player).equals(List.of(new Listening(player.getUUID(), near.getUUID(), false, Optional.empty()))), "the nearest player's, was " + ears(player));
+					GhostTestKit.sessions(helper).exit(player, "test");
+				})
+				.thenIdle(2)
+				.thenExecute(() -> helper.assertTrue(ears(player).isEmpty(), "nobody's after the view"))
+				.thenSucceed();
+	}
+
+	/** Minecraft tells only the player about their effects. */
+	@GameTest(maxTicks = 100)
+	public void effectsOnTheRunnersSightAreShared(GameTestHelper helper) {
+		Vec3 camera = tallZone(helper);
+		Vec3 at = camera.add(0, -170, 0);
+		ServerPlayer player = TestPlayers.survivalAt(helper, camera.add(BODY_OFFSET));
+		ServerPlayer runner = TestPlayers.survivalAt(helper, at);
+		PacketCapture capture = PacketCapture.of(player);
+		runner.addEffect(new MobEffectInstance(MobEffects.NIGHT_VISION, 1000));
+		listening(helper, player, runner, camera, AudioMode.CAMERA, capture)
+				.thenExecute(() -> {
+					runner.addEffect(new MobEffectInstance(MobEffects.DARKNESS, 200));
+					runner.addEffect(new MobEffectInstance(MobEffects.POISON, 200));
+					player.addEffect(new MobEffectInstance(MobEffects.SPEED, 200));
+				})
+				.thenIdle(2)
+				.thenExecute(() -> {
+					var updates = capture.ofType(ClientboundUpdateMobEffectPacket.class).stream().filter(p -> p.getEntityId() == runner.getId()).toList();
+					helper.assertTrue(updates.stream().anyMatch(p -> p.getEffect().equals(MobEffects.DARKNESS) && p.getEffectDurationTicks() > 190), "darkness");
+					helper.assertTrue(updates.stream().noneMatch(p -> p.getEffect().equals(MobEffects.POISON)), "no poison");
+					helper.assertTrue(updates.size() <= 3, "not every tick, were " + updates.size());
+					capture.drain();
+				})
+				.thenIdle(25)
+				.thenExecute(() -> {
+					var kinds = capture.ofType(ClientboundUpdateMobEffectPacket.class).stream().filter(p -> p.getEntityId() == runner.getId())
+							.map(ClientboundUpdateMobEffectPacket::getEffect).collect(Collectors.toSet());
+					helper.assertTrue(kinds.equals(Set.of(MobEffects.DARKNESS, MobEffects.NIGHT_VISION)), "repeated for a new client entity, were " + kinds);
+					runner.removeEffect(MobEffects.DARKNESS);
+				})
+				.thenIdle(2)
+				.thenExecute(() -> {
+					helper.assertTrue(removed(capture, runner).equals(List.of(MobEffects.DARKNESS)), "darkness ended, were " + removed(capture, runner));
+					capture.drain();
+					GhostTestKit.submit(GhostTestKit.sessions(helper), player, camera.x, camera.y, camera.z, true);
+				})
+				.thenIdle(2)
+				.thenExecute(() -> helper.assertTrue(removed(capture, runner).equals(List.of(MobEffects.NIGHT_VISION)), "taken back when not followed, were " + removed(capture, runner)))
+				.thenSucceed();
+	}
+
+	private static List<Holder<MobEffect>> removed(PacketCapture capture, ServerPlayer runner) {
+		return capture.ofType(ClientboundRemoveMobEffectPacket.class).stream().filter(p -> p.entityId() == runner.getId())
+				.map(ClientboundRemoveMobEffectPacket::effect).toList();
+	}
+
+	private static List<Listening> ears(ServerPlayer viewer) {
+		return GhostSessions.listening().stream().filter(l -> l.viewer().equals(viewer.getUUID())).toList();
 	}
 }

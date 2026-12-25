@@ -29,6 +29,8 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.core.SectionPos;
 import net.minecraft.network.chat.Component;
 import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.level.ClipContext;
 import net.minecraft.world.level.levelgen.Heightmap;
 import net.minecraft.world.phys.Vec3;
@@ -356,6 +358,21 @@ public final class CameraRig {
 	/** What is followed. While it is lost, this is how it was last known. */
 	public Optional<Entity> target() {
 		return Optional.ofNullable(target);
+	}
+
+	/** Whether the user hears what the followed player hears. */
+	public boolean hearsTarget() {
+		return active() && settings.hearTarget() && target instanceof Player && !targetLost;
+	}
+
+	/** Whose effects change the picture, if not the body's: the player it is seen through. */
+	public Optional<LivingEntity> sight() {
+		return active() && mode == FollowMode.FIRST_PERSON && target instanceof Player player && !targetLost ? Optional.of(player) : Optional.empty();
+	}
+
+	/** Where the user hears from, if that is not the camera. */
+	public Optional<Vec3> ears() {
+		return hearsTarget() ? Optional.of(target.getEyePosition()) : Optional.empty();
 	}
 
 	/** Whether the target is dead, gone or outside the zone, so that the shot is held. */

@@ -106,6 +106,11 @@ public final class ViewState {
 		return Optional.of(new Update.Active(pose));
 	}
 
+	/** Something else that the server is told has changed: the next update goes out although the camera is still. */
+	public void resend() {
+		lastSent = null;
+	}
+
 	public void granted(String zoneId) {
 		// Else it answers a question from before the camera went elsewhere.
 		if (asked != null && asked.id().equals(zoneId)) {

@@ -1,6 +1,9 @@
 package ghostcam.server;
 
+import ghostcam.core.geom.Pos;
 import ghostcam.core.view.ChunkPlan;
+import ghostcam.core.zone.AudioMode;
+import java.util.Optional;
 import java.util.OptionalInt;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.SectionPos;
@@ -9,6 +12,7 @@ import net.minecraft.network.protocol.game.ClientboundBlockEventPacket;
 import net.minecraft.network.protocol.game.ClientboundLevelEventPacket;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.entity.Entity;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.LevelEvent;
 import net.minecraft.world.phys.Vec3;
@@ -17,12 +21,46 @@ import net.minecraft.world.phys.Vec3;
  * One viewer's active ghost view.
  *
  * @param followed the entity the client follows, if any
+ * @param audio whether to hear what a followed player hears
  * @param sentRadius the radius last sent in the chunk-cache radius packet
  */
-public record GhostSession(ServerPlayer player, String zoneId, ResourceKey<Level> dimension, Vec3 camera, OptionalInt followed, ChunkPlan plan,
+public record GhostSession(ServerPlayer player, String zoneId, ResourceKey<Level> dimension, Vec3 camera, OptionalInt followed, AudioMode audio, ChunkPlan plan,
 		GhostChunkView view, int sentRadius) {
 	/** How far vanilla sends level events. */
 	private static final double LEVEL_EVENT_RANGE = 64;
+
+	/** What the client follows, as long as the viewer can see it anyway: alive and in the zone. */
+	public Optional<Entity> target() {
+		if (followed.isEmpty()) {
+			return Optional.empty();
+		}
+		Entity target = player.level().getEntity(followed.getAsInt());
+		if (target == null || target == player || !target.isAlive() || target.isSpectator()) {
+			return Optional.empty();
+		}
+		Vec3 eyes = target.getEyePosition();
+		return ZoneStore.get(player.level().getServer()).registry().get(zoneId).filter(z -> z.contains(new Pos(eyes.x, eyes.y, eyes.z))).map(z -> target);
+	}
+
+	/** The player whose ears the viewer uses, if not the camera's. */
+	public Optional<ServerPlayer> runner() {
+		return audio == AudioMode.RUNNER && target().orElse(null) instanceof ServerPlayer runner ? Optional.of(runner) : Optional.empty();
+	}
+
+	/** Where the viewer is, for something broadcast to those near it. */
+	public Vec3 nearFor(Packet<?> packet, Vec3 at) {
+		if (mustHear(packet)) {
+			return at;
+		}
+		if (GhostAudio.isSound(packet)) {
+			return runner().map(Entity::position).orElse(camera);
+		}
+		if (packet instanceof ClientboundLevelEventPacket) {
+			// Both picture and sound.
+			return runner().map(Entity::position).filter(p -> p.distanceToSqr(at) < camera.distanceToSqr(at)).orElse(camera);
+		}
+		return camera;
+	}
 
 	/** Whether the viewer's client keeps the block's chunk, wherever in the view the camera is. */
 	public boolean holds(BlockPos pos) {

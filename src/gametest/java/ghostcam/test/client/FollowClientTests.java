@@ -5,6 +5,7 @@ import static ghostcam.test.client.ClientTestKit.check;
 import com.mojang.authlib.GameProfile;
 import com.mojang.blaze3d.platform.InputConstants;
 import ghostcam.client.camera.CameraRig;
+import ghostcam.client.camera.SettingsFile;
 import ghostcam.client.target.Targets;
 import ghostcam.client.ui.PickerScreen;
 import ghostcam.client.view.GhostView;
@@ -108,6 +109,9 @@ public class FollowClientTests implements FabricClientGameTest {
 			kit.test("keyHeldFromBeforeKeepsTheTarget", this::keyHeldFromBeforeKeepsTheTarget, this::reset);
 			kit.test("movingInLookAtKeepsTheTarget", this::movingInLookAtKeepsTheTarget, this::reset);
 			kit.test("modeKeyGoesRound", this::modeKeyGoesRound, this::reset);
+			kit.test("hearsWithTheFollowedPlayersEars", this::hearsWithTheFollowedPlayersEars, this::reset);
+			kit.test("sightEffectsAreTheTargets", this::sightEffectsAreTheTargets, this::reset);
+			kit.test("serverIsToldWhoseEars", this::serverIsToldWhoseEars, this::reset);
 			kit.test("mouseTurnsOnlyTheOrbit", this::mouseTurnsOnlyTheOrbit, this::reset);
 			kit.test("wheelChangesTheDistance", this::wheelChangesTheDistance, this::reset);
 			kit.test("wallBringsTheCameraCloser", this::wallBringsTheCameraCloser, this::reset);
@@ -152,6 +156,7 @@ public class FollowClientTests implements FabricClientGameTest {
 	}
 
 	private void reset() {
+		hearTarget(true);
 		context.setScreen(() -> null);
 		context.runOnClient(mc -> {
 			CameraRig rig = CameraRig.get();
@@ -548,6 +553,105 @@ public class FollowClientTests implements FabricClientGameTest {
 		turnMouse();
 		check(Math.abs(camera().yaw() - chase.yaw()) > 5, "an orbit turns from " + chase + ", was " + camera());
 		check(offCentre("Hamlet") < 0.5, "around the pig, off by " + offCentre("Hamlet"));
+	}
+
+	private void hearsWithTheFollowedPlayersEars() {
+		join("Tester2", start.add(0, 0, 12));
+		pig("Hamlet", start.add(3, 0, 12));
+		follow("Tester2");
+		context.waitTicks(5);
+		check(listener().distanceTo(eyesNow("Tester2")) < 0.05, "at the eyes " + eyesNow("Tester2") + ", was " + listener());
+		context.runOnClient(mc -> {
+			var forward = mc.getSoundManager().getListenerTransform().forward();
+			check(forward.distanceTo(new Vec3(mc.gameRenderer.mainCamera().forwardVector())) < 0.01, "turned as the picture, was " + forward);
+		});
+		hearTarget(false);
+		context.waitTicks(3);
+		check(listener().distanceTo(cameraNow()) < 0.05, "switched off, at the camera " + cameraNow() + ", was " + listener());
+		hearTarget(true);
+		follow("Hamlet");
+		context.waitTicks(5);
+		check(listener().distanceTo(cameraNow()) < 0.05, "for a mob, at the camera " + cameraNow() + ", was " + listener());
+		follow("Tester2");
+		context.runOnClient(mc -> CameraRig.get().turnOff());
+		context.waitTicks(3);
+		check(listener().distanceTo(cameraNow()) < 0.05, "without the ghost camera, at the player's own " + cameraNow() + ", was " + listener());
+	}
+
+	/** The camera is still, so only the change itself can send an update. */
+	private void serverIsToldWhoseEars() {
+		viewFar();
+		join("Tester2", far.add(0, 0, 10));
+		follow("Tester2");
+		mode(FollowMode.LOOK_AT);
+		context.waitTicks(15);
+		check(sentAudio().equals("RUNNER"), "the player's ears, was " + sentAudio());
+		hearTarget(false);
+		context.waitTicks(15);
+		check(sentAudio().equals("CAMERA"), "the camera's, was " + sentAudio());
+		hearTarget(true);
+		context.waitTicks(15);
+		check(sentAudio().equals("RUNNER"), "the player's again, was " + sentAudio());
+	}
+
+	/** Whether the picture has each: sky hidden, night vision, and fog no further than 20 blocks. */
+	private String sightEffects() {
+		return context.computeOnClient(mc -> {
+			var state = mc.gameRenderer.gameRenderState();
+			var camera = state.levelRenderState.cameraRenderState;
+			return "sky hidden " + camera.entityRenderState.doesMobEffectBlockSky + ", night vision " + (state.lightmapRenderState.nightVisionEffectIntensity > 0)
+					+ ", fog " + (camera.fogData.environmentalEnd <= 20);
+		});
+	}
+
+	private void sightEffectsAreTheTargets() {
+		String clear = "sky hidden false, night vision false, fog false";
+		viewFar();
+		join("Tester2", far.add(0, 0, 10));
+		follow("Tester2");
+		command("effect give Tester2 blindness 60");
+		context.waitTicks(30);
+		check(sightEffects().equals(clear), "from outside " + clear + ", was " + sightEffects());
+		mode(FollowMode.FIRST_PERSON);
+		context.waitTicks(3);
+		check(sightEffects().equals("sky hidden true, night vision false, fog true"), "blind, was " + sightEffects());
+		command("effect clear Tester2");
+		command("effect give Tester2 darkness 60");
+		context.waitTicks(40);
+		check(sightEffects().equals("sky hidden true, night vision false, fog true"), "dark, was " + sightEffects());
+		command("effect clear Tester2");
+		command("effect give Tester2 night_vision 60");
+		context.waitTicks(10);
+		check(sightEffects().equals("sky hidden false, night vision true, fog false"), "night vision, was " + sightEffects());
+		check(context.computeOnClient(mc -> mc.player.getActiveEffects().isEmpty()), "nothing on the body");
+		context.runOnClient(mc -> CameraRig.get().turnOff());
+		context.waitTicks(3);
+		check(sightEffects().equals(clear), "afterwards " + clear + ", was " + sightEffects());
+		// The mode outlives the target, also into the next test. The one far away is not loaded any more.
+		join("Tester3", start.add(0, 0, 5));
+		context.runOnClient(mc -> CameraRig.get().turnOn());
+		follow("Tester3");
+		mode(FollowMode.CHASE);
+	}
+
+	private static String sentAudio() {
+		return PacketProbe.lastCameraUpdate().map(u -> u.audioMode().name()).orElse("nothing");
+	}
+
+	private Vec3 listener() {
+		return context.computeOnClient(mc -> mc.getSoundManager().getListenerTransform().position());
+	}
+
+	private Vec3 cameraNow() {
+		return context.computeOnClient(mc -> mc.gameRenderer.mainCamera().position());
+	}
+
+	private Vec3 eyesNow(String name) {
+		return context.computeOnClient(mc -> entity(mc, name).orElseThrow().getEyePosition());
+	}
+
+	private void hearTarget(boolean on) {
+		context.runOnClient(mc -> SettingsFile.get().set(SettingsFile.get().settings().withHearTarget(on)));
 	}
 
 	private void wheelChangesTheDistance() {

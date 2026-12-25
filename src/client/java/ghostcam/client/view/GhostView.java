@@ -37,6 +37,10 @@ public final class GhostView {
 	/** How many chunks around the body the server sends without a view. */
 	private int bodyDistance;
 
+	/** What the last update said besides the camera. */
+	private OptionalInt sentFollowed = OptionalInt.empty();
+	private AudioMode sentAudio = AudioMode.CAMERA;
+
 	private GhostView() {
 	}
 
@@ -85,13 +89,20 @@ public final class GhostView {
 		}
 		CameraRig rig = CameraRig.get();
 		var dimension = body.level().dimension().identifier();
+		OptionalInt followed = followed(rig);
+		AudioMode audio = rig.hearsTarget() ? AudioMode.RUNNER : AudioMode.CAMERA;
+		if (!followed.equals(sentFollowed) || audio != sentAudio) {
+			state.resend();
+		}
 		var update = rig.active()
 				? state.tick(rig.pose(), dimension.toString(), rig::mayEnter, zone -> safeFor(body, zone, rig.pose().pos()), Util.getMillis() / MILLIS)
 				: state.cameraOff();
 		update.ifPresent(u -> {
 			CameraPose pose = u instanceof ViewState.Update.Active(CameraPose p) ? p : rig.pose();
 			ClientPlayNetworking.send(new CameraUpdatePayload(u instanceof ViewState.Update.Active, pose.pos().x(), pose.pos().y(), pose.pos().z(),
-					pose.yaw(), pose.pitch(), dimension, followed(rig), AudioMode.CAMERA));
+					pose.yaw(), pose.pitch(), dimension, followed, audio));
+			sentFollowed = followed;
+			sentAudio = audio;
 		});
 	}
 

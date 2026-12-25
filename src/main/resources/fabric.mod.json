@@ -9,7 +9,8 @@
 	"environment": "*",
 	"entrypoints": {
 		"main": ["ghostcam.GhostCam"],
-		"client": ["ghostcam.client.GhostCamClient"]
+		"client": ["ghostcam.client.GhostCamClient"],
+		"voicechat": ["ghostcam.server.voice.GhostVoicePlugin"]
 	},
 	"mixins": [
 		"ghostcam.mixins.json",

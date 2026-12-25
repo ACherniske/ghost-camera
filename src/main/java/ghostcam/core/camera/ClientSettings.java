@@ -18,12 +18,13 @@ import java.util.Optional;
  * @param glide whether saved cameras are glided to instead of cut to
  * @param followDistance blocks from a target, until the wheel changes it
  * @param smoothing how softly the camera moves: 1 is normal, 0 is not at all
+ * @param hearTarget whether to hear what a followed player hears, instead of what is around the camera
  */
-public record ClientSettings(double startSpeed, boolean glide, double glideSeconds, double followDistance, double smoothing) {
+public record ClientSettings(double startSpeed, boolean glide, double glideSeconds, double followDistance, double smoothing, boolean hearTarget) {
 	public static final double MIN_GLIDE_SECONDS = 0.5;
 	public static final double MAX_GLIDE_SECONDS = 10;
 	public static final double MAX_SMOOTHING = 3;
-	public static final ClientSettings DEFAULTS = new ClientSettings(10, false, 1.5, 5, 1);
+	public static final ClientSettings DEFAULTS = new ClientSettings(10, false, 1.5, 5, 1, true);
 
 	private static final Gson GSON = new GsonBuilder().setPrettyPrinting().create();
 
@@ -42,23 +43,27 @@ public record ClientSettings(double startSpeed, boolean glide, double glideSecon
 	}
 
 	public ClientSettings withStartSpeed(double startSpeed) {
-		return new ClientSettings(startSpeed, glide, glideSeconds, followDistance, smoothing);
+		return new ClientSettings(startSpeed, glide, glideSeconds, followDistance, smoothing, hearTarget);
 	}
 
 	public ClientSettings withGlide(boolean glide) {
-		return new ClientSettings(startSpeed, glide, glideSeconds, followDistance, smoothing);
+		return new ClientSettings(startSpeed, glide, glideSeconds, followDistance, smoothing, hearTarget);
 	}
 
 	public ClientSettings withGlideSeconds(double glideSeconds) {
-		return new ClientSettings(startSpeed, glide, glideSeconds, followDistance, smoothing);
+		return new ClientSettings(startSpeed, glide, glideSeconds, followDistance, smoothing, hearTarget);
 	}
 
 	public ClientSettings withFollowDistance(double followDistance) {
-		return new ClientSettings(startSpeed, glide, glideSeconds, followDistance, smoothing);
+		return new ClientSettings(startSpeed, glide, glideSeconds, followDistance, smoothing, hearTarget);
 	}
 
 	public ClientSettings withSmoothing(double smoothing) {
-		return new ClientSettings(startSpeed, glide, glideSeconds, followDistance, smoothing);
+		return new ClientSettings(startSpeed, glide, glideSeconds, followDistance, smoothing, hearTarget);
+	}
+
+	public ClientSettings withHearTarget(boolean hearTarget) {
+		return new ClientSettings(startSpeed, glide, glideSeconds, followDistance, smoothing, hearTarget);
 	}
 
 	/** A missing file or value gives the default. A file with a mistake is copied first and gives only defaults. */
@@ -84,7 +89,8 @@ public record ClientSettings(double startSpeed, boolean glide, double glideSecon
 				bool(o, "glide", DEFAULTS.glide),
 				number(o, "glideSeconds", DEFAULTS.glideSeconds),
 				number(o, "followDistance", DEFAULTS.followDistance),
-				number(o, "smoothing", DEFAULTS.smoothing));
+				number(o, "smoothing", DEFAULTS.smoothing),
+				bool(o, "hearTarget", DEFAULTS.hearTarget));
 	}
 
 	private static double number(JsonObject o, String key, double otherwise) {
@@ -114,6 +120,7 @@ public record ClientSettings(double startSpeed, boolean glide, double glideSecon
 		o.addProperty("glideSeconds", glideSeconds);
 		o.addProperty("followDistance", followDistance);
 		o.addProperty("smoothing", smoothing);
+		o.addProperty("hearTarget", hearTarget);
 		PlayerFile.write(file, GSON.toJson(o) + "\n");
 	}
 }

@@ -32,7 +32,7 @@ import net.minecraft.world.phys.Vec3;
 
 /** The camera settings, their screen and their file. */
 public class SettingsClientTests implements FabricClientGameTest {
-	private static final ClientSettings OTHER = new ClientSettings(25, true, 3, 8, 0.5);
+	private static final ClientSettings OTHER = new ClientSettings(25, true, 3, 8, 0.5, false);
 	private static final int FOV = 70;
 
 	private ClientGameTestContext context;
@@ -179,9 +179,10 @@ public class SettingsClientTests implements FabricClientGameTest {
 		click("Start Speed", 1);
 		click("Follow Distance", 1);
 		click("Smoothing", 0);
+		click("Hear What the Player Hears", 0.5);
 		press(InputConstants.KEY_ESCAPE);
 		checkScreen(null);
-		var wanted = new ClientSettings(100, true, 10, 32, 0);
+		var wanted = new ClientSettings(100, true, 10, 32, 0, false);
 		check(settings().equals(wanted), wanted + ", was " + settings());
 		context.runOnClient(mc -> {
 			SettingsFile.get().set(ClientSettings.DEFAULTS);
@@ -237,7 +238,7 @@ public class SettingsClientTests implements FabricClientGameTest {
 	}
 
 	private void glideTimeIsUsed() {
-		context.runOnClient(mc -> SettingsFile.get().set(new ClientSettings(10, true, 4, 5, 1)));
+		context.runOnClient(mc -> SettingsFile.get().set(new ClientSettings(10, true, 4, 5, 1, true)));
 		cameraOnWithAShot(null);
 		context.getInput().pressKey(InputConstants.KEY_1);
 		context.waitTicks(45);
@@ -278,7 +279,7 @@ public class SettingsClientTests implements FabricClientGameTest {
 	}
 
 	private void distanceAndSmoothingReachTheCamera() {
-		context.runOnClient(mc -> SettingsFile.get().set(new ClientSettings(10, false, 1.5, 10, 0)));
+		context.runOnClient(mc -> SettingsFile.get().set(new ClientSettings(10, false, 1.5, 10, 0, true)));
 		world.getServer().runCommand("summon pig %.3f %.3f %.3f {NoAI:1b,CustomName:\"Pig\"}".formatted(start.x, start.y, start.z + 8));
 		context.waitFor(mc -> pig(mc).isPresent());
 		context.runOnClient(mc -> {
@@ -323,7 +324,7 @@ public class SettingsClientTests implements FabricClientGameTest {
 	}
 
 	private void stoppedGlideKeepsItsFov() {
-		context.runOnClient(mc -> SettingsFile.get().set(new ClientSettings(10, true, 4, 5, 1)));
+		context.runOnClient(mc -> SettingsFile.get().set(new ClientSettings(10, true, 4, 5, 1, true)));
 		cameraOnWithAShot(40.0);
 		context.getInput().pressKey(InputConstants.KEY_1);
 		context.waitTicks(40);
