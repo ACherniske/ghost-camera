@@ -1,0 +1,119 @@
+package ghostcam.core.camera;
+
+import com.google.gson.Gson;
+import com.google.gson.GsonBuilder;
+import com.google.gson.JsonObject;
+import com.google.gson.JsonParser;
+import com.google.gson.JsonPrimitive;
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.NoSuchFileException;
+import java.nio.file.Path;
+import java.util.Optional;
+
+/**
+ * How one player's camera moves. Values out of range are moved to the nearest that is allowed.
+ *
+ * @param startSpeed flying speed in blocks a second, until the wheel changes it
+ * @param glide whether saved cameras are glided to instead of cut to
+ * @param followDistance blocks from a target, until the wheel changes it
+ * @param smoothing how softly the camera moves: 1 is normal, 0 is not at all
+ */
+public record ClientSettings(double startSpeed, boolean glide, double glideSeconds, double followDistance, double smoothing) {
+	public static final double MIN_GLIDE_SECONDS = 0.5;
+	public static final double MAX_GLIDE_SECONDS = 10;
+	public static final double MAX_SMOOTHING = 3;
+	public static final ClientSettings DEFAULTS = new ClientSettings(10, false, 1.5, 5, 1);
+
+	private static final Gson GSON = new GsonBuilder().setPrettyPrinting().create();
+
+	/**
+	 * {@code problem} tells the player what is wrong with the file. {@code mayReplace} is false if it holds
+	 * something that could be neither read nor copied.
+	 */
+	public record Loaded(ClientSettings settings, Optional<String> problem, boolean mayReplace) {
+	}
+
+	public ClientSettings {
+		startSpeed = Math.clamp(startSpeed, Flight.MIN_SPEED, Flight.MAX_SPEED);
+		glideSeconds = Math.clamp(glideSeconds, MIN_GLIDE_SECONDS, MAX_GLIDE_SECONDS);
+		followDistance = Math.clamp(followDistance, Follow.MIN_DISTANCE, Follow.MAX_DISTANCE);
+		smoothing = Math.clamp(smoothing, 0, MAX_SMOOTHING);
+	}
+
+	public ClientSettings withStartSpeed(double startSpeed) {
+		return new ClientSettings(startSpeed, glide, glideSeconds, followDistance, smoothing);
+	}
+
+	public ClientSettings withGlide(boolean glide) {
+		return new ClientSettings(startSpeed, glide, glideSeconds, followDistance, smoothing);
+	}
+
+	public ClientSettings withGlideSeconds(double glideSeconds) {
+		return new ClientSettings(startSpeed, glide, glideSeconds, followDistance, smoothing);
+	}
+
+	public ClientSettings withFollowDistance(double followDistance) {
+		return new ClientSettings(startSpeed, glide, glideSeconds, followDistance, smoothing);
+	}
+
+	public ClientSettings withSmoothing(double smoothing) {
+		return new ClientSettings(startSpeed, glide, glideSeconds, followDistance, smoothing);
+	}
+
+	/** A missing file or value gives the default. A file with a mistake is copied first and gives only defaults. */
+	public static Loaded load(Path file) {
+		String problem;
+		try {
+			return new Loaded(read(JsonParser.parseString(Files.readString(file)).getAsJsonObject()), Optional.empty(), true);
+		} catch (NoSuchFileException e) {
+			return new Loaded(DEFAULTS, Optional.empty(), true);
+		} catch (IOException | RuntimeException e) {
+			problem = "Problem in " + file.getFileName() + ": " + e.getMessage() + ". The defaults are used. ";
+		}
+		try {
+			return new Loaded(DEFAULTS, Optional.of(problem + "The old file is kept as " + PlayerFile.backUp(file).getFileName()), true);
+		} catch (IOException e) {
+			return new Loaded(DEFAULTS, Optional.of(problem + "It could not be copied, so nothing will be saved"), false);
+		}
+	}
+
+	private static ClientSettings read(JsonObject o) {
+		return new ClientSettings(
+				number(o, "startSpeed", DEFAULTS.startSpeed),
+				bool(o, "glide", DEFAULTS.glide),
+				number(o, "glideSeconds", DEFAULTS.glideSeconds),
+				number(o, "followDistance", DEFAULTS.followDistance),
+				number(o, "smoothing", DEFAULTS.smoothing));
+	}
+
+	private static double number(JsonObject o, String key, double otherwise) {
+		if (!o.has(key)) {
+			return otherwise;
+		}
+		if (o.get(key) instanceof JsonPrimitive p && p.isNumber()) {
+			return p.getAsDouble();
+		}
+		throw new IllegalArgumentException(key + " must be a number");
+	}
+
+	private static boolean bool(JsonObject o, String key, boolean otherwise) {
+		if (!o.has(key)) {
+			return otherwise;
+		}
+		if (o.get(key) instanceof JsonPrimitive p && p.isBoolean()) {
+			return p.getAsBoolean();
+		}
+		throw new IllegalArgumentException(key + " must be true or false");
+	}
+
+	public void save(Path file) throws IOException {
+		var o = new JsonObject();
+		o.addProperty("startSpeed", startSpeed);
+		o.addProperty("glide", glide);
+		o.addProperty("glideSeconds", glideSeconds);
+		o.addProperty("followDistance", followDistance);
+		o.addProperty("smoothing", smoothing);
+		PlayerFile.write(file, GSON.toJson(o) + "\n");
+	}
+}

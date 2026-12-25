@@ -271,6 +271,49 @@ public class EntityGameTests {
 				.thenSucceed();
 	}
 
+	/**
+	 * Owner's ruling: a viewer is sent every player in the zone, however far from the camera, to be able to follow
+	 * them, and what they ride. As in {@link #cameraMoveBringsEntityIntoRange}, 190 blocks away with a range of 160.
+	 */
+	@GameTest(maxTicks = LOAD_TICKS)
+	public void everyPlayerInTheZoneIsSent(GameTestHelper helper) {
+		GhostSessions sessions = GhostTestKit.sessions(helper);
+		BlockPos o = helper.absolutePos(BlockPos.ZERO);
+		int y = o.getY() + 250;
+		GhostTestKit.zone(helper, Box3i.of(o.getX(), y, o.getZ(), o.getX() + 199, y + 1, o.getZ()), new Access.Everyone());
+		Vec3 camera = new Vec3(o.getX() + 0.5, y + 0.5, o.getZ() + 0.5);
+		ServerPlayer player = TestPlayers.survivalAt(helper, camera.add(-BODY_OFFSET, 0, 0));
+		ServerPlayer walker = TestPlayers.survivalAt(helper, camera.add(170, 0, 0));
+		ServerPlayer rider = TestPlayers.survivalAt(helper, camera.add(190, 0, 0));
+		ServerPlayer outside = TestPlayers.survivalAt(helper, camera.add(190, 0, 40));
+		ArmorStand mount = standAt(helper, camera.add(190, 0, 0));
+		ArmorStand mob = standAt(helper, camera.add(180, 0, 0));
+		GhostTestKit.forceChunk(helper, chunkAt(walker.position()));
+		GhostTestKit.forceChunk(helper, chunkAt(outside.position()));
+		PacketCapture capture = PacketCapture.of(player);
+		loaded(helper, mount, mob, walker, outside)
+				.thenExecute(() -> {
+					helper.assertTrue(rider.startRiding(mount, true, true), "riding");
+					submit(sessions, player, camera.x, camera.y, camera.z, true);
+				})
+				.thenIdle(1)
+				.thenExecute(() -> {
+					sendAllChunks(helper, player);
+					capture.drain();
+					submit(sessions, player, camera.x, camera.y, camera.z, true);
+				})
+				.thenIdle(1)
+				.thenExecute(() -> {
+					var packets = capture.drain();
+					helper.assertTrue(added(packets, walker), "player 170 blocks from the camera sent");
+					helper.assertTrue(added(packets, rider), "riding player sent");
+					helper.assertTrue(added(packets, mount), "what they ride sent");
+					helper.assertFalse(added(packets, mob), "a mob that far not sent");
+					helper.assertFalse(added(packets, outside), "a player outside the zone not sent");
+				})
+				.thenSucceed();
+	}
+
 	/** Owner's ruling: the body's own vehicle stays on the client, or the client would dismount the body. */
 	@GameTest(maxTicks = LOAD_TICKS)
 	public void ownVehicleKeptWhileGhosting(GameTestHelper helper) {

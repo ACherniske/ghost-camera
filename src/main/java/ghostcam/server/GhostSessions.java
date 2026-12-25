@@ -1,5 +1,6 @@
 package ghostcam.server;
 
+import ghostcam.core.camera.ViewState;
 import ghostcam.core.geom.ChunkXZ;
 import ghostcam.core.geom.Pos;
 import ghostcam.core.rules.GhostSessionPolicy;
@@ -18,13 +19,16 @@ import ghostcam.net.ViewRevokedPayload;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 import java.util.function.Consumer;
 import java.util.function.Supplier;
+import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
 import net.minecraft.network.protocol.game.ClientboundSetChunkCacheCenterPacket;
 import net.minecraft.network.protocol.game.ClientboundSetChunkCacheRadiusPacket;
 import net.minecraft.server.MinecraftServer;
@@ -32,7 +36,7 @@ import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.phys.Vec3;
 
 /**
- * Every viewer's ghost session. Camera updates are only stored when they arrive; once per server tick
+ * Every viewer's ghost session. Camera updates, except exits, are only stored when they arrive; once per server tick
  * each player's latest update is evaluated by {@link GhostSessionPolicy} and the session is granted,
  * updated or ended. All methods run on the server thread.
  */
@@ -58,7 +62,14 @@ public final class GhostSessions {
 	private record Hit(float healthBefore, boolean lethal) {
 	}
 
-	private record Pending(ServerPlayer player, CameraUpdatePayload update, Consumer<Decision> whenDecided) {
+	/**
+	 * Players whose client may not know that it is viewing: a command opened the view, or the client went to
+	 * another zone and back between two ticks. Their next update is answered with the grant again.
+	 */
+	private final Set<UUID> untold = new HashSet<>();
+
+	/** @param fromClient false for a command, which the client knows nothing about */
+	private record Pending(ServerPlayer player, CameraUpdatePayload update, Consumer<Decision> whenDecided, boolean fromClient) {
 	}
 
 	private record LastReason(ServerPlayer player, String reason) {
@@ -158,18 +169,32 @@ public final class GhostSessions {
 		this.config = config;
 	}
 
-	/** Stores the update; only the latest one per player is evaluated, at the next tick. */
+	/** The client's update. Only the latest one per player is evaluated, at the next tick; an exit is not stored but done. */
 	public void submit(ServerPlayer player, CameraUpdatePayload update) {
-		submit(player, update, decision -> {});
+		submit(player, update, decision -> {}, true);
 	}
 
 	/**
-	 * Also reports the decision, exactly once: a denial when the update is never evaluated because a newer
-	 * one replaces it, the view is turned off or the player leaves.
+	 * A command's update. Reports the decision, exactly once: a denial when the update is never evaluated
+	 * because a newer one replaces it, the view is turned off or the player leaves.
 	 */
 	public void submit(ServerPlayer player, CameraUpdatePayload update, Consumer<Decision> whenDecided) {
-		Pending replaced = pending.put(player.getUUID(), new Pending(player, update, whenDecided));
+		submit(player, update, whenDecided, false);
+	}
+
+	private void submit(ServerPlayer player, CameraUpdatePayload update, Consumer<Decision> whenDecided, boolean fromClient) {
+		player.resetLastActionTime();
+		if (!update.active()) {
+			// Stored, it would be lost if the client asks again within the same tick.
+			exit(player, ViewState.CLIENT_EXIT);
+			// The next denial answers a new question.
+			lastReason.remove(player.getUUID());
+			whenDecided.accept(new Decision.Deny(ViewState.CLIENT_EXIT));
+			return;
+		}
+		Pending replaced = pending.put(player.getUUID(), new Pending(player, update, whenDecided, fromClient));
 		if (replaced != null) {
+			untold.add(player.getUUID());
 			replaced.whenDecided().accept(new Decision.Deny("replaced by a newer one"));
 		}
 	}
@@ -186,10 +211,10 @@ public final class GhostSessions {
 	}
 
 	/** The viewer turns the view off, also one asked for in this tick. False when there was neither. */
-	public boolean exit(ServerPlayer player) {
+	public boolean exit(ServerPlayer player, String reason) {
 		boolean cancelled = withdraw(player, "cancelled");
 		boolean viewing = sessionOf(player).isPresent();
-		end(player, "client exit");
+		end(player, reason);
 		return cancelled || viewing;
 	}
 
@@ -201,6 +226,11 @@ public final class GhostSessions {
 			} else if (player.isRemoved()) {
 				// The End credits: the body has left the world, and respawns when the player closes them.
 				end(player, "respawn");
+			} else {
+				// A client without the body's ground holds the body still, and cannot say that it falls.
+				player.connection.resetFlyingTicks();
+				// A still camera sends nothing, and a long shot must not end in the idle kick.
+				player.resetLastActionTime();
 			}
 		}
 		lastReason.values().removeIf(r -> !isOnline(server, r.player()));
@@ -211,7 +241,7 @@ public final class GhostSessions {
 		pending.clear();
 		for (Pending p : batch) {
 			if (isOnline(server, p.player())) {
-				p.whenDecided().accept(evaluate(server, p.player(), p.update()));
+				p.whenDecided().accept(evaluate(server, p));
 			} else {
 				p.whenDecided().accept(new Decision.Deny("player left"));
 			}
@@ -238,6 +268,7 @@ public final class GhostSessions {
 		}
 		sessions.remove(player.getUUID());
 		hits.remove(player.getUUID());
+		untold.remove(player.getUUID());
 		boolean inWorld = !player.isRemoved();
 		if (inWorld) {
 			// Vanilla re-applies the body view; its centre differs from ours, so it also sends the centre.
@@ -248,7 +279,7 @@ public final class GhostSessions {
 		if (inWorld) {
 			entities(player).ghostcam$refreshEntities(player);
 		}
-		sendReason(player, reason);
+		sendReason(player, session.zoneId(), reason);
 	}
 
 	/** After the zone's shape changed: its viewers get the new view at once, with the camera where it is. */
@@ -288,7 +319,15 @@ public final class GhostSessions {
 				case Decision.Deny(String reason) -> end(player, reason);
 			}
 		}
+		if (currentServer != null) {
+			ZoneBroadcast.sendToAll(currentServer);
+		}
 		return loaded;
+	}
+
+	/** Sends the payload if the player's client has the mod. */
+	void send(ServerPlayer player, CustomPacketPayload payload) {
+		sink.send(player, payload);
 	}
 
 	/** The config in force. */
@@ -309,6 +348,7 @@ public final class GhostSessions {
 		withdraw(player, "player left");
 		lastReason.computeIfPresent(id, (k, r) -> r.player() == player ? null : r);
 		hits.remove(id);
+		untold.remove(id);
 	}
 
 	/**
@@ -317,11 +357,13 @@ public final class GhostSessions {
 	 */
 	void respawned(ServerPlayer newPlayer) {
 		hits.remove(newPlayer.getUUID());
-		if (sessions.remove(newPlayer.getUUID()) == null) {
+		untold.remove(newPlayer.getUUID());
+		GhostSession session = sessions.remove(newPlayer.getUUID());
+		if (session == null) {
 			return;
 		}
 		newPlayer.connection.send(new ClientboundSetChunkCacheRadiusPacket(serverViewDistance(newPlayer)));
-		sendReason(newPlayer, "respawn");
+		sendReason(newPlayer, session.zoneId(), "respawn");
 	}
 
 	void beforeDamage(ServerPlayer player) {
@@ -369,12 +411,10 @@ public final class GhostSessions {
 		return Optional.of(session);
 	}
 
-	private Decision evaluate(MinecraftServer server, ServerPlayer player, CameraUpdatePayload update) {
+	private Decision evaluate(MinecraftServer server, Pending asked) {
+		ServerPlayer player = asked.player();
+		CameraUpdatePayload update = asked.update();
 		GhostSession session = sessions.get(player.getUUID());
-		if (!update.active()) {
-			end(player, "client exit");
-			return new Decision.Deny("client exit");
-		}
 		if (player.isDeadOrDying()) {
 			// Updates sent before the client knew of the death; they must not bring the view back.
 			deny(player, session, "death");
@@ -388,8 +428,16 @@ public final class GhostSessions {
 				Zone zone = ZoneStore.get(server).registry().get(zoneId).orElseThrow();
 				if (session != null && session.zoneId().equals(zoneId)) {
 					update(player, session, zone, camera);
+					if (asked.fromClient() && untold.contains(player.getUUID())) {
+						sessionOf(player).ifPresent(this::tellGranted);
+					}
 				} else {
 					grant(player, zone, camera, cfg);
+				}
+				if (asked.fromClient()) {
+					untold.remove(player.getUUID());
+				} else {
+					untold.add(player.getUUID());
 				}
 			}
 			case Decision.Deny(String reason) -> deny(player, session, reason);
@@ -411,13 +459,14 @@ public final class GhostSessions {
 			end(player, reason);
 		} else if (!lastReason.containsKey(player.getUUID())
 				|| !lastReason.get(player.getUUID()).reason().equals(reason)) {
-			sendReason(player, reason);
+			sendReason(player, "", reason);
 		}
 	}
 
-	private void sendReason(ServerPlayer player, String reason) {
+	/** {@code zoneId} is the zone whose view ended, or empty if none was open. */
+	private void sendReason(ServerPlayer player, String zoneId, String reason) {
 		lastReason.put(player.getUUID(), new LastReason(player, reason));
-		sink.send(player, new ViewRevokedPayload(reason));
+		sink.send(player, new ViewRevokedPayload(zoneId, reason));
 	}
 
 	private void grant(ServerPlayer player, Zone zone, Vec3 camera, ServerConfig cfg) {
@@ -443,11 +492,16 @@ public final class GhostSessions {
 		// chunks shared with the previous view are not sent again.
 		player.connection.send(new ClientboundSetChunkCacheCenterPacket(centre.x(), centre.z()));
 		player.connection.send(new ClientboundSetChunkCacheRadiusPacket(radius));
-		sessions.put(player.getUUID(),
-				new GhostSession(player, zone.id(), player.level().dimension(), camera, plan, view, radius));
+		GhostSession session = new GhostSession(player, zone.id(), player.level().dimension(), camera, plan, view, radius);
+		sessions.put(player.getUUID(), session);
 		chunkMap(player).ghostcam$applyChunkTrackingView(player, view);
 		entities(player).ghostcam$refreshEntities(player);
-		sink.send(player, new ViewGrantedPayload(zone.id(), plan.mode(), centre.x(), centre.z(), radius));
+		tellGranted(session);
+	}
+
+	private void tellGranted(GhostSession session) {
+		ChunkXZ centre = session.plan().mode() == ViewMode.WHOLE_ZONE ? session.plan().center() : chunkOf(session.camera());
+		sink.send(session.player(), new ViewGrantedPayload(session.zoneId(), session.plan().mode(), centre.x(), centre.z(), session.sentRadius()));
 	}
 
 	/** Same zone: whole-zone views only move the camera; streaming views follow its chunk. */

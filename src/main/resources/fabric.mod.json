@@ -11,11 +11,20 @@
 		"main": ["ghostcam.GhostCam"],
 		"client": ["ghostcam.client.GhostCamClient"]
 	},
-	"mixins": ["ghostcam.mixins.json"],
+	"mixins": [
+		"ghostcam.mixins.json",
+		{
+			"config": "ghostcam.client.mixins.json",
+			"environment": "client"
+		}
+	],
 	"depends": {
 		"fabricloader": ">=0.20.1",
 		"minecraft": "~26.3",
 		"java": ">=25",
 		"fabric-api": "*"
+	},
+	"breaks": {
+		"freecam": "*"
 	}
 }

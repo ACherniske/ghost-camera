@@ -170,7 +170,7 @@ public class CommandGameTests {
 					helper.assertTrue(store(helper).registry().get(zone.id()).isEmpty(), "zone removed");
 					helper.assertTrue(sessions.viewOf(viewer).isEmpty(), "view ended");
 					helper.assertValueEqual(RecordingSink.INSTANCE.sentTo(viewer, ViewRevokedPayload.class),
-							List.of(new ViewRevokedPayload("zone removed")), "reason");
+							List.of(new ViewRevokedPayload(zone.id(), "zone removed")), "reason");
 				})
 				.thenSucceed();
 	}
@@ -221,7 +221,7 @@ public class CommandGameTests {
 					helper.assertTrue(sessions.viewOf(player).isEmpty(), "ended");
 					helper.assertValueEqual(replies(player), List.of("Ghost view off"), "reply to off");
 					helper.assertValueEqual(RecordingSink.INSTANCE.sentTo(player, ViewRevokedPayload.class),
-							List.of(new ViewRevokedPayload("client exit")), "reason");
+							List.of(new ViewRevokedPayload(zone.id(), "turned off by command")), "reason");
 					run(player, "view off");
 					helper.assertValueEqual(replies(player), List.of("You are not in ghost view"), "reply to a second off");
 				})
@@ -374,7 +374,7 @@ public class CommandGameTests {
 					run(asAdmin(kept), "reload");
 					helper.assertTrue(sessions.viewOf(excluded).isEmpty(), "excluded viewer's view ended");
 					helper.assertValueEqual(RecordingSink.INSTANCE.sentTo(excluded, ViewRevokedPayload.class),
-							List.of(new ViewRevokedPayload("not permitted")), "reason");
+							List.of(new ViewRevokedPayload(zone.id(), "not permitted")), "reason");
 					helper.assertValueEqual(RecordingSink.INSTANCE.sentTo(kept, ViewGrantedPayload.class).size(), 1, "grants while nothing changed");
 					write(file, "{" + onlyKept + ", \"wholeZoneMaxChunks\": 1}");
 					run(asAdmin(kept), "reload");

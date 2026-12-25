@@ -16,6 +16,7 @@ import ghostcam.core.zone.Zone;
 import ghostcam.core.zone.ZoneEdits;
 import ghostcam.net.CameraUpdatePayload;
 import ghostcam.server.GhostSessions;
+import ghostcam.server.ZoneBroadcast;
 import ghostcam.server.ZoneStore;
 import java.util.List;
 import java.util.OptionalInt;
@@ -128,7 +129,7 @@ public final class GhostCamCommands {
 	}
 
 	private static int viewOff(CommandSourceStack source) throws CommandSyntaxException {
-		if (!sessions(source).exit(source.getPlayerOrException())) {
+		if (!sessions(source).exit(source.getPlayerOrException(), "turned off by command")) {
 			return failed(source, "You are not in ghost view");
 		}
 		reply(source, "Ghost view off");
@@ -151,9 +152,10 @@ public final class GhostCamCommands {
 		return 1;
 	}
 
-	/** Marks the edited zones for saving and reports the edit, also to admins and the server log. */
+	/** Marks the edited zones for saving, tells the players' clients, and reports the edit, also to admins and the server log. */
 	private static int saved(CommandContext<CommandSourceStack> c, String message) {
 		zones(c).setDirty();
+		ZoneBroadcast.sendToAll(c.getSource().getServer());
 		c.getSource().sendSuccess(() -> Component.literal(message), true);
 		return 1;
 	}

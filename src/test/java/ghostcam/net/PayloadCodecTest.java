@@ -2,9 +2,12 @@ package ghostcam.net;
 
 import static org.junit.jupiter.api.Assertions.*;
 
+import ghostcam.core.geom.Box3i;
 import ghostcam.core.view.ViewMode;
 import ghostcam.core.zone.AudioMode;
+import ghostcam.core.zone.ZoneInfo;
 import io.netty.buffer.Unpooled;
+import java.util.List;
 import java.util.OptionalInt;
 import net.minecraft.core.RegistryAccess;
 import net.minecraft.network.RegistryFriendlyByteBuf;
@@ -52,7 +55,7 @@ class PayloadCodecTest {
 
 	@Test
 	void viewRevokedRoundTrips() {
-		var p = new ViewRevokedPayload("left zone");
+		var p = new ViewRevokedPayload("do3", "left zone");
 		assertEquals(p, roundTrip(ViewRevokedPayload.STREAM_CODEC, p));
 	}
 
@@ -60,6 +63,16 @@ class PayloadCodecTest {
 	void bodyDamagedRoundTrips() {
 		var p = new BodyDamagedPayload(3.5f, 16.5f);
 		assertEquals(p, roundTrip(BodyDamagedPayload.STREAM_CODEC, p));
+	}
+
+	@Test
+	void zoneListRoundTrips() {
+		var one = new ZoneInfo("do3", "Decked Out", "minecraft:overworld",
+				List.of(new Box3i(-30_000_000, -64, -5, -1, 319, 30_000_000), new Box3i(1, 2, 3, 4, 5, 6)));
+		var two = new ZoneInfo("end", "End run", "minecraft:the_end", List.of(new Box3i(0, 0, 0, 0, 0, 0)));
+		for (var p : List.of(new ZoneListPayload(List.of(one, two)), new ZoneListPayload(List.of()))) {
+			assertEquals(p, roundTrip(ZoneListPayload.STREAM_CODEC, p));
+		}
 	}
 
 	@Test

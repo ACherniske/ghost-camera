@@ -1,0 +1,305 @@
+package ghostcam.core.camera;
+
+import static org.junit.jupiter.api.Assertions.*;
+
+import ghostcam.core.camera.Follow.Sight;
+import ghostcam.core.camera.Follow.Target;
+import ghostcam.core.geom.Pos;
+import java.util.function.DoubleFunction;
+import org.junit.jupiter.api.Test;
+
+class FollowTest {
+	private static final Pos EYES = new Pos(100, 70, -40);
+	private static final Target STILL = new Target(EYES, 0, 0);
+	private static final Sight OPEN = FollowTest::distance;
+
+	private final Follow follow = new Follow();
+	private CameraPose pose = new CameraPose(new Pos(90, 75, -40), 30, 20);
+
+	private static double distance(Pos a, Pos b) {
+		return Math.sqrt(Math.pow(a.x() - b.x(), 2) + Math.pow(a.y() - b.y(), 2) + Math.pow(a.z() - b.z(), 2));
+	}
+
+	private static void assertAt(Pos expected, Pos actual, double tolerance) {
+		assertTrue(distance(expected, actual) <= tolerance, "expected " + expected + ", was " + actual);
+	}
+
+	/** Compares directions, so 181 equals -179. */
+	private static void assertAngle(double expected, double actual, double tolerance) {
+		assertEquals(0, Math.IEEEremainder(expected - actual, 360), tolerance, "expected " + expected + ", was " + actual);
+	}
+
+	/** The camera looks straight at this point. */
+	private static void assertLooksAt(Pos point, CameraPose pose) {
+		double length = distance(pose.pos(), point);
+		double yaw = Math.toRadians(pose.yaw());
+		double pitch = Math.toRadians(pose.pitch());
+		assertAt(point, new Pos(
+				pose.pos().x() - Math.sin(yaw) * Math.cos(pitch) * length,
+				pose.pos().y() - Math.sin(pitch) * length,
+				pose.pos().z() + Math.cos(yaw) * Math.cos(pitch) * length), 0.01);
+	}
+
+	/** Follows for {@code seconds} at {@code fps}; the target depends on the time since the start. */
+	private void run(FollowMode mode, double seconds, int fps, Sight sight, DoubleFunction<Target> target) {
+		int frames = (int) Math.round(seconds * fps);
+		for (int i = 1; i <= frames; i++) {
+			pose = follow.frame(mode, pose, target.apply(i / (double) fps), 1.0 / fps, sight);
+		}
+	}
+
+	private void settle(FollowMode mode, Target target) {
+		run(mode, 3, 60, OPEN, t -> target);
+	}
+
+	@Test
+	void chaseSettlesBehindTheTarget() {
+		settle(FollowMode.CHASE, STILL);
+		assertAt(new Pos(100, 71.5, -45), pose.pos(), 0.01);
+		assertLooksAt(EYES, pose);
+		// Facing -x, so behind is +x.
+		settle(FollowMode.CHASE, new Target(EYES, 90, -60));
+		assertAt(new Pos(105, 71.5, -40), pose.pos(), 0.01);
+		assertLooksAt(EYES, pose);
+	}
+
+	@Test
+	void chaseTrailsAMovingTargetSmoothly() {
+		settle(FollowMode.CHASE, STILL);
+		run(FollowMode.CHASE, 2, 60, OPEN, t -> new Target(new Pos(100, 70, -40 + 6 * t), 0, 0));
+		// 6 blocks a second, 0.15 seconds behind.
+		assertAt(new Pos(100, 71.5, -45 + 12 - 0.9), pose.pos(), 0.01);
+	}
+
+	@Test
+	void newStartDistanceCountsAtOnce() {
+		follow.setStartDistance(10);
+		settle(FollowMode.ORBIT, STILL);
+		assertEquals(10, distance(EYES, pose.pos()), 0.01);
+		follow.zoom(1);
+		// Another setting was changed, not this one.
+		follow.setStartDistance(10);
+		settle(FollowMode.ORBIT, STILL);
+		assertEquals(10 / 1.2, distance(EYES, pose.pos()), 0.01);
+	}
+
+	@Test
+	void smoothingSetsHowFarTheCameraTrails() {
+		follow.setSmoothing(2);
+		settle(FollowMode.CHASE, STILL);
+		run(FollowMode.CHASE, 3, 60, OPEN, t -> new Target(new Pos(100, 70, -40 + 6 * t), 0, 0));
+		// 6 blocks a second, 0.3 seconds behind.
+		assertAt(new Pos(100, 71.5, -45 + 18 - 1.8), pose.pos(), 0.01);
+	}
+
+	@Test
+	void withoutSmoothingTheCameraKeepsUp() {
+		follow.setSmoothing(0);
+		settle(FollowMode.CHASE, STILL);
+		pose = follow.frame(FollowMode.CHASE, pose, new Target(new Pos(100, 70, -38), 90, 0), 0.01, OPEN);
+		assertAt(new Pos(105, 71.5, -38), pose.pos(), 0.01);
+	}
+
+	@Test
+	void turningTargetIsSwungAround() {
+		settle(FollowMode.CHASE, STILL);
+		for (int i = 0; i < 60; i++) {
+			run(FollowMode.CHASE, 1 / 60.0, 60, OPEN, t -> new Target(EYES, 179, 0));
+			assertEquals(Math.hypot(5, 1.5), distance(EYES, pose.pos()), 0.01);
+			assertLooksAt(EYES, pose);
+		}
+		assertAngle(179, pose.yaw(), 0.1);
+	}
+
+	@Test
+	void orbitKeepsItsAngleWhenTheTargetTurns() {
+		settle(FollowMode.ORBIT, STILL);
+		assertAngle(30, pose.yaw(), 0.01);
+		assertEquals(20, pose.pitch(), 0.01);
+		assertEquals(5, distance(EYES, pose.pos()), 0.01);
+		assertLooksAt(EYES, pose);
+		var before = pose;
+		settle(FollowMode.ORBIT, new Target(EYES, 120, 45));
+		assertAt(before.pos(), pose.pos(), 0.001);
+	}
+
+	@Test
+	void orbitTurnsWithTheMouse() {
+		settle(FollowMode.ORBIT, STILL);
+		follow.orbit(60, 25);
+		settle(FollowMode.ORBIT, STILL);
+		assertAngle(90, pose.yaw(), 0.01);
+		assertEquals(45, pose.pitch(), 0.01);
+		assertLooksAt(EYES, pose);
+		// Past straight down is not stored up: the way back starts at once.
+		follow.orbit(0, 500);
+		follow.orbit(0, -30);
+		settle(FollowMode.ORBIT, STILL);
+		assertEquals(60, pose.pitch(), 0.01);
+	}
+
+	@Test
+	void lookAtOnlyTurns() {
+		var start = pose.pos();
+		settle(FollowMode.LOOK_AT, STILL);
+		run(FollowMode.LOOK_AT, 2, 60, OPEN, t -> new Target(new Pos(100, 70, -40 + 3 * Math.min(t, 1)), 0, 0));
+		assertEquals(start, pose.pos());
+		assertLooksAt(new Pos(100, 70, -37), pose);
+	}
+
+	@Test
+	void firstPersonIsAtTheEyes() {
+		settle(FollowMode.CHASE, STILL);
+		var target = new Target(EYES, 50, -30);
+		pose = follow.frame(FollowMode.FIRST_PERSON, pose, target, 0.01, OPEN);
+		assertEquals(new CameraPose(EYES, 50, -30), pose, "entering is a cut");
+		var moved = new Pos(101, 70, -40);
+		pose = follow.frame(FollowMode.FIRST_PERSON, pose, new Target(moved, 80, -30), 0.01, OPEN);
+		assertEquals(moved, pose.pos());
+		assertTrue(pose.yaw() > 50 && pose.yaw() < 60, "the head is smoothed, was " + pose.yaw());
+	}
+
+	@Test
+	void rotationTakesTheShortWay() {
+		settle(FollowMode.FIRST_PERSON, new Target(EYES, 179, 0));
+		for (int i = 0; i < 60; i++) {
+			run(FollowMode.FIRST_PERSON, 1 / 60.0, 60, OPEN, t -> new Target(EYES, -179, 0));
+			assertAngle(180, pose.yaw(), 1.01);
+		}
+		assertAngle(-179, pose.yaw(), 0.01);
+	}
+
+	@Test
+	void frameRateDoesNotChangeTheResult() {
+		for (var mode : new FollowMode[] {FollowMode.CHASE, FollowMode.ORBIT, FollowMode.FIRST_PERSON}) {
+			var results = new CameraPose[2];
+			for (int i = 0; i < 2; i++) {
+				follow.reset();
+				pose = new CameraPose(EYES, 0, 0);
+				settle(mode, STILL);
+				run(mode, 0.5, i == 0 ? 20 : 240, OPEN,
+						t -> new Target(new Pos(100 + 6 * t, 70, -40), (float) (200 * t), 0));
+				results[i] = pose;
+			}
+			assertTrue(results[1].pos().x() > 101, "moved to " + results[1]);
+			assertAt(results[1].pos(), results[0].pos(), 0.01);
+			assertAngle(results[1].yaw(), results[0].yaw(), 0.05);
+		}
+	}
+
+	@Test
+	void bigJumpIsACut() {
+		settle(FollowMode.CHASE, STILL);
+		pose = follow.frame(FollowMode.CHASE, pose, new Target(new Pos(107.9, 70, -40), 0, 0), 0.01, OPEN);
+		assertTrue(pose.pos().x() < 102, "under 8 blocks glides, was " + pose);
+		settle(FollowMode.CHASE, STILL);
+		pose = follow.frame(FollowMode.CHASE, pose, new Target(new Pos(108.1, 70, -40), 90, 0), 0.01, OPEN);
+		assertAt(new Pos(113.1, 71.5, -40), pose.pos(), 0.001);
+		assertAngle(90, pose.yaw(), 0.001);
+	}
+
+	@Test
+	void newTargetIsACut() {
+		settle(FollowMode.CHASE, STILL);
+		follow.reset();
+		pose = follow.frame(FollowMode.CHASE, pose, new Target(new Pos(103, 70, -40), 90, 0), 0.01, OPEN);
+		assertAt(new Pos(108, 71.5, -40), pose.pos(), 0.001);
+	}
+
+	@Test
+	void changingModeGlides() {
+		settle(FollowMode.LOOK_AT, STILL);
+		for (var mode : new FollowMode[] {FollowMode.CHASE, FollowMode.ORBIT, FollowMode.LOOK_AT, FollowMode.ORBIT}) {
+			var before = pose;
+			pose = follow.frame(mode, pose, STILL, 0.001, OPEN);
+			assertAt(before.pos(), pose.pos(), 0.2);
+			assertAngle(before.yaw(), pose.yaw(), 2);
+			settle(mode, STILL);
+		}
+		settle(FollowMode.FIRST_PERSON, STILL);
+		pose = follow.frame(FollowMode.CHASE, pose, STILL, 0.001, OPEN);
+		assertAt(EYES, pose.pos(), 0.2);
+	}
+
+	@Test
+	void targetThatWalkedDuringLookAtIsNotChasedFromItsOldPlace() {
+		settle(FollowMode.CHASE, STILL);
+		run(FollowMode.LOOK_AT, 3, 60, OPEN, t -> new Target(new Pos(100 + 6 * t, 70, -40), 0, 0));
+		var before = pose;
+		pose = follow.frame(FollowMode.CHASE, pose, new Target(new Pos(118, 70, -40), 0, 0), 0.001, OPEN);
+		assertAt(before.pos(), pose.pos(), 0.5);
+	}
+
+	@Test
+	void newOrbitTargetIsSeenFromTheAngleOfTheCamera() {
+		settle(FollowMode.ORBIT, STILL);
+		follow.reset();
+		pose = follow.frame(FollowMode.ORBIT, new CameraPose(new Pos(0, 0, 0), -70, 10), STILL, 0.01, OPEN);
+		assertAngle(-70, pose.yaw(), 0.001);
+		assertEquals(10, pose.pitch(), 0.001);
+		assertLooksAt(EYES, pose);
+	}
+
+	@Test
+	void wallBringsTheCameraCloser() {
+		settle(FollowMode.CHASE, STILL);
+		Sight wall = (from, to) -> {
+			assertEquals(EYES, from);
+			return Math.min(2, distance(from, to));
+		};
+		run(FollowMode.CHASE, 1 / 60.0, 60, wall, t -> STILL);
+		assertEquals(1.7, distance(EYES, pose.pos()), 0.001);
+		assertLooksAt(EYES, pose);
+		run(FollowMode.CHASE, 1 / 60.0, 60, OPEN, t -> STILL);
+		assertTrue(distance(EYES, pose.pos()) < 2.5, "glides back out, was " + pose);
+		settle(FollowMode.CHASE, STILL);
+		assertAt(new Pos(100, 71.5, -45), pose.pos(), 0.01);
+	}
+
+	@Test
+	void wallJustBehindTheCameraKeepsItsGap() {
+		double wanted = Math.hypot(5, 1.5);
+		run(FollowMode.CHASE, 1, 60, (from, to) -> Math.min(wanted + 0.1, distance(from, to)), t -> STILL);
+		assertEquals(wanted - 0.2, distance(EYES, pose.pos()), 0.001);
+	}
+
+	@Test
+	void wallAtTheEyesDoesNotPushTheCameraInFront() {
+		run(FollowMode.CHASE, 1, 60, (from, to) -> 0.1, t -> STILL);
+		assertAt(EYES, pose.pos(), 0.001);
+	}
+
+	@Test
+	void zoomStaysInLimits() {
+		settle(FollowMode.ORBIT, STILL);
+		follow.zoom(1);
+		settle(FollowMode.ORBIT, STILL);
+		assertEquals(5 / 1.2, distance(EYES, pose.pos()), 0.01);
+		follow.zoom(100);
+		settle(FollowMode.ORBIT, STILL);
+		assertEquals(2, distance(EYES, pose.pos()), 0.01);
+		follow.zoom(-100);
+		settle(FollowMode.ORBIT, STILL);
+		assertEquals(32, distance(EYES, pose.pos()), 0.01);
+	}
+
+	@Test
+	void lookingAtItsOwnPositionIsFinite() {
+		pose = new CameraPose(EYES, 30, 20);
+		settle(FollowMode.LOOK_AT, STILL);
+		assertEquals(new CameraPose(EYES, 30, 20), pose);
+	}
+
+	@Test
+	void frameWithoutTimeIsFinite() {
+		settle(FollowMode.FIRST_PERSON, STILL);
+		pose = follow.frame(FollowMode.CHASE, pose, STILL, 0, OPEN);
+		assertEquals(EYES, pose.pos());
+		settle(FollowMode.CHASE, STILL);
+		var before = pose;
+		pose = follow.frame(FollowMode.CHASE, pose, new Target(new Pos(101, 70, -40), 40, 0), 0, OPEN);
+		assertAt(before.pos(), pose.pos(), 0.001);
+		settle(FollowMode.CHASE, STILL);
+		assertAt(before.pos(), pose.pos(), 0.01);
+	}
+}

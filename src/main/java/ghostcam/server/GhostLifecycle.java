@@ -10,13 +10,14 @@ import net.minecraft.world.entity.LivingEntity;
 
 /**
  * What happens to the viewer's body ends their ghost view (death, respawn, dimension change, leaving)
- * or, for damage, alerts them.
+ * or, for damage, alerts them. Joining players are told the zones they may view.
  */
 public final class GhostLifecycle {
 	private GhostLifecycle() {
 	}
 
 	public static void register() {
+		ServerPlayConnectionEvents.JOIN.register((listener, sender, server) -> ZoneBroadcast.sendTo(listener.player));
 		// Fired when the connection closes, usually on a network thread; execute runs at once on the server thread.
 		ServerPlayConnectionEvents.DISCONNECT.register((listener, server) ->
 				server.execute(() -> GhostSessions.running(server).ifPresent(s -> s.drop(listener.player))));

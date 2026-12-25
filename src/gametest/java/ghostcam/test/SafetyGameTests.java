@@ -5,6 +5,7 @@ import static ghostcam.test.GhostTestKit.submit;
 import ghostcam.core.geom.Box3i;
 import ghostcam.core.zone.Access;
 import ghostcam.server.GhostSessions;
+import ghostcam.test.mixin.FlyingTicksAccess;
 import java.util.List;
 import java.util.Map;
 import java.util.TreeMap;
@@ -41,6 +42,7 @@ public class SafetyGameTests {
 	private static final int SCULK_HEIGHT = 200;
 	private static final int IDLE_SPAWNER_HEIGHT = 220;
 	private static final int WOKEN_SPAWNER_HEIGHT = 260;
+	private static final int FLYING_HEIGHT = 290;
 
 	private static BlockPos above(GameTestHelper helper, int height) {
 		return helper.absolutePos(new BlockPos(4, height, 4));
@@ -84,8 +86,54 @@ public class SafetyGameTests {
 		});
 	}
 
+	/** A still camera sends nothing, and a long shot must not end in the idle kick. */
+	@GameTest
+	public void viewerWithAStillCameraIsNotIdle(GameTestHelper helper) {
+		GhostSessions sessions = GhostTestKit.sessions(helper);
+		BlockPos zone = above(helper, FLYING_HEIGHT);
+		zoneAround(helper, zone, 4);
+		Vec3 body = Vec3.atCenterOf(zone).add(BODY_OFFSET, 0, 0);
+		ServerPlayer viewer = TestPlayers.survivalAt(helper, body);
+		ServerPlayer other = TestPlayers.survivalAt(helper, body);
+		long[] before = new long[2];
+		ghosting(helper, sessions, viewer, Vec3.atCenterOf(zone))
+				.thenExecute(() -> {
+					before[0] = viewer.getLastActionTime();
+					before[1] = other.getLastActionTime();
+				})
+				.thenWaitUntil(() -> helper.assertTrue(viewer.getLastActionTime() > before[0], "viewer counts as active"))
+				.thenExecute(() -> helper.assertValueEqual(other.getLastActionTime(), before[1], "others still go idle"))
+				.thenSucceed();
+	}
+
 	private static List<Zombie> zombiesNear(GameTestHelper helper, BlockPos pos) {
 		return helper.getLevel().getEntitiesOfClass(Zombie.class, new AABB(pos).inflate(8));
+	}
+
+	/** A client that has lost its ground holds the body still, also in mid-air, and cannot say that it falls. */
+	@GameTest
+	public void viewerIsNotCountedAsFlying(GameTestHelper helper) {
+		GhostSessions sessions = GhostTestKit.sessions(helper);
+		BlockPos zone = above(helper, FLYING_HEIGHT);
+		zoneAround(helper, zone, 4);
+		Vec3 body = Vec3.atCenterOf(zone).add(BODY_OFFSET, 0, 0);
+		ServerPlayer viewer = TestPlayers.survivalAt(helper, body);
+		ServerPlayer other = TestPlayers.survivalAt(helper, body);
+		ghosting(helper, sessions, viewer, Vec3.atCenterOf(zone))
+				.thenExecute(() -> {
+					for (ServerPlayer player : List.of(viewer, other)) {
+						((FlyingTicksAccess) player.connection).ghostcamtest$setBody(50);
+						((FlyingTicksAccess) player.connection).ghostcamtest$setVehicle(50);
+					}
+				})
+				.thenIdle(2)
+				.thenExecute(() -> {
+					var viewing = (FlyingTicksAccess) viewer.connection;
+					var notViewing = (FlyingTicksAccess) other.connection;
+					helper.assertTrue(viewing.ghostcamtest$body() == 0 && viewing.ghostcamtest$vehicle() == 0, "viewer not counted as flying");
+					helper.assertTrue(notViewing.ghostcamtest$body() == 50 && notViewing.ghostcamtest$vehicle() == 50, "others still are");
+				})
+				.thenSucceed();
 	}
 
 	@GameTest(maxTicks = 220)

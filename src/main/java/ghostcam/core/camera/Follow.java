@@ -1,0 +1,191 @@
+package ghostcam.core.camera;
+
+import ghostcam.core.geom.Pos;
+import org.jspecify.annotations.Nullable;
+
+/**
+ * Turns a moving target into smooth camera motion. In chase and orbit it eases the point looked at, the angle and
+ * the distance, so a target that turns round is swung around and not flown through. The path depends on elapsed
+ * time only, not on how many frames it is split into. It knows nothing of zones: the caller's {@link Sight} can
+ * end at the zone edge, which brings the camera closer and keeps the target in the middle.
+ */
+public final class Follow {
+	public static final double MIN_DISTANCE = 2;
+	public static final double MAX_DISTANCE = 32;
+	private static final double NOTCH = 1.2;
+	/** How far above the eyes a chase sits. */
+	private static final double CHASE_HEIGHT = 1.5;
+	/** Seconds in which position and rotation cover about 63% of the way, with normal smoothing. */
+	private static final double POSITION_EASE = 0.15;
+	private static final double ROTATION_EASE = 0.1;
+	/** A target that moves further than this between frames was teleported. */
+	private static final double JUMP = 8;
+	private static final double WALL_GAP = 0.3;
+
+	private double startDistance = ClientSettings.DEFAULTS.followDistance();
+	private double distance = startDistance;
+	private double positionEase = POSITION_EASE;
+	private double rotationEase = ROTATION_EASE;
+	private double orbitYaw;
+	private double orbitPitch;
+
+	/** The mode, eyes and wanted angles of the last frame; mode and eyes are null before the first. */
+	private @Nullable FollowMode lastMode;
+	private @Nullable Pos lastEyes;
+	private double lastYaw;
+	private double lastPitch;
+
+	/** The eased point that chase and orbit look at, and how far from it they are. */
+	private Pos anchor = new Pos(0, 0, 0);
+	private double radius;
+
+	/** What is followed, with Minecraft's angles. */
+	public record Target(Pos eyes, float yaw, float pitch) {
+	}
+
+	/** What the camera can see through. */
+	public interface Sight {
+		/** How far one gets from {@code from} towards {@code to}: their distance if nothing is in the way. */
+		double clearDistance(Pos from, Pos to);
+	}
+
+	/** Where the camera is {@code seconds} after {@code current}. */
+	public CameraPose frame(FollowMode mode, CameraPose current, Target target, double seconds, Sight sight) {
+		Pos eyes = target.eyes();
+		boolean entered = mode != lastMode;
+		boolean cut = lastEyes == null || distance(lastEyes, eyes) > JUMP || entered && mode == FollowMode.FIRST_PERSON;
+		if (entered && mode == FollowMode.ORBIT) {
+			orbitYaw = current.yaw();
+			orbitPitch = current.pitch();
+		}
+
+		double yaw = target.yaw();
+		double pitch = target.pitch();
+		if (mode == FollowMode.CHASE) {
+			pitch = Math.toDegrees(Math.atan2(CHASE_HEIGHT, distance));
+		} else if (mode == FollowMode.ORBIT) {
+			yaw = orbitYaw;
+			pitch = orbitPitch;
+		} else if (mode == FollowMode.LOOK_AT) {
+			double x = eyes.x() - current.pos().x();
+			double y = eyes.y() - current.pos().y();
+			double z = eyes.z() - current.pos().z();
+			boolean inside = x == 0 && y == 0 && z == 0;
+			yaw = inside ? current.yaw() : Math.toDegrees(Math.atan2(-x, z));
+			pitch = inside ? current.pitch() : -Math.toDegrees(Math.atan2(y, Math.hypot(x, z)));
+		}
+
+		double wantedRadius = mode == FollowMode.CHASE ? Math.hypot(distance, CHASE_HEIGHT) : distance;
+		if (cut) {
+			anchor = eyes;
+			radius = wantedRadius;
+		} else {
+			if (entered) {
+				// Glide from where the camera is now.
+				anchor = lastEyes;
+				radius = distance(current.pos(), lastEyes);
+			}
+			anchor = new Pos(
+					ease(anchor.x(), lastEyes.x(), eyes.x(), seconds, positionEase),
+					ease(anchor.y(), lastEyes.y(), eyes.y(), seconds, positionEase),
+					ease(anchor.z(), lastEyes.z(), eyes.z(), seconds, positionEase));
+			radius = ease(radius, wantedRadius, wantedRadius, seconds, positionEase);
+		}
+		double easedYaw = cut ? yaw : easeAngle(current.yaw(), lastYaw, yaw, seconds);
+		double easedPitch = cut ? pitch : ease(current.pitch(), lastPitch, pitch, seconds, rotationEase);
+		lastMode = mode;
+		lastEyes = eyes;
+		lastYaw = yaw;
+		lastPitch = pitch;
+
+		Pos at = switch (mode) {
+			case CHASE, ORBIT -> behind(easedYaw, easedPitch, eyes, sight);
+			case LOOK_AT -> current.pos();
+			case FIRST_PERSON -> eyes;
+		};
+		return new CameraPose(at, (float) easedYaw, (float) easedPitch);
+	}
+
+	/** Turns an orbit by degrees. */
+	public void orbit(double dYaw, double dPitch) {
+		orbitYaw += dYaw;
+		orbitPitch = Math.clamp(orbitPitch + dPitch, -90, 90);
+	}
+
+	/** Changes the distance by scroll-wheel notches; positive is closer. */
+	public void zoom(int notches) {
+		distance = Math.clamp(distance * Math.pow(NOTCH, -notches), MIN_DISTANCE, MAX_DISTANCE);
+	}
+
+	/** Follows at this distance from now on, unless it was the start distance already: then the wheel may have changed it since. */
+	public void setStartDistance(double startDistance) {
+		if (startDistance != this.startDistance) {
+			this.startDistance = startDistance;
+			distance = startDistance;
+		}
+	}
+
+	/** 1 is normal, 0 keeps up with every move at once. */
+	public void setSmoothing(double smoothing) {
+		positionEase = POSITION_EASE * smoothing;
+		rotationEase = ROTATION_EASE * smoothing;
+	}
+
+	/** Forgets the target, so the next frame is a cut. The distance stays. */
+	public void reset() {
+		lastMode = null;
+		lastEyes = null;
+	}
+
+	/** The point {@code radius} behind the anchor, or closer if something hides the eyes from there. */
+	private Pos behind(double yaw, double pitch, Pos eyes, Sight sight) {
+		double yawRad = Math.toRadians(yaw);
+		double pitchRad = Math.toRadians(pitch);
+		var at = new Pos(
+				anchor.x() + Math.sin(yawRad) * Math.cos(pitchRad) * radius,
+				anchor.y() + Math.sin(pitchRad) * radius,
+				anchor.z() - Math.cos(yawRad) * Math.cos(pitchRad) * radius);
+		double length = distance(eyes, at);
+		if (length == 0) {
+			return at;
+		}
+		// Look a little past the camera, for a wall it would nearly touch.
+		double clear = sight.clearDistance(eyes, along(eyes, at, (length + WALL_GAP) / length)) - WALL_GAP;
+		if (clear >= length - 1e-6) {
+			return at;
+		}
+		at = along(eyes, at, Math.max(0, clear) / length);
+		// Glide back out once the wall is gone.
+		radius = Math.min(radius, distance(anchor, at));
+		return at;
+	}
+
+	private static Pos along(Pos from, Pos to, double part) {
+		return new Pos(
+				from.x() + (to.x() - from.x()) * part,
+				from.y() + (to.y() - from.y()) * part,
+				from.z() + (to.z() - from.z()) * part);
+	}
+
+	private static double distance(Pos a, Pos b) {
+		return Math.hypot(Math.hypot(a.x() - b.x(), a.y() - b.y()), a.z() - b.z());
+	}
+
+	/** As {@link #ease}, the short way round. */
+	private double easeAngle(double value, double before, double now, double seconds) {
+		double from = value - Math.IEEEremainder(value - before, 360);
+		return ease(value, from, from + Math.IEEEremainder(now - before, 360), seconds, rotationEase);
+	}
+
+	/**
+	 * Moves {@code value} towards a goal that went evenly from {@code before} to {@code now} in this time.
+	 * It is the exact integral, so frame rate does not matter.
+	 */
+	private static double ease(double value, double before, double now, double seconds, double ease) {
+		if (seconds <= 0) {
+			return value;
+		}
+		double lag = (now - before) / seconds * ease;
+		return now - lag + (value - before + lag) * Math.exp(-seconds / ease);
+	}
+}

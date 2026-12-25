@@ -93,19 +93,7 @@ public final class ZoneJson {
 		o.add("areas", areas);
 		JsonArray cams = new JsonArray();
 		for (Camera c : z.cameras()) {
-			JsonObject co = new JsonObject();
-			co.addProperty("id", c.id());
-			co.addProperty("name", c.name());
-			co.addProperty("x", c.pos().x());
-			co.addProperty("y", c.pos().y());
-			co.addProperty("z", c.pos().z());
-			co.addProperty("yaw", c.yaw());
-			co.addProperty("pitch", c.pitch());
-			if (c.fov() != null) {
-				co.addProperty("fov", c.fov());
-			}
-			co.addProperty("kind", c.kind().name());
-			cams.add(co);
+			cams.add(camera(c));
 		}
 		o.add("cameras", cams);
 		JsonObject s = new JsonObject();
@@ -126,12 +114,7 @@ public final class ZoneJson {
 		}
 		List<Camera> cams = new ArrayList<>();
 		for (JsonElement e : o.getAsJsonArray("cameras")) {
-			JsonObject co = e.getAsJsonObject();
-			cams.add(new Camera(co.get("id").getAsString(), co.get("name").getAsString(),
-					new Pos(co.get("x").getAsDouble(), co.get("y").getAsDouble(), co.get("z").getAsDouble()),
-					co.get("yaw").getAsFloat(), co.get("pitch").getAsFloat(),
-					co.has("fov") ? co.get("fov").getAsDouble() : null,
-					CameraKind.valueOf(co.get("kind").getAsString())));
+			cams.add(camera(e.getAsJsonObject()));
 		}
 		JsonObject s = o.getAsJsonObject("settings");
 		ZoneSettings settings = new ZoneSettings(s.get("holdSeconds").getAsDouble(),
@@ -140,6 +123,31 @@ public final class ZoneJson {
 		return new Zone(o.get("id").getAsString(), o.get("name").getAsString(), o.get("dimension").getAsString(),
 				boxes(o.getAsJsonArray("boxes")), uuids(o.getAsJsonArray("owners")), access(o.getAsJsonObject("viewers")),
 				areas, cams, settings);
+	}
+
+	public static JsonObject camera(Camera c) {
+		JsonObject o = new JsonObject();
+		o.addProperty("id", c.id());
+		o.addProperty("name", c.name());
+		o.addProperty("x", c.pos().x());
+		o.addProperty("y", c.pos().y());
+		o.addProperty("z", c.pos().z());
+		o.addProperty("yaw", c.yaw());
+		o.addProperty("pitch", c.pitch());
+		if (c.fov() != null) {
+			o.addProperty("fov", c.fov());
+		}
+		o.addProperty("kind", c.kind().name());
+		return o;
+	}
+
+	/** Throws a RuntimeException if anything but the FOV is missing or of the wrong type. */
+	public static Camera camera(JsonObject o) {
+		return new Camera(o.get("id").getAsString(), o.get("name").getAsString(),
+				new Pos(o.get("x").getAsDouble(), o.get("y").getAsDouble(), o.get("z").getAsDouble()),
+				o.get("yaw").getAsFloat(), o.get("pitch").getAsFloat(),
+				o.has("fov") ? o.get("fov").getAsDouble() : null,
+				CameraKind.valueOf(o.get("kind").getAsString()));
 	}
 
 	private static JsonArray boxes(List<Box3i> boxes) {

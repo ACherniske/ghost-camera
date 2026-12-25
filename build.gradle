@@ -47,7 +47,7 @@ fabricApi {
 		createSourceSet = true
 		modId = "ghostcam-test"
 		enableGameTests = true
-		enableClientGameTests = false
+		enableClientGameTests = true
 		// The owner accepted the Minecraft EULA for the game-test server (2026-12-13).
 		eula = true
 	}
@@ -71,8 +71,7 @@ dependencies {
 	localRuntime "maven.modrinth:lithium:${project.lithium_version}"
 	localRuntime "maven.modrinth:simple-voice-chat:${project.voicechat_version}"
 	localRuntime "maven.modrinth:audioplayer:${project.audioplayer_version}"
-	// Client-side helpers for the M0 spike. Sodium only with -Pwith_sodium.
-	localRuntime "maven.modrinth:freecam:${project.freecam_version}"
+	// Sodium only with -Pwith_sodium.
 	if (project.hasProperty("with_sodium")) {
 		localRuntime "maven.modrinth:sodium:${project.sodium_version}"
 	}

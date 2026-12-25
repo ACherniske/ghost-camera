@@ -1,0 +1,59 @@
+package ghostcam.test.client;
+
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import net.minecraft.world.InteractionHand;
+import net.minecraft.world.entity.EntityType;
+import net.minecraft.world.item.Item;
+import net.minecraft.world.phys.Vec3;
+
+/** What the last drawn frame held. Minecraft empties its lists after drawing, so the probe mixins copy them here. */
+public final class FrameProbe {
+	public record Drawn(EntityType<?> type, Vec3 at) {
+	}
+
+	/** A hand in front of the camera, with how far it is lowered (0 to 1) and swung. */
+	public record Hand(InteractionHand hand, Item item, float lowered, float swing) {
+	}
+
+	/** Filled while the last frame was drawn. */
+	public static final List<Hand> hands = new ArrayList<>();
+	public static int useTicksLeft;
+	/** Whether the map in the main hand has a picture. */
+	public static boolean mapKnown;
+	/** Fire or water over the whole picture. */
+	public static boolean bodyOverlay;
+	public static List<Drawn> entities = List.of();
+	public static boolean ownBodyDrawn;
+	public static boolean handsReady;
+	public static boolean outlinesOn;
+	/** Whether terrain behind solid blocks is left out. */
+	public static boolean smartCull;
+	public static float nausea;
+	public static float portal;
+	/** Counted up on every frame that draws it. */
+	public static int hotbars;
+	public static int vignettes;
+	/** The text last drawn above the hotbar. */
+	public static String overlayText = "";
+	public static int crosshairs;
+	public static int effectIcons;
+	/** The texts with a backdrop in the last frame, from the first drawn to the last, with their colours. */
+	public static final Map<String, Integer> texts = new LinkedHashMap<>();
+	/** Counted up for every jukebox song handed to the sound system. */
+	public static int songs;
+
+	private FrameProbe() {
+	}
+
+	static void resetCounts() {
+		hotbars = 0;
+		vignettes = 0;
+		crosshairs = 0;
+		effectIcons = 0;
+		overlayText = "";
+		songs = 0;
+	}
+}

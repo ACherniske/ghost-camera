@@ -183,7 +183,7 @@ public class ChunkViewGameTests {
 					"centre before radius on exit");
 			var revoked = RecordingSink.INSTANCE.sentWith(player, ViewRevokedPayload.class);
 			helper.assertValueEqual(revoked.stream().map(GhostTestKit.RecordingSink.Sent::payload).toList(),
-					List.of(new ViewRevokedPayload("client exit")), "revoked payloads");
+					List.of(new ViewRevokedPayload(zone.id(), "client exit")), "revoked payloads");
 			helper.assertTrue(revoked.getFirst().viewWhenSent() instanceof ChunkTrackingView.Positioned,
 					"ViewRevoked sent after the body view was restored");
 			helper.assertTrue(sessions.viewOf(player).isEmpty(), "session ended");
@@ -205,7 +205,7 @@ public class ChunkViewGameTests {
 			helper.runAfterDelay(1, () -> {
 				helper.assertTrue(sessions.viewOf(player).isEmpty(), "session ended");
 				helper.assertValueEqual(RecordingSink.INSTANCE.sentTo(player, ViewRevokedPayload.class),
-						List.of(new ViewRevokedPayload("outside zone")), "revoked payloads");
+						List.of(new ViewRevokedPayload(zone.id(), "outside zone")), "revoked payloads");
 				helper.succeed();
 			});
 		});
@@ -221,7 +221,7 @@ public class ChunkViewGameTests {
 			helper.assertTrue(sessions.viewOf(player).isEmpty(), "no session");
 			helper.assertTrue(player.getChunkTrackingView() instanceof ChunkTrackingView.Positioned, "body view kept");
 			helper.assertValueEqual(RecordingSink.INSTANCE.sentTo(player, ViewRevokedPayload.class),
-					List.of(new ViewRevokedPayload("not permitted")), "deny reason sent");
+					List.of(new ViewRevokedPayload("", "not permitted")), "deny reason sent");
 			helper.succeed();
 		});
 	}
@@ -242,7 +242,7 @@ public class ChunkViewGameTests {
 			helper.runAfterDelay(1, () -> {
 				helper.assertTrue(sessions.viewOf(p.get(3)).isEmpty(), "fourth viewer denied");
 				helper.assertValueEqual(RecordingSink.INSTANCE.sentTo(p.get(3), ViewRevokedPayload.class),
-						List.of(new ViewRevokedPayload("viewer limit")), "fourth viewer's deny reason");
+						List.of(new ViewRevokedPayload("", "viewer limit")), "fourth viewer's deny reason");
 				submit(sessions, p.get(1), centerX(zone), centerY(zone), centerZ(zone), false);
 				helper.runAfterDelay(1, () -> {
 					helper.assertValueEqual(sessions.activeCount(), 2, "sessions after the second left");
@@ -267,7 +267,7 @@ public class ChunkViewGameTests {
 		helper.runAfterDelay(1, () -> {
 			helper.assertTrue(sessions.viewOf(player).isEmpty(), "no session");
 			helper.assertValueEqual(RecordingSink.INSTANCE.sentTo(player, ViewRevokedPayload.class),
-					List.of(new ViewRevokedPayload("invalid position")), "deny reason sent");
+					List.of(new ViewRevokedPayload("", "invalid position")), "deny reason sent");
 			helper.succeed();
 		});
 	}
@@ -539,15 +539,117 @@ public class ChunkViewGameTests {
 			enter(sessions, player, zone);
 			helper.runAfterDelay(1, () -> {
 				helper.assertValueEqual(RecordingSink.INSTANCE.sentTo(player, ViewRevokedPayload.class),
-						List.of(new ViewRevokedPayload("not permitted")), "same reason twice is sent once");
+						List.of(new ViewRevokedPayload("", "not permitted")), "same reason twice is sent once");
 				submit(sessions, player, Double.NaN, centerY(zone), centerZ(zone), true);
 				helper.runAfterDelay(1, () -> {
 					helper.assertValueEqual(RecordingSink.INSTANCE.sentTo(player, ViewRevokedPayload.class),
-							List.of(new ViewRevokedPayload("not permitted"), new ViewRevokedPayload("invalid position")),
+							List.of(new ViewRevokedPayload("", "not permitted"), new ViewRevokedPayload("", "invalid position")),
 							"a new reason is sent");
 					helper.succeed();
 				});
 			});
 		});
+	}
+
+	/** An exit in between makes it a new question, also when both arrive in the same tick. */
+	@GameTest
+	public void denialAfterAnExitIsSentAgain(GameTestHelper helper) {
+		GhostSessions sessions = GhostTestKit.sessions(helper);
+		Zone zone = GhostTestKit.zoneOverTest(helper, new Access.Listed(Set.of()));
+		ServerPlayer player = viewerFor(helper, zone);
+		enter(sessions, player, zone);
+		helper.runAfterDelay(1, () -> {
+			submit(sessions, player, 0, 0, 0, false);
+			enter(sessions, player, zone);
+			helper.runAfterDelay(1, () -> {
+				helper.assertValueEqual(RecordingSink.INSTANCE.sentTo(player, ViewRevokedPayload.class),
+						List.of(new ViewRevokedPayload("", "not permitted"), new ViewRevokedPayload("", "not permitted")), "denials sent");
+				helper.succeed();
+			});
+		});
+	}
+
+	/** The client did not ask for a view opened by command, so it learns of it when its camera comes in. */
+	@GameTest
+	public void cameraEnteringACommandsViewIsTold(GameTestHelper helper) {
+		GhostSessions sessions = GhostTestKit.sessions(helper);
+		Zone zone = GhostTestKit.zoneOverTest(helper, new Access.Everyone());
+		ServerPlayer player = viewerFor(helper, zone);
+		helper.startSequence()
+				.thenExecute(() -> player.level().getServer().getCommands().performPrefixedCommand(player.createCommandSourceStack(),
+						"ghostcam view %.3f %.3f %.3f".formatted(centerX(zone), centerY(zone), centerZ(zone))))
+				.thenIdle(1)
+				.thenExecute(() -> {
+					helper.assertValueEqual(grants(player), 1, "grants after the command");
+					enter(sessions, player, zone);
+				})
+				.thenIdle(1)
+				.thenExecute(() -> {
+					helper.assertValueEqual(grants(player), 2, "grants after the camera's first update");
+					var sent = RecordingSink.INSTANCE.sentTo(player, ViewGrantedPayload.class);
+					helper.assertValueEqual(sent.getLast(), sent.getFirst(), "the same view");
+					enter(sessions, player, zone);
+				})
+				.thenIdle(1)
+				.thenExecute(() -> helper.assertValueEqual(grants(player), 2, "grants after its next update"))
+				.thenSucceed();
+	}
+
+	/** The client asked twice, but the server only saw the camera back where it was. */
+	@GameTest
+	public void jumpAwayAndBackInOneTickIsTold(GameTestHelper helper) {
+		GhostSessions sessions = GhostTestKit.sessions(helper);
+		Zone zone = GhostTestKit.zoneOverTest(helper, new Access.Everyone());
+		ServerPlayer player = viewerFor(helper, zone);
+		enter(sessions, player, zone);
+		helper.startSequence()
+				.thenIdle(1)
+				.thenExecute(() -> {
+					helper.assertValueEqual(grants(player), 1, "grants at first");
+					submit(sessions, player, centerX(zone), zone.boxes().getFirst().maxY() + 11, centerZ(zone), true);
+					enter(sessions, player, zone);
+				})
+				.thenIdle(1)
+				.thenExecute(() -> {
+					helper.assertValueEqual(grants(player), 2, "grants after the jump");
+					enter(sessions, player, zone);
+				})
+				.thenIdle(1)
+				.thenExecute(() -> helper.assertValueEqual(grants(player), 2, "grants after its next update"))
+				.thenSucceed();
+	}
+
+	private static int grants(ServerPlayer player) {
+		return RecordingSink.INSTANCE.sentTo(player, ViewGrantedPayload.class).size();
+	}
+
+	@GameTest
+	public void exitAndAskInOneTickIsGrantedAgain(GameTestHelper helper) {
+		GhostSessions sessions = GhostTestKit.sessions(helper);
+		Zone zone = GhostTestKit.zoneOverTest(helper, new Access.Everyone());
+		ServerPlayer player = viewerFor(helper, zone);
+		enter(sessions, player, zone);
+		helper.runAfterDelay(1, () -> {
+			submit(sessions, player, 0, 0, 0, false);
+			enter(sessions, player, zone);
+			helper.runAfterDelay(1, () -> {
+				helper.assertValueEqual(RecordingSink.INSTANCE.sentTo(player, ViewGrantedPayload.class).size(), 2, "grants sent");
+				helper.assertTrue(sessions.viewOf(player).isPresent(), "viewing");
+				helper.succeed();
+			});
+		});
+	}
+
+	/** Else a long shot ends in "You have been idle for too long". */
+	@GameTest
+	public void cameraUpdateCountsAsActivity(GameTestHelper helper) throws InterruptedException {
+		GhostSessions sessions = GhostTestKit.sessions(helper);
+		Zone zone = GhostTestKit.zoneOverTest(helper, new Access.Everyone());
+		ServerPlayer player = viewerFor(helper, zone);
+		long before = player.getLastActionTime();
+		Thread.sleep(5);
+		enter(sessions, player, zone);
+		helper.assertTrue(player.getLastActionTime() > before, "last action is now");
+		helper.succeed();
 	}
 }
