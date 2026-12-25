@@ -14,6 +14,7 @@ import ghostcam.net.ViewRevokedPayload;
 import ghostcam.net.ZoneListPayload;
 import java.util.Optional;
 import java.util.OptionalInt;
+import java.util.stream.Stream;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayConnectionEvents;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking;
 import net.minecraft.client.Minecraft;
@@ -78,7 +79,7 @@ public final class GhostView {
 		CameraRig rig = CameraRig.get();
 		var dimension = body.level().dimension().identifier();
 		var update = rig.active()
-				? state.tick(rig.pose(), dimension.toString(), zone -> safeFor(body, zone, rig.pose().pos()), Util.getMillis() / MILLIS)
+				? state.tick(rig.pose(), dimension.toString(), rig::mayEnter, zone -> safeFor(body, zone, rig.pose().pos()), Util.getMillis() / MILLIS)
 				: state.cameraOff();
 		update.ifPresent(u -> {
 			CameraPose pose = u instanceof ViewState.Update.Active(CameraPose p) ? p : rig.pose();
@@ -96,9 +97,9 @@ public final class GhostView {
 		return edge(from, to).map(zone -> ZoneBounds.slide(zone.boxes(), from, to)).orElse(to);
 	}
 
-	/** How far a straight line gets before it would end a camera move. */
+	/** How far from a target towards the camera one gets in the viewed zone. The body's surroundings do not count: a camera there would end the view. */
 	public double reach(Pos from, Pos to) {
-		return edge(from, to).map(zone -> ZoneBounds.reach(zone.boxes(), from, to)).orElse(Double.POSITIVE_INFINITY);
+		return state.viewing().filter(zone -> zone.contains(from)).map(zone -> ZoneBounds.reach(zone.boxes(), from, to)).orElse(Double.POSITIVE_INFINITY);
 	}
 
 	/** Whether there is something to see at a place: everywhere the client knows, unless a zone is viewed. */
@@ -106,10 +107,16 @@ public final class GhostView {
 		return state.viewing().map(zone -> zone.contains(pos) || nearBody(pos)).orElse(true);
 	}
 
-	/** Whether two places are in the same zone with nothing outside it between them, or both in none. */
+	/** Whether a camera at this place would be sent what is at {@code thing}: its zone, or without one what is around the body. */
+	public boolean shows(Pos camera, Pos thing) {
+		return zoneAt(camera).map(zone -> zone.contains(thing)).orElseGet(() -> nearBody(thing));
+	}
+
+	/** Whether a camera can go straight from one place to another in the same zone, or around the body without touching a zone. */
 	public boolean sameSurroundings(Pos from, Pos to) {
 		var zone = zoneAt(from);
-		return zone.equals(zoneAt(to)) && zone.map(z -> ZoneBounds.reach(z.boxes(), from, to) >= distance(from, to) - ROUNDING).orElse(true);
+		return zone.equals(zoneAt(to)) && zone.map(z -> ZoneBounds.reach(z.boxes(), from, to) >= distance(from, to) - ROUNDING)
+				.orElseGet(() -> nearBody(from) && nearBody(to) && zonesHere().noneMatch(z -> ZoneBounds.crosses(z.boxes(), from, to)));
 	}
 
 	private static double distance(Pos a, Pos b) {
@@ -117,8 +124,12 @@ public final class GhostView {
 	}
 
 	private Optional<ZoneInfo> zoneAt(Pos pos) {
+		return zonesHere().filter(z -> z.contains(pos)).findFirst();
+	}
+
+	private Stream<ZoneInfo> zonesHere() {
 		String dimension = Minecraft.getInstance().level.dimension().identifier().toString();
-		return state.zones().stream().filter(z -> z.dimension().equals(dimension) && z.contains(pos)).findFirst();
+		return state.zones().stream().filter(z -> z.dimension().equals(dimension));
 	}
 
 	/** The zone that a camera move must stay in, if any. */

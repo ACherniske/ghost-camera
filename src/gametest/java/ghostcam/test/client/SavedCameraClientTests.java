@@ -33,11 +33,13 @@ import java.util.stream.Stream;
 import net.fabricmc.fabric.api.client.gametest.v1.FabricClientGameTest;
 import net.fabricmc.fabric.api.client.gametest.v1.context.ClientGameTestContext;
 import net.fabricmc.fabric.api.client.gametest.v1.context.TestSingleplayerContext;
+import net.fabricmc.fabric.api.client.gametest.v1.world.TestWorldSave;
 import net.minecraft.client.KeyMapping;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.components.EditBox;
 import net.minecraft.client.gui.components.ObjectSelectionList;
 import net.minecraft.client.gui.screens.ConfirmScreen;
+import net.minecraft.client.multiplayer.ServerData;
 import net.minecraft.core.SectionPos;
 import net.minecraft.network.chat.Component;
 import net.minecraft.world.entity.Entity;
@@ -101,7 +103,12 @@ public class SavedCameraClientTests implements FabricClientGameTest {
 			kit.test("listRenames", this::listRenames, this::reset);
 			kit.test("listRemovesOnceConfirmed", this::listRemovesOnceConfirmed, this::reset);
 			kit.test("brokenFileIsReported", this::brokenFileIsReported, this::reset);
+			kit.test("lookAtCameraElsewhereKeepsItsDirection", this::lookAtCameraElsewhereKeepsItsDirection, this::reset);
+			kit.test("glideAcrossAZoneIsACut", this::glideAcrossAZoneIsACut, this::reset);
+			kit.test("glideOverUnloadedLandIsACut", this::glideOverUnloadedLandIsACut, this::reset);
 		});
+		kit.test("camerasAreLoadedOnJoin", this::camerasAreLoadedOnJoin, () -> { });
+		kit.test("sameNameOfAnotherKindIsAnotherFile", this::sameNameOfAnotherKindIsAnotherFile, () -> { });
 		kit.finish();
 	}
 
@@ -139,7 +146,11 @@ public class SavedCameraClientTests implements FabricClientGameTest {
 			mc.gui.hud.setOverlayMessage(Component.empty(), false);
 			FrameProbe.resetCounts();
 		});
-		world.getServer().runOnServer(s -> GhostSessions.get(s).exit(s.getPlayerList().getPlayers().getFirst(), "test over"));
+		world.getServer().runOnServer(s -> {
+			GhostSessions.get(s).exit(s.getPlayerList().getPlayers().getFirst(), "test over");
+			ZoneEdits.removeAny(ZoneStore.get(s).registry(), "between");
+			ZoneBroadcast.sendToAll(s);
+		});
 		config(ServerConfig.defaults());
 		command("gamemode survival @a");
 		command("kill @e[type=!player]");
@@ -667,6 +678,97 @@ public class SavedCameraClientTests implements FabricClientGameTest {
 		checkScreen(PickerScreen.class);
 		check(labels().equals(List.of("2: Bridge", "far", "other")), "gone, and the other keeps its number, were " + labels());
 		check(onDisk().equals(saved()) && saved().size() == 1, "on disk too, were " + onDisk());
+	}
+
+	/** Whether chosen by its number or with its zone. */
+	private void lookAtCameraElsewhereKeepsItsDirection() {
+		var there = pose(far.add(0, 5, 0), 30, 20);
+		var here = pose(start.add(4, 5, 0), -50, 10);
+		add("far", OVERWORLD, there, null, CameraKind.LOOK_AT_TARGET);
+		add("near the body", OVERWORLD, here, null, CameraKind.LOOK_AT_TARGET);
+		followPig();
+		pressNumber(1);
+		waitForView("far");
+		context.waitTicks(10);
+		checkCamera(there);
+		context.runOnClient(mc -> CameraRig.get().turnOff());
+		waitUntil(mc -> entity(mc, "Pig").isPresent(), "pig in sight again");
+		context.runOnClient(mc -> CameraRig.get().follow(entity(mc, "Pig").orElseThrow()));
+		enter("far");
+		waitForView("far");
+		context.waitTicks(10);
+		checkCamera(there);
+		command("summon pig %.3f %.3f %.3f {NoAI:1b,CustomName:\"Far pig\"}".formatted(far.x, far.y, far.z));
+		waitUntil(mc -> entity(mc, "Far pig").isPresent(), "far pig in sight");
+		context.runOnClient(mc -> CameraRig.get().follow(entity(mc, "Far pig").orElseThrow()));
+		pressNumber(2);
+		context.waitTicks(10);
+		checkCamera(here);
+	}
+
+	private void glideAcrossAZoneIsACut() {
+		int x = SectionPos.blockToSectionCoord(start.x) * 16;
+		int z = SectionPos.blockToSectionCoord(start.z) * 16;
+		world.getServer().runOnServer(s -> {
+			var made = ZoneEdits.create(ZoneStore.get(s).registry(), ServerConfig.defaults(), UUID.randomUUID(), "between",
+					OVERWORLD, Box3i.of(x + 16, -64, z, x + 31, 100, z + 15));
+			check(made instanceof ZoneEdits.Result.Ok, "zone made, was " + made);
+			ZoneBroadcast.sendToAll(s);
+		});
+		waitUntil(mc -> GhostView.get().state().zones().size() == 3, "the zone is known");
+		checkCutTo(pose(start.add(30, 5, 0), 90, 0));
+	}
+
+	private void glideOverUnloadedLandIsACut() {
+		checkCutTo(pose(start.add(-400, 5, 0), 90, 0));
+	}
+
+	/** From above the body, with gliding on. */
+	private void checkCutTo(CameraPose to) {
+		add("one", to);
+		cameraOn();
+		context.runOnClient(mc -> {
+			CameraRig.get().setGliding(true);
+			CameraRig.get().setPose(pose(start.add(0, 5, 0), 0, 0));
+			PacketProbe.clear();
+		});
+		pressNumber(1);
+		checkCamera(to);
+		context.waitTicks(35);
+		check(context.computeOnClient(mc -> PacketProbe.lastCameraUpdate().isEmpty()), "no zone was asked for on the way");
+	}
+
+	/** Nothing here loads the file by hand, as {@link #reset} does. */
+	private void camerasAreLoadedOnJoin() {
+		TestWorldSave save;
+		Path file;
+		List<Saved> before;
+		try (var first = context.worldBuilder().create()) {
+			save = first.getWorldSave();
+			add("Tower", pose(new Vec3(1, 2, 3), 30, 20));
+			// Renaming writes the file.
+			context.runOnClient(mc -> CameraFile.get().rename(1, "Bridge"));
+			file = context.computeOnClient(mc -> CameraFile.get().path());
+			before = saved();
+		}
+		check(before.size() == 1, "a new world has no other cameras, were " + before);
+		try (var second = context.worldBuilder().create()) {
+			check(saved().isEmpty(), "none in another world, were " + saved());
+			check(!context.computeOnClient(mc -> CameraFile.get().path()).equals(file), "another file than " + file);
+		}
+		try (var again = save.open()) {
+			check(saved().equals(before), "back in the first world " + before + ", were " + saved());
+		}
+	}
+
+	private void sameNameOfAnotherKindIsAnotherFile() {
+		var names = Stream.of(ServerData.Type.LAN, ServerData.Type.REALM)
+				.map(type -> CameraFile.serverName(new ServerData("World", "1.2.3.4:5", type))).toList();
+		check(!names.get(0).equals(names.get(1)), "LAN and Realm apart, were " + names);
+		// The name of a world folder or an address holds no slash.
+		check(names.stream().allMatch(n -> n.contains("/") && n.endsWith("World")), "apart from a world folder, were " + names);
+		String server = CameraFile.serverName(new ServerData("World", "play.example.com", ServerData.Type.OTHER));
+		check(server.equals("play.example.com"), "a server by its address, was " + server);
 	}
 
 	private void brokenFileIsReported() {

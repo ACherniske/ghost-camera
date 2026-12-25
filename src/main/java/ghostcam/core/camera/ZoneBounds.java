@@ -56,6 +56,29 @@ public final class ZoneBounds {
 		return length;
 	}
 
+	/** Whether the straight way between two places touches the zone. */
+	public static boolean crosses(List<Box3i> boxes, Pos from, Pos to) {
+		return boxes.stream().anyMatch(b -> crosses(b, from, to));
+	}
+
+	private static boolean crosses(Box3i box, Pos from, Pos to) {
+		double[] x = inside(from.x(), to.x() - from.x(), box.minX(), box.maxX());
+		double[] y = inside(from.y(), to.y() - from.y(), box.minY(), box.maxY());
+		double[] z = inside(from.z(), to.z() - from.z(), box.minZ(), box.maxZ());
+		return Math.max(0, Math.max(x[0], Math.max(y[0], z[0]))) <= Math.min(1, Math.min(x[1], Math.min(y[1], z[1])));
+	}
+
+	/** The parts of the way between which a coordinate is between two sides of the box; the first is larger if it never is. */
+	private static double[] inside(double from, double d, int min, int max) {
+		if (d == 0) {
+			boolean always = from >= min && from < max + 1;
+			return new double[] {always ? 0 : 1, always ? 1 : 0};
+		}
+		double a = (min - from) / d;
+		double b = (max + 1 - from) / d;
+		return new double[] {Math.min(a, b), Math.max(a, b)};
+	}
+
 	/** The part of the way after which a coordinate leaves its side of the box. */
 	private static double exit(double from, double d, int min, int max) {
 		return d == 0 ? Double.POSITIVE_INFINITY : ((d > 0 ? max + 1 : min) - from) / d;

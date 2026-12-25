@@ -20,6 +20,7 @@ class ViewStateTest {
 
 	private final ViewState state = new ViewState();
 	private boolean safe = true;
+	private boolean wanted = true;
 	private double now;
 
 	private static ZoneInfo zone(String id, int x) {
@@ -37,7 +38,7 @@ class ViewStateTest {
 	/** A tick long enough after the last one that the rate limit does not matter. */
 	private Optional<Update> tick(double x) {
 		now += 1;
-		return state.tick(at(x), WORLD, zone -> safe, now);
+		return state.tick(at(x), WORLD, zone -> wanted, zone -> safe, now);
 	}
 
 	private void viewA() {
@@ -57,6 +58,35 @@ class ViewStateTest {
 	}
 
 	@Test
+	void unwantedZoneIsNotEntered() {
+		state.zones(List.of(A));
+		wanted = false;
+		assertEquals(Optional.empty(), tick(5));
+		assertEquals(Optional.empty(), state.endReason(), "nothing to tell the user");
+		wanted = true;
+		assertEquals(active(5), tick(5));
+	}
+
+	@Test
+	void openViewStaysWhenNoLongerWanted() {
+		viewA();
+		wanted = false;
+		assertEquals(active(6), tick(6));
+		assertEquals(Optional.of(A), state.viewing());
+	}
+
+	@Test
+	void openViewStaysWhereAWantedZoneOverlaps() {
+		var over = new ZoneInfo("over", "over", WORLD, List.of(Box3i.of(0, 0, 0, 19, 9, 9)));
+		state.zones(List.of(A, over));
+		tick(5);
+		state.granted("a");
+		now += 1;
+		assertEquals(active(6), state.tick(at(6), WORLD, zone -> zone.id().equals("over"), zone -> true, now));
+		assertEquals(Optional.of(A), state.viewing());
+	}
+
+	@Test
 	void stillCameraSendsNothing() {
 		viewA();
 		assertEquals(Optional.empty(), tick(5));
@@ -64,7 +94,7 @@ class ViewStateTest {
 		assertEquals(Optional.empty(), tick(6));
 		now += 1;
 		var turned = new CameraPose(at(6).pos(), 10, 0);
-		assertEquals(Optional.of(new Update.Active(turned)), state.tick(turned, WORLD, zone -> true, now));
+		assertEquals(Optional.of(new Update.Active(turned)), state.tick(turned, WORLD, zone -> true, zone -> true, now));
 	}
 
 	@Test
@@ -72,7 +102,7 @@ class ViewStateTest {
 		state.zones(List.of(A));
 		int sent = 0;
 		for (int i = 0; i < 1000; i++) {
-			sent += state.tick(at(1 + i * 0.005), WORLD, zone -> true, i / 1000.0).isPresent() ? 1 : 0;
+			sent += state.tick(at(1 + i * 0.005), WORLD, zone -> true, zone -> true, i / 1000.0).isPresent() ? 1 : 0;
 		}
 		assertEquals(20, sent);
 	}
@@ -299,7 +329,7 @@ class ViewStateTest {
 	void justOutsideInAnotherDimensionIsLeaving() {
 		viewA();
 		now += 1;
-		assertEquals(EXIT, state.tick(at(-1), "minecraft:the_nether", zone -> true, now));
+		assertEquals(EXIT, state.tick(at(-1), "minecraft:the_nether", zone -> true, zone -> true, now));
 	}
 
 	/** The old view ended while the jump to the next zone was on its way. */

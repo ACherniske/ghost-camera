@@ -111,4 +111,26 @@ class ZoneBoundsTest {
 	void reachWithoutDistanceIsNothing() {
 		assertEquals(0, ZoneBounds.reach(List.of(BOX), new Pos(5, 5, 5), new Pos(5, 5, 5)));
 	}
+
+	@Test
+	void crossesWhatLiesOnTheWay() {
+		var boxes = List.of(Box3i.of(50, 0, 0, 59, 9, 9), BOX);
+		assertTrue(ZoneBounds.crosses(boxes, new Pos(-5, 5, 5), new Pos(15, 5, 5)));
+		assertTrue(ZoneBounds.crosses(boxes, new Pos(15, 5, 5), new Pos(-5, 5, 5)), "backwards");
+		assertTrue(ZoneBounds.crosses(boxes, new Pos(-1, 5, 2), new Pos(2, 5, -1)), "across a corner");
+		assertTrue(ZoneBounds.crosses(boxes, new Pos(5, 5, 5), new Pos(5, 5, 5)), "standing in it");
+	}
+
+	@Test
+	void doesNotCrossWhatLiesBeside() {
+		var boxes = List.of(BOX);
+		assertFalse(ZoneBounds.crosses(boxes, new Pos(-5, 5, 5), new Pos(-1, 5, 5)), "ends before it");
+		assertFalse(ZoneBounds.crosses(boxes, new Pos(11, 5, 5), new Pos(20, 5, 5)), "begins after it");
+		assertFalse(ZoneBounds.crosses(boxes, new Pos(-5, 12, 5), new Pos(15, 12, 5)), "passes above");
+		assertFalse(ZoneBounds.crosses(boxes, new Pos(-3, 5, 1), new Pos(1, 5, -3)), "round a corner");
+		assertFalse(ZoneBounds.crosses(boxes, new Pos(1, -3, 5), new Pos(-3, 1, 5)), "round a lower corner");
+		assertFalse(ZoneBounds.crosses(boxes, new Pos(-5, -5, -5), new Pos(-1, -1, -1)), "slanting, ends before it");
+		assertFalse(ZoneBounds.crosses(boxes, new Pos(11, 11, 11), new Pos(20, 20, 20)), "slanting, begins after it");
+		assertFalse(ZoneBounds.crosses(boxes, new Pos(20, 5, 5), new Pos(20, 5, 5)), "standing outside");
+	}
 }

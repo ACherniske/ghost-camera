@@ -10,9 +10,12 @@ import ghostcam.client.ui.PickerScreen;
 import ghostcam.client.view.GhostView;
 import ghostcam.core.camera.CameraPose;
 import ghostcam.core.camera.FollowMode;
+import ghostcam.core.camera.SavedCameras.Saved;
 import ghostcam.core.geom.Box3i;
 import ghostcam.core.geom.Pos;
 import ghostcam.core.rules.ServerConfig;
+import ghostcam.core.zone.Camera;
+import ghostcam.core.zone.CameraKind;
 import ghostcam.core.zone.ZoneEdits;
 import ghostcam.server.GhostSessions;
 import ghostcam.server.ZoneBroadcast;
@@ -27,6 +30,7 @@ import java.util.function.Predicate;
 import net.fabricmc.fabric.api.client.gametest.v1.FabricClientGameTest;
 import net.fabricmc.fabric.api.client.gametest.v1.context.ClientGameTestContext;
 import net.fabricmc.fabric.api.client.gametest.v1.context.TestSingleplayerContext;
+import net.minecraft.client.CameraType;
 import net.minecraft.client.KeyMapping;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.components.ObjectSelectionList;
@@ -122,6 +126,12 @@ public class FollowClientTests implements FabricClientGameTest {
 			kit.test("noHandsWithoutAPlayerTarget", this::noHandsWithoutAPlayerTarget, this::reset);
 			kit.test("burningBodyDoesNotShow", this::burningBodyDoesNotShow, this::reset);
 			kit.test("sneakingTargetLowersTheCamera", this::sneakingTargetLowersTheCamera, this::reset);
+			kit.test("chaseFromInsideAZoneKeepsATargetOutside", this::chaseFromInsideAZoneKeepsATargetOutside, this::reset);
+			kit.test("chaseStaysInTheZoneOfItsTarget", this::chaseStaysInTheZoneOfItsTarget, this::reset);
+			kit.test("handsAreDrawnAfterThirdPerson", this::handsAreDrawnAfterThirdPerson, this::reset);
+			kit.test("glideKeepsLookingAtTheTarget", this::glideKeepsLookingAtTheTarget, this::reset);
+			kit.test("changedItemShowsAtOnceWhenFollowedAgain", this::changedItemShowsAtOnceWhenFollowedAgain, this::reset);
+			kit.test("openingAScreenKeepsTheTarget", this::openingAScreenKeepsTheTarget, this::reset);
 		});
 		kit.finish();
 	}
@@ -130,6 +140,7 @@ public class FollowClientTests implements FabricClientGameTest {
 		context.setScreen(() -> null);
 		context.runOnClient(mc -> {
 			CameraRig rig = CameraRig.get();
+			rig.setGliding(false);
 			// The mode outlives the target.
 			for (int i = 0; i < 4 && rig.target().isPresent() && rig.mode() != FollowMode.CHASE; i++) {
 				rig.nextMode();
@@ -138,6 +149,8 @@ public class FollowClientTests implements FabricClientGameTest {
 		});
 		world.getServer().runOnServer(s -> {
 			GhostSessions.get(s).exit(s.getPlayerList().getPlayers().getFirst(), "test over");
+			ZoneEdits.removeAny(ZoneStore.get(s).registry(), "near");
+			ZoneBroadcast.sendToAll(s);
 			for (ServerPlayer player : List.copyOf(s.getPlayerList().getPlayers())) {
 				if (player != s.getPlayerList().getPlayers().getFirst()) {
 					s.getPlayerList().remove(player);
@@ -731,6 +744,140 @@ public class FollowClientTests implements FabricClientGameTest {
 		context.runOnClient(mc -> CameraRig.get().follow(entity(mc, "Hamlet").orElseThrow()));
 		context.waitTick();
 		check(Math.abs(camera().pos().y() - eyes("Hamlet").y) < SAME, "at the pig's eyes " + eyes("Hamlet") + " at once, was " + camera());
+	}
+
+	/** Makes the zone "near", 3 chunks wide around the body's x, from this many chunks past the body's along z. */
+	private void nearZone(int firstChunk, int lastChunk) {
+		int x = SectionPos.blockToSectionCoord(start.x) * 16;
+		int z = SectionPos.blockToSectionCoord(start.z) * 16;
+		command("forceload add %d %d %d %d".formatted(x - 16, z + firstChunk * 16, x + 31, z + lastChunk * 16 + 15));
+		world.getServer().runOnServer(s -> {
+			var made = ZoneEdits.create(ZoneStore.get(s).registry(), ServerConfig.defaults(), UUID.randomUUID(), "near",
+					Level.OVERWORLD.identifier().toString(), Box3i.of(x - 16, -64, z + firstChunk * 16, x + 31, 100, z + lastChunk * 16 + 15));
+			check(made instanceof ZoneEdits.Result.Ok, "zone made, was " + made);
+			ZoneBroadcast.sendToAll(s);
+		});
+		waitUntil(mc -> GhostView.get().state().zones().size() == 2, "the zone is known");
+	}
+
+	private boolean viewing(String zone) {
+		return context.computeOnClient(mc -> GhostView.get().state().viewing().filter(z -> z.id().equals(zone)).isPresent());
+	}
+
+	/** A view would hide everything outside the zone, and so the target. */
+	private void chaseFromInsideAZoneKeepsATargetOutside() {
+		nearZone(1, 1);
+		double edge = Math.floor(start.z) - 8 + 32;
+		pig("Hamlet", new Vec3(start.x, start.y, edge + 2));
+		follow("Hamlet");
+		mode(FollowMode.CHASE);
+		context.waitTicks(40);
+		check(camera().pos().z() < edge - 1, "the camera is in the zone, was " + camera());
+		check(!lost() && context.computeOnClient(mc -> entity(mc, "Hamlet").isPresent()), "still in sight");
+		check(offCentre("Hamlet") < 0.5, "looks at it, off by " + offCentre("Hamlet"));
+		check(!viewing("near"), "no view was opened");
+		context.runOnClient(mc -> CameraRig.get().unfollow());
+		waitUntil(mc -> GhostView.get().state().viewing().isPresent(), "a view once the user flies there");
+	}
+
+	/** Also where the camera could go on because the body's own surroundings begin. */
+	private void chaseStaysInTheZoneOfItsTarget() {
+		int reach = context.computeOnClient(mc -> mc.options.getEffectiveRenderDistance());
+		nearZone(reach + 1, reach + 2);
+		double edge = Math.floor(start.z) - 8 + (reach + 1) * 16;
+		Vec3 at = new Vec3(start.x, start.y, edge + 2);
+		context.runOnClient(mc -> {
+			CameraRig.get().turnOn();
+			CameraRig.get().setPose(new CameraPose(new Pos(at.x, at.y + 5, at.z + 5), 0, 0));
+		});
+		waitUntil(mc -> GhostView.get().state().viewing().isPresent() && hasChunkAt(mc, at), "viewing near");
+		pig("Hamlet", at);
+		follow("Hamlet");
+		mode(FollowMode.CHASE);
+		context.waitTicks(20);
+		check(camera().pos().z() >= edge, "inside the edge " + edge + ", was " + camera());
+		check(viewing("near") && !lost(), "still viewing");
+	}
+
+	/** Minecraft draws no hands in third person, a setting that the camera leaves alone. */
+	private void handsAreDrawnAfterThirdPerson() {
+		join("alice", start.add(0, 0, 6));
+		hold("alice", Items.DIAMOND_SWORD, Items.SHIELD);
+		context.runOnClient(mc -> mc.options.setCameraType(CameraType.THIRD_PERSON_BACK));
+		try {
+			follow("alice");
+			mode(FollowMode.FIRST_PERSON);
+			context.waitTicks(30);
+			check(handItems().equals(List.of(Items.DIAMOND_SWORD, Items.SHIELD)), "hers, were " + hands());
+			check(context.computeOnClient(mc -> mc.options.getCameraType()) == CameraType.THIRD_PERSON_BACK, "the setting is left alone");
+			follow("alice");
+			mode(FollowMode.CHASE);
+			context.runOnClient(mc -> CameraRig.get().turnOff());
+			context.waitTicks(3);
+			check(hands().isEmpty(), "none for the body in third person, were " + hands());
+		} finally {
+			context.runOnClient(mc -> mc.options.setCameraType(CameraType.FIRST_PERSON));
+		}
+	}
+
+	private void glideKeepsLookingAtTheTarget() {
+		pig("Hamlet", start.add(0, 0, 12));
+		follow("Hamlet");
+		context.waitTicks(10);
+		Vec3 to = start.add(10, 6, 12);
+		context.runOnClient(mc -> {
+			CameraRig.get().setGliding(true);
+			CameraRig.get().goTo(new Saved(1, Level.OVERWORLD.identifier().toString(),
+					new Camera("1", "side", new Pos(to.x, to.y, to.z), 0, -60, null, CameraKind.LOOK_AT_TARGET)));
+		});
+		double worst = 0;
+		boolean onTheWay = false;
+		for (int i = 0; i < 40; i++) {
+			context.waitTick();
+			worst = Math.max(worst, offCentre("Hamlet"));
+			double left = distance(camera().pos(), to);
+			onTheWay |= left > 2 && left < 8;
+		}
+		check(onTheWay, "it glides");
+		check(distance(camera().pos(), to) < SAME, "arrived, was " + camera());
+		// Turning lags 0.1 s behind, here at up to 11 blocks a second and 7 blocks away.
+		check(worst < 15, "looks at the pig all the way, was off by " + worst);
+	}
+
+	private void changedItemShowsAtOnceWhenFollowedAgain() {
+		join("alice", start.add(0, 0, 6));
+		hold("alice", Items.DIAMOND_SWORD, Items.AIR);
+		follow("alice");
+		mode(FollowMode.FIRST_PERSON);
+		context.waitTicks(30);
+		context.runOnClient(mc -> CameraRig.get().unfollow());
+		hold("alice", Items.STICK, Items.AIR);
+		var again = new PlayerRenderState();
+		context.runOnClient(mc -> {
+			CameraRig.get().follow(entity(mc, "alice").orElseThrow());
+			CameraRig.get().extractHands(mc.getDeltaTracker(), again);
+		});
+		var hands = again.firstPersonHandsAndItems;
+		check(hands.mainHandItem.is(Items.STICK) && hands.mainHandHeight == 1, "the stick at once, was " + hands.mainHandItem);
+	}
+
+	/** A screen lets go of every key, and Minecraft presses those still held again when it closes. */
+	private void openingAScreenKeepsTheTarget() {
+		pig("Hamlet", start.add(0, 0, 12));
+		context.runOnClient(mc -> CameraRig.get().turnOn());
+		context.getInput().holdKey(o -> o.keyUp);
+		context.waitTicks(3);
+		follow("Hamlet");
+		press(InputConstants.KEY_J);
+		check(context.computeOnClient(mc -> mc.gui.screen() instanceof PickerScreen && !mc.options.keyUp.isDown()), "a screen, and the key is let go");
+		press(InputConstants.KEY_ESCAPE);
+		check(context.computeOnClient(mc -> mc.gui.screen() == null && mc.options.keyUp.isDown()), "the key is down again");
+		String afterScreen = targetName();
+		context.getInput().releaseKey(o -> o.keyUp);
+		context.waitTicks(3);
+		check(afterScreen.equals("Hamlet"), "still followed, was " + afterScreen);
+		context.getInput().holdKeyFor(o -> o.keyUp, 3);
+		check(targetName().equals("nobody"), "a new press returns to freecam, was " + targetName());
 	}
 
 	private void sneakingTargetLowersTheCamera() {

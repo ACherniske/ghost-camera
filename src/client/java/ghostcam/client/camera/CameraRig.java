@@ -192,7 +192,7 @@ public final class CameraRig {
 
 	/**
 	 * Shows a saved camera, turning this one on if needed. It is a cut, or with gliding on a glide if nothing
-	 * between the two shots is hidden. A camera that looks at a target keeps the current one.
+	 * between the two shots is hidden. A camera that looks at a target keeps the current one if that is in sight there.
 	 */
 	public void goTo(SavedCameras.Saved saved) {
 		Minecraft minecraft = Minecraft.getInstance();
@@ -219,7 +219,7 @@ public final class CameraRig {
 			glideSeconds = 0;
 			stillFlying = true;
 		}
-		if (camera.kind() == CameraKind.LOOK_AT_TARGET && before != null) {
+		if (camera.kind() == CameraKind.LOOK_AT_TARGET && before != null && GhostView.get().shows(to.pos(), eyes(before))) {
 			film(before);
 			mode = FollowMode.LOOK_AT;
 		}
@@ -267,6 +267,20 @@ public final class CameraRig {
 	public void unfollow() {
 		target = null;
 		targetLost = false;
+		hands.forget();
+	}
+
+	/**
+	 * Whether a zone the camera gets into may be entered. A camera that only trails a target, or waits for a lost one,
+	 * leaves zones without it alone: their view would hide the target.
+	 */
+	public boolean mayEnter(ZoneInfo zone) {
+		return target == null || mode != FollowMode.CHASE && mode != FollowMode.ORBIT || zone.contains(eyes(target));
+	}
+
+	private static Pos eyes(Entity entity) {
+		var eyes = entity.getEyePosition();
+		return new Pos(eyes.x, eyes.y, eyes.z);
 	}
 
 	/** What is followed. While it is lost, this is how it was last known. */
@@ -337,9 +351,11 @@ public final class CameraRig {
 			return;
 		}
 		double seconds = time.getRealtimeDeltaTicks() / TICKS_PER_SECOND;
-		var input = CameraInput.read(Minecraft.getInstance().options);
+		Minecraft minecraft = Minecraft.getInstance();
+		var input = CameraInput.read(minecraft.options);
 		boolean moving = input.forward() != 0 || input.left() != 0 || input.up() != 0;
-		stillFlying &= moving;
+		// A screen lets go of all keys, and those still held come back when it closes.
+		stillFlying &= moving || minecraft.gui.screen() != null;
 		if (moving && !stillFlying) {
 			glide = null;
 			if (mode != FollowMode.LOOK_AT) {
@@ -348,7 +364,9 @@ public final class CameraRig {
 		}
 		if (glide != null) {
 			glideSeconds += seconds;
-			pose = glide.pose(glideSeconds);
+			CameraPose next = glide.pose(glideSeconds);
+			// A target decides where the camera looks.
+			pose = target == null ? next : new CameraPose(next.pos(), pose.yaw(), pose.pitch());
 			if (glideSeconds >= Glide.SECONDS) {
 				glide = null;
 			}

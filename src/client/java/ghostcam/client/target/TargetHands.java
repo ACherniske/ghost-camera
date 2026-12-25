@@ -78,6 +78,11 @@ public final class TargetHands {
 		return true;
 	}
 
+	/** The next player is a new owner, even if it is the same one. */
+	public void forget() {
+		owner = null;
+	}
+
 	/** Fills in what is drawn of this player in the next frame. */
 	public void extract(AbstractClientPlayer player, float partialTick, PlayerRenderState out) {
 		own(player);

@@ -11,6 +11,7 @@ import java.nio.file.Path;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayConnectionEvents;
 import net.fabricmc.loader.api.FabricLoader;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.multiplayer.ServerData;
 import net.minecraft.network.chat.Component;
 import net.minecraft.world.level.storage.LevelResource;
 
@@ -68,8 +69,13 @@ public final class CameraFile {
 		if (server == null) {
 			return "unknown";
 		}
-		// These get a new address every time.
-		return server.isLan() || server.isRealm() ? server.name : server.ip;
+		return serverName(server);
+	}
+
+	/** What the file of a server is named after. */
+	public static String serverName(ServerData server) {
+		// These get a new address every time. No world folder or address holds a slash.
+		return server.isLan() ? "lan/" + server.name : server.isRealm() ? "realm/" + server.name : server.ip;
 	}
 
 	/** What the camera shows now. */

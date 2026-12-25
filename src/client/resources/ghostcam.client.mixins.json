@@ -2,7 +2,7 @@
 	"required": true,
 	"package": "ghostcam.client.mixin",
 	"compatibilityLevel": "JAVA_25",
-	"client": ["CameraMixin", "ClientLevelMixin", "HudMixin", "KeyboardInputMixin", "LevelEventHandlerMixin", "LevelExtractorMixin", "LocalPlayerMixin", "MinecraftMixin", "MouseHandlerMixin"],
+	"client": ["CameraMixin", "ClientLevelMixin", "GameRendererMixin", "HudMixin", "KeyboardInputMixin", "LevelEventHandlerMixin", "LevelExtractorMixin", "LocalPlayerMixin", "MinecraftMixin", "MouseHandlerMixin"],
 	"injectors": {
 		"defaultRequire": 1
 	}

@@ -55,8 +55,11 @@ public final class ViewState {
 		return zones;
 	}
 
-	/** Once per game tick with the camera on; {@code bodyIsSafe} tells whether a zone may take the body's surroundings away. */
-	public Optional<Update> tick(CameraPose pose, String dimension, Predicate<ZoneInfo> bodyIsSafe, double nowSeconds) {
+	/**
+	 * Once per game tick with the camera on. A zone that is not {@code wanted} is not entered, but a view of it
+	 * stays open. {@code bodyIsSafe} tells whether a zone may take the body's surroundings away.
+	 */
+	public Optional<Update> tick(CameraPose pose, String dimension, Predicate<ZoneInfo> wanted, Predicate<ZoneInfo> bodyIsSafe, double nowSeconds) {
 		if (!cameraOn) {
 			cameraOn = true;
 			endReason = null;
@@ -64,7 +67,7 @@ public final class ViewState {
 		if (exitDue) {
 			return exit();
 		}
-		ZoneInfo zone = zoneAt(pose, dimension);
+		ZoneInfo zone = zoneAt(pose, dimension, wanted);
 		if (zone == null) {
 			return asked == null ? Optional.empty() : exit();
 		}
@@ -161,12 +164,12 @@ public final class ViewState {
 	}
 
 	/** The zone asked for goes first, as on the server, and lasts a little past its edge if no other begins there. */
-	private ZoneInfo zoneAt(CameraPose pose, String dimension) {
+	private ZoneInfo zoneAt(CameraPose pose, String dimension, Predicate<ZoneInfo> wanted) {
 		ZoneInfo current = asked != null && asked.dimension().equals(dimension) ? asked : null;
 		if (current != null && current.contains(pose.pos())) {
 			return current;
 		}
-		return zones.stream().filter(z -> z.dimension().equals(dimension) && z.contains(pose.pos())).findFirst()
+		return zones.stream().filter(z -> z.dimension().equals(dimension) && z.contains(pose.pos()) && wanted.test(z)).findFirst()
 				.orElse(current != null && serverStaysIn(current, pose) ? current : null);
 	}
 
