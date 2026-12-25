@@ -20,6 +20,8 @@ public final class Follow {
 	private static final double ROTATION_EASE = 0.1;
 	/** First person is not a camera move: only the steps in which Minecraft sends a head are softened, whatever the setting. */
 	private static final double FIRST_PERSON_EASE = 0.05;
+	/** The director's chase does not swing round with every look of the target. */
+	private static final double STYLE_EASE = 0.6;
 	/** A target that moves further than this between frames was teleported. */
 	private static final double JUMP = 8;
 	private static final double WALL_GAP = 0.3;
@@ -28,6 +30,8 @@ public final class Follow {
 	private double distance = startDistance;
 	private double positionEase = POSITION_EASE;
 	private double rotationEase = ROTATION_EASE;
+	/** How the director wants a chase; null for the user's own. */
+	private @Nullable Style style;
 	private double orbitYaw;
 	private double orbitPitch;
 
@@ -43,6 +47,15 @@ public final class Follow {
 
 	/** What is followed, with Minecraft's angles. */
 	public record Target(Pos eyes, float yaw, float pitch) {
+	}
+
+	/**
+	 * A chase as the director wants it.
+	 *
+	 * @param yaw degrees round the target, away from right behind it
+	 * @param height blocks above the eyes
+	 */
+	public record Style(double yaw, double distance, double height) {
 	}
 
 	/** What the camera can see through. */
@@ -63,8 +76,11 @@ public final class Follow {
 
 		double yaw = target.yaw();
 		double pitch = target.pitch();
+		double behind = style == null ? distance : style.distance();
+		double height = style == null ? CHASE_HEIGHT : style.height();
 		if (mode == FollowMode.CHASE) {
-			pitch = Math.toDegrees(Math.atan2(CHASE_HEIGHT, distance));
+			yaw += style == null ? 0 : style.yaw();
+			pitch = Math.toDegrees(Math.atan2(height, behind));
 		} else if (mode == FollowMode.ORBIT) {
 			yaw = orbitYaw;
 			pitch = orbitPitch;
@@ -77,7 +93,7 @@ public final class Follow {
 			pitch = inside ? current.pitch() : -Math.toDegrees(Math.atan2(y, Math.hypot(x, z)));
 		}
 
-		double wantedRadius = mode == FollowMode.CHASE ? Math.hypot(distance, CHASE_HEIGHT) : distance;
+		double wantedRadius = mode == FollowMode.CHASE ? Math.hypot(behind, height) : behind;
 		if (cut) {
 			anchor = eyes;
 			radius = wantedRadius;
@@ -93,7 +109,7 @@ public final class Follow {
 					ease(anchor.z(), lastEyes.z(), eyes.z(), seconds, positionEase));
 			radius = ease(radius, wantedRadius, wantedRadius, seconds, positionEase);
 		}
-		double turnEase = mode == FollowMode.FIRST_PERSON ? FIRST_PERSON_EASE : rotationEase;
+		double turnEase = mode == FollowMode.FIRST_PERSON ? FIRST_PERSON_EASE : style != null && mode == FollowMode.CHASE ? STYLE_EASE : rotationEase;
 		double easedYaw = cut ? yaw : easeAngle(current.yaw(), lastYaw, yaw, seconds, turnEase);
 		double easedPitch = cut ? pitch : ease(current.pitch(), lastPitch, pitch, seconds, turnEase);
 		lastMode = mode;
@@ -126,6 +142,11 @@ public final class Follow {
 			this.startDistance = startDistance;
 			distance = startDistance;
 		}
+	}
+
+	/** Chases and orbits like this from now on; null goes back to the user's own distance. */
+	public void setStyle(@Nullable Style style) {
+		this.style = style;
 	}
 
 	/** 1 is normal, 0 keeps up with every move at once. */

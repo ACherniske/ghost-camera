@@ -20,8 +20,11 @@ All but 1 to 9 can be changed under "Ghost Camera" in Controls. Those nine are M
 | 1 to 9 | Go to that saved camera, while the camera is on |
 | *not set* | Clean View: hides the mod's texts, except short messages such as "Saved as camera 1" |
 | *not set* | Camera Settings |
+| G | Director on or off (see below) |
 
 You fly with your normal movement keys: jump is up, sneak is down, sprint is three times as fast. The wheel changes the speed, or the distance to a target in chase and orbit. Moving ends following, except in look at.
+
+**Director** (G): films whoever you follow by itself, or the first player in view. It cuts between chase, side and orbit shots, your saved cameras and first person, and faster when a hostile mob comes close or the player is hurt; then it sometimes shows the mob's view. `[` and `]` change whom it films. Flying, or the follow mode key, gives you the camera back; the mouse and the wheel do nothing until then.
 
 ## Settings
 

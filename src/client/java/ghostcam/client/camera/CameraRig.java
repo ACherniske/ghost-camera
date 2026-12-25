@@ -11,6 +11,7 @@ import ghostcam.core.camera.Follow;
 import ghostcam.core.camera.FollowMode;
 import ghostcam.core.camera.Glide;
 import ghostcam.core.camera.SavedCameras;
+import ghostcam.core.director.Shot;
 import ghostcam.core.geom.Box3i;
 import ghostcam.core.geom.Pos;
 import ghostcam.core.zone.Camera;
@@ -81,6 +82,17 @@ public final class CameraRig {
 	private double glideSeconds;
 	/** The field of view of the saved camera shown last, or of a glide stopped on the way, kept while flying on from it. Null for the player's setting. */
 	private @Nullable Double shotFov;
+
+	/** Who decides what the camera shows. */
+	public enum Control {
+		USER, DIRECTOR,
+		/** The user chose someone else for the director to film. */
+		NEW_TARGET
+	}
+
+	private Control control = Control.USER;
+	/** The director's shot, while it is in control. */
+	private @Nullable Shot directed;
 
 	private CameraRig() {
 	}
@@ -176,6 +188,7 @@ public final class CameraRig {
 	public void cameraGivenTo(@Nullable Entity next) {
 		if (entity != null && next != entity) {
 			entity = null;
+			endDirection();
 			unfollow();
 			BodyInput.releaseKeys(Minecraft.getInstance().options);
 		}
@@ -192,6 +205,7 @@ public final class CameraRig {
 
 	/** A cut to a freecam shot: the camera is there at once and keeps no motion. */
 	public void setPose(CameraPose pose) {
+		endDirection();
 		unfollow();
 		glide = null;
 		shotFov = null;
@@ -259,6 +273,7 @@ public final class CameraRig {
 
 	/** Films this entity from the next frame on, turning the camera on if needed. */
 	public void follow(Entity entity) {
+		boolean forDirector = control != Control.USER;
 		turnOn();
 		if (!active()) {
 			return;
@@ -266,6 +281,47 @@ public final class CameraRig {
 		setPose(pose);
 		arrival = null;
 		film(entity);
+		control = forDirector ? Control.NEW_TARGET : Control.USER;
+	}
+
+	/**
+	 * Cuts to a shot of the director, turning the camera on if needed.
+	 *
+	 * @param entity whom to follow: in a hunter's shot the hunter
+	 * @param camera the saved camera of the shot, if it has one
+	 */
+	public void direct(Shot shot, Entity entity, @Nullable Camera camera) {
+		turnOn();
+		if (!active()) {
+			return;
+		}
+		double yaw = entity.getViewYRot(1) + shot.yawOffset();
+		setPose(camera != null ? new CameraPose(camera.pos(), camera.yaw(), camera.pitch())
+				: new CameraPose(pose.pos(), (float) yaw, (float) Math.toDegrees(Math.atan2(shot.height(), Math.max(shot.distance(), 1)))));
+		arrival = null;
+		shotFov = camera == null ? null : camera.fov();
+		film(entity);
+		mode = switch (shot.kind()) {
+			case CHASE, SIDE -> FollowMode.CHASE;
+			case ORBIT -> FollowMode.ORBIT;
+			case CAMERA -> FollowMode.LOOK_AT;
+			case FIRST_PERSON, HUNTER -> FollowMode.FIRST_PERSON;
+		};
+		follow.setStyle(shot.distance() > 0 ? new Follow.Style(shot.yawOffset(), shot.distance(), shot.height()) : null);
+		directed = shot;
+		control = Control.DIRECTOR;
+	}
+
+	/** Who decided on the shot shown now. */
+	public Control control() {
+		return control;
+	}
+
+	/** Leaves the shot to the user. */
+	public void endDirection() {
+		control = Control.USER;
+		directed = null;
+		follow.setStyle(null);
 	}
 
 	private void film(Entity entity) {
@@ -334,6 +390,7 @@ public final class CameraRig {
 	/** Goes to the next follow mode. Does nothing without a target, as nothing would show it. */
 	public void nextMode() {
 		if (target != null) {
+			endDirection();
 			mode = MODES[(mode.ordinal() + 1) % MODES.length];
 			stillFlying = true;
 			stopGlide();
@@ -349,6 +406,9 @@ public final class CameraRig {
 
 	/** Scroll-wheel notches, positive away from the user: closer to the target in a chase or orbit, else faster. */
 	public void wheel(int notches) {
+		if (directed != null) {
+			return;
+		}
 		if (target != null && (mode == FollowMode.CHASE || mode == FollowMode.ORBIT)) {
 			follow.zoom(notches);
 		} else {
@@ -366,7 +426,7 @@ public final class CameraRig {
 
 	/** Turns by a mouse movement, measured as Minecraft measures it for the player. A target decides where the camera looks, but not from where it is orbited. Does nothing during a glide. */
 	public void turn(double x, double y) {
-		if (glide != null) {
+		if (glide != null || directed != null) {
 			// A hand on the mouse must not spoil the shot.
 			return;
 		}
@@ -390,6 +450,7 @@ public final class CameraRig {
 		// A screen lets go of all keys, and those still held come back when it closes.
 		stillFlying &= moving || minecraft.gui.screen() != null;
 		if (moving && !stillFlying) {
+			endDirection();
 			stopGlide();
 			if (mode != FollowMode.LOOK_AT) {
 				unfollow();
@@ -406,6 +467,9 @@ public final class CameraRig {
 		} else if (target == null || mode == FollowMode.LOOK_AT) {
 			Pos to = flight.step(pose, input, seconds);
 			pose = new CameraPose(GhostView.get().limit(pose.pos(), to), pose.yaw(), pose.pitch());
+		}
+		if (directed != null && !minecraft.isPaused()) {
+			follow.orbit(directed.turn() * seconds, 0);
 		}
 		if (target != null) {
 			followTarget(target, seconds, time);

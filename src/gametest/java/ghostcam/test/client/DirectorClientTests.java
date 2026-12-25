@@ -1,0 +1,358 @@
+package ghostcam.test.client;
+
+import static ghostcam.test.client.ClientTestKit.check;
+
+import com.mojang.authlib.GameProfile;
+import com.mojang.blaze3d.platform.InputConstants;
+import ghostcam.client.camera.CameraFile;
+import ghostcam.client.camera.CameraRig;
+import ghostcam.client.director.AutoDirector;
+import ghostcam.core.camera.CameraPose;
+import ghostcam.core.camera.FollowMode;
+import ghostcam.core.director.Shot;
+import ghostcam.core.geom.Pos;
+import ghostcam.core.zone.Camera;
+import ghostcam.core.zone.CameraKind;
+import io.netty.channel.embedded.EmbeddedChannel;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Optional;
+import java.util.Random;
+import java.util.Set;
+import java.util.UUID;
+import java.util.function.Predicate;
+import java.util.random.RandomGenerator;
+import net.fabricmc.fabric.api.client.gametest.v1.FabricClientGameTest;
+import net.fabricmc.fabric.api.client.gametest.v1.context.ClientGameTestContext;
+import net.fabricmc.fabric.api.client.gametest.v1.context.TestSingleplayerContext;
+import net.minecraft.client.Minecraft;
+import net.minecraft.network.Connection;
+import net.minecraft.network.protocol.PacketFlow;
+import net.minecraft.network.protocol.game.ServerboundPlayerLoadedPacket;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.server.network.CommonListenerCookie;
+import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.Mob;
+import net.minecraft.world.level.GameType;
+import net.minecraft.world.phys.Vec3;
+
+/** The camera that films by itself. */
+public class DirectorClientTests implements FabricClientGameTest {
+	/** Always takes the last choice: first person when all is calm, a hunter's view when there is one. */
+	private static final RandomGenerator LAST = new RandomGenerator() {
+		@Override
+		public long nextLong() {
+			return -1;
+		}
+
+		@Override
+		public double nextDouble() {
+			return 0.999;
+		}
+	};
+
+	private ClientGameTestContext context;
+	private TestSingleplayerContext world;
+	private Vec3 start;
+
+	@Override
+	public void runTest(ClientGameTestContext context) {
+		this.context = context;
+		ClientTestKit kit = new ClientTestKit();
+		ClientTestKit.inWorld(context, world -> {
+			this.world = world;
+			start = context.computeOnClient(mc -> mc.player.position());
+			command("gamerule spawn_mobs false");
+			command("time set day");
+			reset();
+			kit.test("keyFilmsWhoIsFollowed", this::keyFilmsWhoIsFollowed, this::reset);
+			kit.test("nobodyToFilmIsSaid", this::nobodyToFilmIsSaid, this::reset);
+			kit.test("shotsChangeByThemselves", this::shotsChangeByThemselves, this::reset);
+			kit.test("everyShotShowsTheTarget", this::everyShotShowsTheTarget, this::reset);
+			kit.test("orbitTurnsByItself", this::orbitTurnsByItself, this::reset);
+			kit.test("savedCameraIsAShot", this::savedCameraIsAShot, this::reset);
+			kit.test("mouseAndWheelDoNotSpoilAShot", this::mouseAndWheelDoNotSpoilAShot, this::reset);
+			kit.test("movingTakesOver", this::movingTakesOver, this::reset);
+			kit.test("modeKeyTakesOver", this::modeKeyTakesOver, this::reset);
+			kit.test("nextPlayerIsFilmed", this::nextPlayerIsFilmed, this::reset);
+			kit.test("hunterShowsItsView", this::hunterShowsItsView, this::reset);
+			kit.test("lostTargetIsHeldThenTheNextPlayer", this::lostTargetIsHeldThenTheNextPlayer, this::reset);
+		});
+		kit.finish();
+	}
+
+	private void reset() {
+		context.setScreen(() -> null);
+		context.runOnClient(mc -> {
+			if (AutoDirector.get().on()) {
+				AutoDirector.get().toggle();
+			}
+			AutoDirector.get().setRandomForTest(new Random(1));
+			CameraRig rig = CameraRig.get();
+			for (int i = 0; i < 4 && rig.target().isPresent() && rig.mode() != FollowMode.CHASE; i++) {
+				rig.nextMode();
+			}
+			rig.turnOff();
+			var cameras = CameraFile.get().cameras();
+			cameras.all().forEach(c -> cameras.remove(c.number()));
+		});
+		world.getServer().runOnServer(s -> {
+			for (ServerPlayer player : List.copyOf(s.getPlayerList().getPlayers())) {
+				if (player != s.getPlayerList().getPlayers().getFirst()) {
+					s.getPlayerList().remove(player);
+				}
+			}
+		});
+		command("kill @e[type=!player]");
+		command("tp @a ~ ~ ~ 0 0");
+		waitUntil(mc -> {
+			for (Entity entity : mc.level.entitiesForRendering()) {
+				if (entity instanceof LivingEntity && entity != mc.player) {
+					return false;
+				}
+			}
+			return true;
+		}, "everyone else is gone");
+		context.waitTicks(3);
+	}
+
+	private void command(String command) {
+		world.getServer().runCommand("execute positioned %.3f %.3f %.3f run %s".formatted(start.x, start.y, start.z, command));
+	}
+
+	private void waitUntil(Predicate<Minecraft> what, String expected) {
+		for (int i = 0; i < 200; i++) {
+			if (context.computeOnClient(what::test)) {
+				return;
+			}
+			context.waitTick();
+		}
+		check(false, expected);
+	}
+
+	private static Optional<Entity> entity(Minecraft mc, String name) {
+		for (Entity entity : mc.level.entitiesForRendering()) {
+			if (entity.getName().getString().equals(name)) {
+				return Optional.of(entity);
+			}
+		}
+		return Optional.empty();
+	}
+
+	private void summon(String type, String name, Vec3 at, int yaw) {
+		command("summon %s %.3f %.3f %.3f {CustomName:\"%s\",NoAI:1b,PersistenceRequired:1b,Rotation:[%df,0f]}".formatted(type, at.x, at.y, at.z, name, yaw));
+		waitUntil(mc -> entity(mc, name).isPresent(), name + " in sight");
+	}
+
+	private void join(String name, Vec3 at) {
+		world.getServer().runOnServer(s -> {
+			var cookie = CommonListenerCookie.createInitial(new GameProfile(UUID.randomUUID(), name), false);
+			ServerPlayer player = new ServerPlayer(s, s.overworld(), cookie.gameProfile(), cookie.clientInformation());
+			Connection connection = new Connection(PacketFlow.SERVERBOUND);
+			new EmbeddedChannel(connection);
+			s.getPlayerList().placeNewPlayer(connection, player, cookie);
+			player.setGameMode(GameType.SURVIVAL);
+			player.connection.handleAcceptPlayerLoad(new ServerboundPlayerLoadedPacket());
+			player.teleportTo(s.overworld(), at.x, at.y, at.z, Set.of(), 0, 0, true);
+		});
+		waitUntil(mc -> entity(mc, name).filter(e -> e.position().distanceTo(at) < 0.1).isPresent(), name + " in sight");
+	}
+
+	private void film(String name) {
+		context.runOnClient(mc -> CameraRig.get().follow(entity(mc, name).orElseThrow()));
+		press(InputConstants.KEY_G);
+		check(on(), "the director is on");
+	}
+
+	private void press(int key) {
+		context.getInput().pressKey(key);
+		context.waitTicks(2);
+	}
+
+	private boolean on() {
+		return context.computeOnClient(mc -> AutoDirector.get().on());
+	}
+
+	private String subject() {
+		return context.computeOnClient(mc -> AutoDirector.get().subject().map(e -> e.getName().getString()).orElse("nobody"));
+	}
+
+	private String followed() {
+		return context.computeOnClient(mc -> CameraRig.get().target().map(e -> e.getName().getString()).orElse("nobody"));
+	}
+
+	private CameraPose camera() {
+		return context.computeOnClient(mc -> CameraRig.get().pose());
+	}
+
+	/** Shows this shot, as if the director had picked it. */
+	private void direct(Shot shot, String name, Camera camera) {
+		context.runOnClient(mc -> CameraRig.get().direct(shot, entity(mc, name).orElseThrow(), camera));
+		context.waitTicks(3);
+	}
+
+	/** Degrees between where the camera looks and where the eyes are. */
+	private double offCentre(String name) {
+		return context.computeOnClient(mc -> {
+			CameraPose pose = CameraRig.get().pose();
+			Vec3 to = entity(mc, name).orElseThrow().getEyePosition().subtract(pose.pos().x(), pose.pos().y(), pose.pos().z()).normalize();
+			return Math.toDegrees(Math.acos(Math.clamp(Vec3.directionFromRotation(pose.pitch(), pose.yaw()).dot(to), -1, 1)));
+		});
+	}
+
+	private void keyFilmsWhoIsFollowed() {
+		summon("pig", "Hamlet", start.add(0, 0, 10), 0);
+		film("Hamlet");
+		check(subject().equals("Hamlet") && followed().equals("Hamlet"), "films Hamlet, was " + subject());
+		press(InputConstants.KEY_G);
+		check(!on(), "off again");
+		check(followed().equals("Hamlet"), "still followed, was " + followed());
+		check(context.computeOnClient(mc -> CameraRig.get().active()), "the camera stays on");
+	}
+
+	private void nobodyToFilmIsSaid() {
+		press(InputConstants.KEY_G);
+		check(!on() && context.computeOnClient(mc -> !CameraRig.get().active()), "nothing starts");
+	}
+
+	private void shotsChangeByThemselves() {
+		summon("pig", "Hamlet", start.add(0, 0, 10), 0);
+		film("Hamlet");
+		var shots = new HashSet<Shot>();
+		for (int i = 0; i < 400; i++) {
+			context.waitTick();
+			context.computeOnClient(mc -> AutoDirector.get().shot()).ifPresent(shots::add);
+			check(followed().equals("Hamlet"), "stays with Hamlet, was " + followed());
+		}
+		check(shots.size() >= 3 && shots.size() <= 5, "3 to 5 shots in 20 seconds, were " + shots.size());
+	}
+
+	private void everyShotShowsTheTarget() {
+		summon("pig", "Hamlet", start.add(0, 0, 10), 0);
+		var eyes = context.computeOnClient(mc -> entity(mc, "Hamlet").orElseThrow().getEyePosition());
+		for (Shot shot : List.of(new Shot(Shot.Kind.CHASE, 0, 20, 8, 3, 0, 5), new Shot(Shot.Kind.CHASE, 0, -20, 4.5, 0, 0, 5),
+				new Shot(Shot.Kind.SIDE, 0, 110, 4.5, 0.5, 0, 5), new Shot(Shot.Kind.ORBIT, 0, -90, 5, 2, 12, 5))) {
+			direct(shot, "Hamlet", null);
+			check(offCentre("Hamlet") < 1, shot + " looks at Hamlet, off by " + offCentre("Hamlet"));
+			Pos at = camera().pos();
+			double distance = new Vec3(at.x(), at.y(), at.z()).distanceTo(eyes);
+			double wanted = shot.kind() == Shot.Kind.ORBIT ? shot.distance() : Math.hypot(shot.distance(), shot.height());
+			check(Math.abs(distance - wanted) < 0.3, shot + " at its distance, was " + distance);
+			context.takeScreenshot("director-" + shot.kind().name().toLowerCase(java.util.Locale.ROOT) + "-" + (int) shot.distance());
+		}
+	}
+
+	private void orbitTurnsByItself() {
+		summon("pig", "Hamlet", start.add(0, 0, 10), 0);
+		direct(new Shot(Shot.Kind.ORBIT, 0, 90, 5, 1, 12, 9), "Hamlet", null);
+		double before = camera().yaw();
+		context.waitTicks(40);
+		double turned = Math.IEEEremainder(camera().yaw() - before, 360);
+		check(turned > 12 && turned < 40, "about 24 degrees in 2 seconds, was " + turned);
+	}
+
+	private void savedCameraIsAShot() {
+		summon("pig", "Hamlet", start.add(0, 0, 10), 0);
+		Pos at = new Pos(start.x + 6, start.y + 4, start.z + 10);
+		context.runOnClient(mc -> CameraFile.get().cameras().add("tower", mc.level.dimension().identifier().toString(),
+				new CameraPose(at, 0, 0), 50.0, CameraKind.FIXED));
+		film("Hamlet");
+		waitUntil(mc -> AutoDirector.get().shot().filter(s -> s.kind() == Shot.Kind.CAMERA).isPresent(), "the saved camera is used");
+		context.waitTicks(2);
+		check(camera().pos().equals(at), "at the camera, was " + camera());
+		check(offCentre("Hamlet") < 1, "and turned to Hamlet, off by " + offCentre("Hamlet"));
+		check(context.computeOnClient(mc -> CameraRig.get().fov()) == 50, "with its field of view");
+		command("fill %d %d %d %d %d %d stone".formatted((int) Math.floor(start.x) + 3, (int) start.y, (int) start.z + 5, (int) Math.floor(start.x) + 3, (int) start.y + 6, (int) start.z + 15));
+		for (int i = 0; i < 40; i++) {
+			context.waitTick();
+		}
+		boolean left = context.computeOnClient(mc -> AutoDirector.get().shot().filter(s -> s.kind() == Shot.Kind.CAMERA).isEmpty());
+		command("fill %d %d %d %d %d %d air".formatted((int) Math.floor(start.x) + 3, (int) start.y, (int) start.z + 5, (int) Math.floor(start.x) + 3, (int) start.y + 6, (int) start.z + 15));
+		check(left, "a wall in the way ends the shot");
+	}
+
+	private void mouseAndWheelDoNotSpoilAShot() {
+		summon("pig", "Hamlet", start.add(0, 0, 10), 0);
+		direct(new Shot(Shot.Kind.ORBIT, 0, 90, 7, 1, 0, 9), "Hamlet", null);
+		context.waitTicks(5);
+		CameraPose before = camera();
+		turnMouse();
+		context.getInput().scroll(3);
+		context.waitTicks(20);
+		CameraPose after = camera();
+		check(Math.abs(after.yaw() - before.yaw()) < 0.1 && Math.abs(after.pos().x() - before.pos().x()) < 0.05, "same picture, from " + before + " to " + after);
+		context.runOnClient(mc -> CameraRig.get().endDirection());
+		context.waitTicks(40);
+		var eyes = context.computeOnClient(mc -> entity(mc, "Hamlet").orElseThrow().getEyePosition());
+		Pos at = camera().pos();
+		check(Math.abs(new Vec3(at.x(), at.y(), at.z()).distanceTo(eyes) - 5) < 0.1, "the user's own distance is as before, camera " + camera());
+		turnMouse();
+		check(Math.abs(camera().yaw() - before.yaw()) > 5, "afterwards the mouse turns it, was " + camera());
+	}
+
+	/** Minecraft ignores the first movement. */
+	private void turnMouse() {
+		context.getInput().moveCursor(1, 1);
+		context.waitTick();
+		context.getInput().moveCursor(200, 0);
+		context.waitTicks(20);
+	}
+
+	private void movingTakesOver() {
+		summon("pig", "Hamlet", start.add(0, 0, 10), 0);
+		film("Hamlet");
+		context.waitTicks(5);
+		context.getInput().holdKeyFor(o -> o.keyUp, 5);
+		context.waitTicks(2);
+		check(!on(), "the user flies");
+	}
+
+	private void modeKeyTakesOver() {
+		summon("pig", "Hamlet", start.add(0, 0, 10), 0);
+		film("Hamlet");
+		press(InputConstants.KEY_B);
+		check(!on() && followed().equals("Hamlet"), "the user follows Hamlet, was " + followed());
+	}
+
+	private void nextPlayerIsFilmed() {
+		join("alice", start.add(0, 0, 6));
+		join("bob", start.add(4, 0, 6));
+		film("alice");
+		press(InputConstants.KEY_RBRACKET);
+		check(on() && subject().equals("bob") && followed().equals("bob"), "films bob now, was " + subject());
+	}
+
+	private void hunterShowsItsView() {
+		join("alice", start.add(0, 0, 14));
+		context.runOnClient(mc -> AutoDirector.get().setRandomForTest(LAST));
+		film("alice");
+		context.waitTicks(20);
+		check(followed().equals("alice"), "alice while all is calm, was " + followed());
+		summon("ravager", "Beast", start.add(0, 0, 4), 0);
+		world.getServer().runOnServer(s -> {
+			for (Entity entity : s.overworld().getAllEntities()) {
+				if (entity instanceof Mob mob && mob.getName().getString().equals("Beast")) {
+					mob.setAggressive(true);
+				}
+			}
+		});
+		waitUntil(mc -> AutoDirector.get().shot().filter(s -> s.kind() == Shot.Kind.HUNTER).isPresent(), "a shot of the hunter");
+		context.waitTicks(3);
+		check(followed().equals("Beast") && subject().equals("alice"), "the beast's view of alice, was " + followed() + " of " + subject());
+		check(context.computeOnClient(mc -> CameraRig.get().mode()) == FollowMode.FIRST_PERSON, "through its eyes");
+		context.takeScreenshot("director-hunter");
+		waitUntil(mc -> CameraRig.get().target().filter(e -> e.getName().getString().equals("alice")).isPresent(), "back to alice");
+		check(on(), "still on");
+	}
+
+	private void lostTargetIsHeldThenTheNextPlayer() {
+		join("alice", start.add(0, 0, 8));
+		summon("pig", "Hamlet", start.add(0, 0, 10), 0);
+		film("Hamlet");
+		command("kill @e[type=pig]");
+		context.waitTicks(40);
+		check(on() && followed().equals("Hamlet"), "held for a while, was " + followed());
+		waitUntil(mc -> AutoDirector.get().subject().filter(e -> e.getName().getString().equals("alice")).isPresent(), "alice's film begins");
+	}
+}

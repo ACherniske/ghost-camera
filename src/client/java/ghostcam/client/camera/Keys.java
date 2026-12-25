@@ -1,6 +1,7 @@
 package ghostcam.client.camera;
 
 import com.mojang.blaze3d.platform.InputConstants;
+import ghostcam.client.director.AutoDirector;
 import ghostcam.client.target.Targets;
 import ghostcam.client.ui.CameraHud;
 import ghostcam.client.ui.NameScreen;
@@ -33,6 +34,9 @@ public final class Keys {
 
 	public static final KeyMapping FOLLOW_MODE = KeyMappingHelper.registerKeyMapping(
 			new KeyMapping("key.ghostcam.follow_mode", InputConstants.KEY_B, CATEGORY));
+
+	public static final KeyMapping DIRECTOR = KeyMappingHelper.registerKeyMapping(
+			new KeyMapping("key.ghostcam.director", InputConstants.KEY_G, CATEGORY));
 
 	public static final KeyMapping SAVE_CAMERA = KeyMappingHelper.registerKeyMapping(
 			new KeyMapping("key.ghostcam.save_camera", InputConstants.KEY_K, CATEGORY));
@@ -74,6 +78,9 @@ public final class Keys {
 		}
 		if (pressed(FOLLOW_MODE)) {
 			rig.nextMode();
+		}
+		if (pressed(DIRECTOR)) {
+			AutoDirector.get().toggle();
 		}
 		if (pressed(CLEAN_VIEW)) {
 			CameraHud.get().toggleCleanView();

@@ -124,7 +124,7 @@ public final class CameraFile {
 	}
 
 	/** Where a server's short messages go, above the hotbar. */
-	static void tell(Component message) {
+	public static void tell(Component message) {
 		Minecraft.getInstance().gui.hud.setOverlayMessage(message, false);
 	}
 }

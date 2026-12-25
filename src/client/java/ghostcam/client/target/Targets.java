@@ -1,6 +1,7 @@
 package ghostcam.client.target;
 
 import ghostcam.client.camera.CameraRig;
+import ghostcam.client.director.AutoDirector;
 import ghostcam.client.view.GhostView;
 import ghostcam.core.geom.Pos;
 import java.util.ArrayList;
@@ -71,7 +72,8 @@ public final class Targets {
 			return;
 		}
 		CameraRig rig = CameraRig.get();
-		int now = rig.target().map(players::indexOf).orElse(-1);
+		// In a hunter's shot the camera follows the hunter.
+		int now = AutoDirector.get().subject().or(rig::target).map(players::indexOf).orElse(-1);
 		int to = now < 0 ? (by > 0 ? 0 : players.size() - 1) : Math.floorMod(now + by, players.size());
 		rig.follow(players.get(to));
 	}

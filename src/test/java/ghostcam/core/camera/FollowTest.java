@@ -159,6 +159,19 @@ class FollowTest {
 		assertTrue(pose.yaw() > 50 && pose.yaw() < 60, "the head is smoothed, was " + pose.yaw());
 	}
 
+	@Test
+	void styleMovesTheChase() {
+		follow.setStyle(new Follow.Style(90, 4, 0));
+		settle(FollowMode.CHASE, STILL);
+		double yaw = Math.toRadians(STILL.yaw() + 90);
+		assertAt(new Pos(EYES.x() + Math.sin(yaw) * 4, EYES.y(), EYES.z() - Math.cos(yaw) * 4), pose.pos(), 0.01);
+		assertAngle(STILL.yaw() + 90, pose.yaw(), 0.01);
+		follow.setStyle(null);
+		settle(FollowMode.CHASE, STILL);
+		assertAngle(STILL.yaw(), pose.yaw(), 0.01);
+		assertEquals(Math.hypot(5, 1.5), Math.sqrt(Math.pow(pose.pos().x() - EYES.x(), 2) + Math.pow(pose.pos().y() - EYES.y(), 2) + Math.pow(pose.pos().z() - EYES.z(), 2)), 0.01);
+	}
+
 	/** The setting is for camera moves. */
 	@Test
 	void smoothingDoesNotChangeFirstPerson() {
