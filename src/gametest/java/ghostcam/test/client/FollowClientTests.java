@@ -132,8 +132,18 @@ public class FollowClientTests implements FabricClientGameTest {
 			kit.test("glideKeepsLookingAtTheTarget", this::glideKeepsLookingAtTheTarget, this::reset);
 			kit.test("changedItemShowsAtOnceWhenFollowedAgain", this::changedItemShowsAtOnceWhenFollowedAgain, this::reset);
 			kit.test("openingAScreenKeepsTheTarget", this::openingAScreenKeepsTheTarget, this::reset);
+			// Last, as the world is left with it. Minecraft goes on drawing then, without a world.
+			kit.test("worldIsLeftWhileFollowing", this::worldIsLeftWhileFollowing, () -> { });
 		});
+		kit.test("leavingTheWorldEndsFollowing", () -> check(context.computeOnClient(mc -> !CameraRig.get().active() && CameraRig.get().target().isEmpty()), "camera off"), () -> { });
 		kit.finish();
+	}
+
+	private void worldIsLeftWhileFollowing() {
+		pig("Hamlet", start.add(0, 0, 12));
+		follow("Hamlet");
+		context.waitTicks(3);
+		check(targetName().equals("Hamlet"), "following when leaving, was " + targetName());
 	}
 
 	private void reset() {

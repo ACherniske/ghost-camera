@@ -373,7 +373,8 @@ public final class CameraRig {
 
 	/** Once per rendered frame, before the picture is placed. */
 	public void frame(DeltaTracker time) {
-		if (entity == null) {
+		// Minecraft still draws after it has left the world.
+		if (entity == null || Minecraft.getInstance().level == null) {
 			return;
 		}
 		double seconds = time.getRealtimeDeltaTicks() / TICKS_PER_SECOND;
