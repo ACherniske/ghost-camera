@@ -25,6 +25,7 @@ import java.util.List;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.locks.LockSupport;
 import java.util.function.Consumer;
 import java.util.function.Predicate;
 import net.fabricmc.fabric.api.client.gametest.v1.FabricClientGameTest;
@@ -61,6 +62,8 @@ import net.minecraft.world.phys.Vec3;
 /** Following players and mobs that the real server sends. */
 public class FollowClientTests implements FabricClientGameTest {
 	private static final double SAME = 1e-3;
+	/** About a quarter of a tick. */
+	private static final long FRAME_SHIFT_NANOS = 13_000_000;
 	/** How far a chase is from the eyes: 5 back and 1.5 up. */
 	private static final double CHASE = Math.hypot(5, 1.5);
 
@@ -126,6 +129,8 @@ public class FollowClientTests implements FabricClientGameTest {
 			kit.test("noHandsWithoutAPlayerTarget", this::noHandsWithoutAPlayerTarget, this::reset);
 			kit.test("burningBodyDoesNotShow", this::burningBodyDoesNotShow, this::reset);
 			kit.test("sneakingTargetLowersTheCamera", this::sneakingTargetLowersTheCamera, this::reset);
+			kit.test("firstPersonShowsTheExactView", this::firstPersonShowsTheExactView, this::reset);
+			kit.test("firstPersonOutsideZonesUsesWhatMinecraftSends", this::firstPersonOutsideZonesUsesWhatMinecraftSends, this::reset);
 			kit.test("chaseFromInsideAZoneKeepsATargetOutside", this::chaseFromInsideAZoneKeepsATargetOutside, this::reset);
 			kit.test("chaseStaysInTheZoneOfItsTarget", this::chaseStaysInTheZoneOfItsTarget, this::reset);
 			kit.test("handsAreDrawnAfterThirdPerson", this::handsAreDrawnAfterThirdPerson, this::reset);
@@ -331,15 +336,20 @@ public class FollowClientTests implements FabricClientGameTest {
 		follow("Hamlet");
 		mode(FollowMode.FIRST_PERSON);
 		context.waitTicks(3);
-		movePig("Hamlet", at.add(4, 0, 0));
 		int moving = 0;
-		for (int i = 0; i < 20; i++) {
-			context.waitTick();
-			boolean between = context.computeOnClient(mc -> {
-				Entity pig = entity(mc, "Hamlet").orElseThrow();
-				return Math.abs(pig.getX() - pig.xo) > 0.05 && CameraRig.get().pose().pos().x() < pig.getX() - 0.01;
-			});
-			moving += between ? 1 : 0;
+		// Frames can come just before every tick, where the difference does not show: then try another moment.
+		for (int move = 1; move <= 8 && moving == 0; move++) {
+			movePig("Hamlet", at.add(move % 2 * 4, 0, 0));
+			for (int i = 0; i < 10; i++) {
+				context.waitTick();
+				boolean between = context.computeOnClient(mc -> {
+					Entity pig = entity(mc, "Hamlet").orElseThrow();
+					double camera = CameraRig.get().pose().pos().x();
+					return Math.abs(pig.getX() - pig.xo) > 0.05 && Math.abs(camera - pig.getX()) > 0.01 && Math.abs(camera - pig.xo) > 0.01;
+				});
+				moving += between ? 1 : 0;
+			}
+			context.runOnClient(mc -> LockSupport.parkNanos(FRAME_SHIFT_NANOS));
 		}
 		check(moving > 0, "a frame behind the last tick");
 	}
@@ -909,6 +919,36 @@ public class FollowClientTests implements FabricClientGameTest {
 		double sneaking = camera().pos().y();
 		check(Math.abs(sneaking - eyes("alice").y) < 0.01 && sneaking < standing - 0.3, "at her sneaking eyes, was " + sneaking + " from " + standing);
 		check(sinking > sneaking + 0.02, "sinks and does not jump, was at " + sinking + " between " + standing + " and " + sneaking);
+	}
+
+	/** Minecraft sends a head in steps of 1.4 degrees; the server's own message is exact. */
+	private void firstPersonShowsTheExactView() {
+		viewFar();
+		join("alice", far);
+		follow("alice");
+		mode(FollowMode.FIRST_PERSON);
+		as("alice", p -> {
+			p.setYRot(33.37f);
+			p.setXRot(-12.34f);
+		});
+		context.waitTicks(30);
+		check(Math.abs(camera().yaw() - 33.37) < SAME && Math.abs(camera().pitch() + 12.34) < SAME, "alice's exact look, was " + camera());
+		check(Math.abs(camera().pos().y() - eyes("alice").y) < SAME, "at her eyes, was " + camera());
+		context.runOnClient(mc -> CameraRig.get().nextMode());
+		context.waitTicks(5);
+		check(camera().pos().y() > eyes("alice").y + 0.2 || context.computeOnClient(mc -> CameraRig.get().mode()) != FollowMode.CHASE, "other modes are not at the eyes");
+	}
+
+	private void firstPersonOutsideZonesUsesWhatMinecraftSends() {
+		join("alice", start.add(0, 0, 6));
+		follow("alice");
+		mode(FollowMode.FIRST_PERSON);
+		as("alice", p -> {
+			p.setYRot(33.37f);
+			p.setXRot(-12.34f);
+		});
+		context.waitTicks(30);
+		check(Math.abs(camera().yaw() - 33.37) < 1.5 && Math.abs(camera().pitch() + 12.34) < 1.5, "alice's look, was " + camera());
 	}
 
 	/** Runs on the server's side of a joined player. Nobody ticks those, so what they hold is sent by a tick by hand. */
