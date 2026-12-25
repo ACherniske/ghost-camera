@@ -1,0 +1,119 @@
+package ghostcam.client.ui;
+
+import ghostcam.client.camera.SettingsFile;
+import ghostcam.core.camera.ClientSettings;
+import ghostcam.core.camera.Flight;
+import ghostcam.core.camera.Follow;
+import java.util.function.BiFunction;
+import java.util.function.DoubleFunction;
+import net.minecraft.client.gui.components.AbstractSliderButton;
+import net.minecraft.client.gui.components.Button;
+import net.minecraft.client.gui.components.CycleButton;
+import net.minecraft.client.gui.components.StringWidget;
+import net.minecraft.client.gui.screens.Screen;
+import net.minecraft.network.chat.CommonComponents;
+import net.minecraft.network.chat.Component;
+import org.jspecify.annotations.Nullable;
+
+/** The camera settings. Changes count at once and are saved when the screen goes. */
+public class SettingsScreen extends Screen {
+	private static final int WIDTH = 200;
+	private static final int HEIGHT = 20;
+	private static final int ROW = 24;
+	private static final int TITLE_Y = 12;
+	private static final int TOP = 32;
+
+	private final @Nullable Screen parent;
+	/** What is in the file. */
+	private ClientSettings saved = SettingsFile.get().settings();
+
+	/** {@code parent} is shown afterwards; null for the game. */
+	public SettingsScreen(@Nullable Screen parent) {
+		super(Component.translatable("ghostcam.settings.title"));
+		this.parent = parent;
+	}
+
+	@Override
+	protected void init() {
+		ClientSettings now = SettingsFile.get().settings();
+		int left = (width - WIDTH) / 2;
+		addRenderableWidget(new StringWidget((width - font.width(title)) / 2, TITLE_Y, font.width(title), font.lineHeight, title, font));
+		addRenderableWidget(new Slider(0, "start_speed", Flight.MIN_SPEED, Flight.MAX_SPEED, 1, now.startSpeed(), SettingsScreen::plain, ClientSettings::withStartSpeed));
+		addRenderableWidget(CycleButton.onOffBuilder(now.glide()).create(left, TOP + ROW, WIDTH, HEIGHT, Component.translatable("ghostcam.settings.glide"),
+				(button, on) -> change(SettingsFile.get().settings().withGlide(on))));
+		addRenderableWidget(new Slider(2, "glide_seconds", ClientSettings.MIN_GLIDE_SECONDS, ClientSettings.MAX_GLIDE_SECONDS, 0.5, now.glideSeconds(),
+				SettingsScreen::plain, ClientSettings::withGlideSeconds));
+		addRenderableWidget(new Slider(3, "follow_distance", Follow.MIN_DISTANCE, Follow.MAX_DISTANCE, 0.5, now.followDistance(),
+				SettingsScreen::plain, ClientSettings::withFollowDistance));
+		addRenderableWidget(new Slider(4, "smoothing", 0, ClientSettings.MAX_SMOOTHING, 0.1, now.smoothing(),
+				value -> value == 0 ? CommonComponents.OPTION_OFF : Component.literal(Math.round(value * 100) + "%"), ClientSettings::withSmoothing));
+		addRenderableWidget(Button.builder(CommonComponents.GUI_DONE, b -> onClose()).bounds(left, TOP + 5 * ROW + 8, WIDTH, HEIGHT).build());
+	}
+
+	private static void change(ClientSettings settings) {
+		SettingsFile.get().set(settings);
+	}
+
+	/** With one decimal, if it needs one. */
+	private static Component plain(double value) {
+		double rounded = Math.round(value * 10) / 10.0;
+		return Component.literal(rounded == Math.rint(rounded) ? String.valueOf((long) rounded) : String.valueOf(rounded));
+	}
+
+	@Override
+	public boolean isPauseScreen() {
+		return false;
+	}
+
+	@Override
+	public void onClose() {
+		minecraft.gui.setScreen(parent);
+	}
+
+	/** However the screen went, also by leaving the world. */
+	@Override
+	public void removed() {
+		ClientSettings now = SettingsFile.get().settings();
+		if (!now.equals(saved)) {
+			saved = now;
+			SettingsFile.get().save();
+		}
+	}
+
+	private final class Slider extends AbstractSliderButton {
+		private final String key;
+		private final double min;
+		private final double max;
+		private final double step;
+		private final DoubleFunction<Component> text;
+		private final BiFunction<ClientSettings, Double, ClientSettings> change;
+		/** The setting, which need not be a whole step if the file was edited. */
+		private double setting;
+
+		Slider(int row, String name, double min, double max, double step, double setting, DoubleFunction<Component> text,
+				BiFunction<ClientSettings, Double, ClientSettings> change) {
+			super((SettingsScreen.this.width - WIDTH) / 2, TOP + row * ROW, WIDTH, HEIGHT, Component.empty(), (setting - min) / (max - min));
+			this.key = "ghostcam.settings." + name;
+			this.min = min;
+			this.max = max;
+			this.step = step;
+			this.setting = setting;
+			this.text = text;
+			this.change = change;
+			updateMessage();
+		}
+
+		@Override
+		protected void updateMessage() {
+			setMessage(Component.translatable(key, text.apply(setting)));
+		}
+
+		@Override
+		protected void applyValue() {
+			// Divided and not multiplied, as 3 * 0.1 is not 0.3.
+			double perUnit = Math.round(1 / step);
+			setting = Math.round((min + value * (max - min)) * perUnit) / perUnit;
+			change(change.apply(SettingsFile.get().settings(), setting));
+		}
+	}
+}

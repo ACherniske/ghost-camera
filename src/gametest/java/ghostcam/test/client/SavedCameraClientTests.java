@@ -132,7 +132,7 @@ public class SavedCameraClientTests implements FabricClientGameTest {
 		context.setScreen(() -> null);
 		context.runOnClient(mc -> {
 			CameraRig rig = CameraRig.get();
-			rig.setGliding(false);
+			ClientTestKit.glide(false);
 			for (int i = 0; i < 4 && rig.target().isPresent() && rig.mode() != FollowMode.CHASE; i++) {
 				rig.nextMode();
 			}
@@ -562,7 +562,7 @@ public class SavedCameraClientTests implements FabricClientGameTest {
 		add("one", OVERWORLD, to, 40.0, CameraKind.FIXED);
 		cameraOn();
 		context.runOnClient(mc -> {
-			CameraRig.get().setGliding(true);
+			ClientTestKit.glide(true);
 			CameraRig.get().setPose(from);
 		});
 		context.getInput().pressKey(InputConstants.KEY_1);
@@ -580,7 +580,7 @@ public class SavedCameraClientTests implements FabricClientGameTest {
 	private void movingEndsAGlide() {
 		add("one", pose(start.add(10, 5, 0), 90, 0));
 		cameraOn();
-		context.runOnClient(mc -> CameraRig.get().setGliding(true));
+		context.runOnClient(mc -> ClientTestKit.glide(true));
 		context.getInput().pressKey(InputConstants.KEY_1);
 		context.waitTicks(8);
 		context.getInput().holdKeyFor(o -> o.keyJump, 3);
@@ -599,7 +599,7 @@ public class SavedCameraClientTests implements FabricClientGameTest {
 	private void mouseEndsAGlide() {
 		add("one", pose(start.add(10, 5, 0), 90, 0));
 		cameraOn();
-		context.runOnClient(mc -> CameraRig.get().setGliding(true));
+		context.runOnClient(mc -> ClientTestKit.glide(true));
 		context.getInput().pressKey(InputConstants.KEY_1);
 		context.waitTicks(8);
 		context.runOnClient(mc -> CameraRig.get().turn(10, 0));
@@ -613,7 +613,7 @@ public class SavedCameraClientTests implements FabricClientGameTest {
 		var to = pose(start.add(10, 5, 0), 90, 0);
 		add("one", to);
 		cameraOn();
-		context.runOnClient(mc -> CameraRig.get().setGliding(true));
+		context.runOnClient(mc -> ClientTestKit.glide(true));
 		context.getInput().holdKey(o -> o.keyJump);
 		context.waitTicks(3);
 		context.getInput().pressKey(InputConstants.KEY_1);
@@ -630,7 +630,7 @@ public class SavedCameraClientTests implements FabricClientGameTest {
 		cameraOn();
 		pressNumber(1);
 		waitForView("far");
-		context.runOnClient(mc -> CameraRig.get().setGliding(true));
+		context.runOnClient(mc -> ClientTestKit.glide(true));
 		pressNumber(2);
 		checkCamera(there);
 		add("other too", pose(other.add(10, 5, 0), 45, 30));
@@ -728,7 +728,7 @@ public class SavedCameraClientTests implements FabricClientGameTest {
 		add("one", to);
 		cameraOn();
 		context.runOnClient(mc -> {
-			CameraRig.get().setGliding(true);
+			ClientTestKit.glide(true);
 			CameraRig.get().setPose(pose(start.add(0, 5, 0), 0, 0));
 			PacketProbe.clear();
 		});

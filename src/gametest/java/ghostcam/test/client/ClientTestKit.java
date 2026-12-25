@@ -1,5 +1,6 @@
 package ghostcam.test.client;
 
+import ghostcam.client.camera.SettingsFile;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.function.Consumer;
@@ -42,6 +43,12 @@ final class ClientTestKit {
 			throw new AssertionError(failed.size() + " of " + run + " client tests failed: " + String.join(", ", failed));
 		}
 		LOGGER.info("All {} client tests passed", run);
+	}
+
+	/** Whether saved cameras are glided to. */
+	static void glide(boolean on) {
+		var file = SettingsFile.get();
+		file.set(file.settings().withGlide(on));
 	}
 
 	static void check(boolean ok, String expected) {

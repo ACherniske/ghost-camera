@@ -11,6 +11,7 @@ import java.util.List;
 import java.util.Locale;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
+import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.components.EditBox;
 import net.minecraft.client.gui.components.ObjectSelectionList;
 import net.minecraft.client.gui.components.StringWidget;
@@ -39,6 +40,10 @@ public class PickerScreen extends Screen {
 	private static final Component RENAME = Component.translatable("ghostcam.picker.rename");
 	private static final Component REMOVE = Component.translatable("ghostcam.picker.remove");
 	private static final int GAP = 8;
+	private static final Component SETTINGS = Component.translatable("ghostcam.picker.settings");
+	private static final int SETTINGS_WIDTH = 60;
+	private static final int SETTINGS_HEIGHT = 16;
+	private static final int SETTINGS_Y = 8;
 
 	/** One line of the list and what choosing it does. A saved camera can also be renamed and removed. */
 	private record Row(String label, Runnable choose, @Nullable Saved camera) {
@@ -66,6 +71,8 @@ public class PickerScreen extends Screen {
 		search.setResponder(text -> showRows());
 		list = addRenderableWidget(new RowList(minecraft, width, height - LIST_Y - BOTTOM_MARGIN));
 		message = addRenderableWidget(new StringWidget(Component.empty(), font));
+		addRenderableWidget(Button.builder(SETTINGS, b -> minecraft.gui.setScreen(new SettingsScreen(this)))
+				.bounds(left + WIDTH - SETTINGS_WIDTH, SETTINGS_Y, SETTINGS_WIDTH, SETTINGS_HEIGHT).build());
 		zones = zonesHere();
 		showRows();
 	}

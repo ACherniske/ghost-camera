@@ -4,6 +4,7 @@ import ghostcam.client.target.TargetHands;
 import ghostcam.client.target.Targets;
 import ghostcam.client.view.GhostView;
 import ghostcam.core.camera.CameraPose;
+import ghostcam.core.camera.ClientSettings;
 import ghostcam.core.camera.Flight;
 import ghostcam.core.camera.Follow;
 import ghostcam.core.camera.FollowMode;
@@ -69,11 +70,11 @@ public final class CameraRig {
 	private double eyeHeight;
 	private final TargetHands hands = new TargetHands();
 
-	private boolean gliding;
+	private ClientSettings settings = ClientSettings.DEFAULTS;
 	/** Null unless on the way to a saved camera. */
 	private @Nullable Glide glide;
 	private double glideSeconds;
-	/** The field of view of the saved camera shown last, kept while flying on from it. Null for the player's setting. */
+	/** The field of view of the saved camera shown last, or of a glide stopped on the way, kept while flying on from it. Null for the player's setting. */
 	private @Nullable Double shotFov;
 
 	private CameraRig() {
@@ -213,12 +214,12 @@ public final class CameraRig {
 		CameraPose from = pose;
 		double fromFov = fov();
 		Entity before = target;
-		boolean glides = gliding && wasActive && GhostView.get().sameSurroundings(from.pos(), to.pos());
+		boolean glides = settings.glide() && wasActive && GhostView.get().sameSurroundings(from.pos(), to.pos());
 		setPose(glides ? from : to);
 		arrival = null;
 		shotFov = camera.fov();
 		if (glides) {
-			glide = new Glide(from, fromFov, to, fov());
+			glide = new Glide(from, fromFov, to, fov(), settings.glideSeconds());
 			glideSeconds = 0;
 			stillFlying = true;
 		}
@@ -229,9 +230,13 @@ public final class CameraRig {
 		GhostView.get().state().askAgain();
 	}
 
-	/** Whether saved cameras are glided to instead of cut to. */
-	public void setGliding(boolean gliding) {
-		this.gliding = gliding;
+	/** Takes over changed settings at once. */
+	public void apply(ClientSettings settings) {
+		this.settings = settings;
+		flight.setStartSpeed(settings.startSpeed());
+		flight.setSmoothing(settings.smoothing());
+		follow.setStartDistance(settings.followDistance());
+		follow.setSmoothing(settings.smoothing());
 	}
 
 	/** The field of view of the shot in degrees: the saved camera's own, or the player's setting. */
@@ -342,10 +347,18 @@ public final class CameraRig {
 		}
 	}
 
+	/** The user takes over on the way to a saved camera, with the picture as it is. */
+	private void stopGlide() {
+		if (glide != null) {
+			shotFov = glide.fov(glideSeconds);
+			glide = null;
+		}
+	}
+
 	/** Turns by a mouse movement, measured as Minecraft measures it for the player. A target decides where the camera looks, but not from where it is orbited. */
 	public void turn(double x, double y) {
 		if (x != 0 || y != 0) {
-			glide = null;
+			stopGlide();
 		}
 		if (target == null || targetLost && mode == FollowMode.LOOK_AT) {
 			pose = new CameraPose(pose.pos(), (float) (pose.yaw() + x * TURN), (float) (pose.pitch() + y * TURN));
@@ -366,7 +379,7 @@ public final class CameraRig {
 		// A screen lets go of all keys, and those still held come back when it closes.
 		stillFlying &= moving || minecraft.gui.screen() != null;
 		if (moving && !stillFlying) {
-			glide = null;
+			stopGlide();
 			if (mode != FollowMode.LOOK_AT) {
 				unfollow();
 			}
@@ -376,7 +389,7 @@ public final class CameraRig {
 			CameraPose next = glide.pose(glideSeconds);
 			// A target decides where the camera looks.
 			pose = target == null ? next : new CameraPose(next.pos(), pose.yaw(), pose.pitch());
-			if (glideSeconds >= Glide.SECONDS) {
+			if (glideSeconds >= glide.seconds()) {
 				glide = null;
 			}
 		} else if (target == null || mode == FollowMode.LOOK_AT) {

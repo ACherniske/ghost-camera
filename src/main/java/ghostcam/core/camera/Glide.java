@@ -2,16 +2,14 @@ package ghostcam.core.camera;
 
 import ghostcam.core.geom.Pos;
 
-/** A move from one shot to another that starts and stops softly and turns the short way round. */
-public record Glide(CameraPose from, double fromFov, CameraPose to, double toFov) {
-	public static final double SECONDS = 1.5;
-
+/** A move from one shot to another that starts and stops softly and turns the short way round. It takes {@code seconds}. */
+public record Glide(CameraPose from, double fromFov, CameraPose to, double toFov, double seconds) {
 	/** The shot this long after the start. */
-	public CameraPose pose(double seconds) {
-		if (seconds >= SECONDS) {
+	public CameraPose pose(double time) {
+		if (time >= seconds) {
 			return to;
 		}
-		double part = part(seconds);
+		double part = part(time);
 		Pos a = from.pos();
 		Pos b = to.pos();
 		return new CameraPose(
@@ -20,12 +18,12 @@ public record Glide(CameraPose from, double fromFov, CameraPose to, double toFov
 				(float) (from.pitch() + (to.pitch() - from.pitch()) * part));
 	}
 
-	public double fov(double seconds) {
-		return seconds >= SECONDS ? toFov : fromFov + (toFov - fromFov) * part(seconds);
+	public double fov(double time) {
+		return time >= seconds ? toFov : fromFov + (toFov - fromFov) * part(time);
 	}
 
-	private static double part(double seconds) {
-		double t = seconds / SECONDS;
+	private double part(double time) {
+		double t = time / seconds;
 		return t * t * (3 - 2 * t);
 	}
 }

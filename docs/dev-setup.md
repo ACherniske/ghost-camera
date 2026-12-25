@@ -14,7 +14,7 @@ Everything runs locally with one Minecraft account. Dev runs are offline-mode, s
 | `./gradlew test` | Unit tests for the core logic. |
 | `./gradlew build` | Builds the mod jar into `build/libs/`. |
 | `./gradlew runGameTest` | Server game tests, without a window. |
-| `./gradlew runClientGameTest` | Client game tests. Opens a real game window for under a minute; don't click in it. |
+| `./gradlew runClientGameTest` | Client game tests. Opens a real game window for several minutes; don't click in it. |
 | `./gradlew runServer` | Local test server in `run/`. |
 | `./gradlew runClient` | Game window logged in as **Tango**. |
 | `./gradlew runClientRunner` | Second game window as **Runner1** (own folder `run/runner`). |
@@ -60,13 +60,13 @@ Players don't need op, except where noted. The server config (`config/ghostcam-s
 | `/ghostcam zone addbox <id> <from> <to>` | Adds a box to your zone. Players viewing it get the new part at once. A zone holds up to 64 boxes. |
 | `/ghostcam zone remove <id>` | Removes your zone and ends its views. Op and the console can remove any zone. |
 | `/ghostcam zone list` | Lists every zone with its size. |
-| `/ghostcam view <x y z>` | Puts the server's camera there, if it is in a zone. |
+| `/ghostcam view <x y z>` | Puts the server's camera there, if it is in a zone. Only needed without the mod's own camera: that asks by itself. |
 | `/ghostcam view off` | Back to your body. |
 | `/ghostcam reload` | Op only: reads the config file again and applies it to active views too. A file with a mistake turns ghost viewing off. |
 
 ## Trying ghost view in game
 
-These checks need the mod's own camera, which has no keys yet, so they wait until it does. The camera only moves the picture on your screen: for now the server's camera stays where `/ghostcam view` put it, and entities, sounds and particles are chosen from that point. Run the command again after flying somewhere else.
+The keys and settings are in the [README](../README.md). The camera asks the server for the zone it is in, so no command is needed to view one.
 
 ### Set up
 
@@ -74,23 +74,51 @@ These checks need the mod's own camera, which has no keys yet, so they wait unti
 2. Put a zone around it, about 100 blocks wide. Its corners are `X-50 Y-20 Z-50` and `X+50 Y+40 Z+50`: `/ghostcam zone create test <corner> <corner>`.
 3. Keep the spot loaded with a fake runner about 40 blocks from it: `/player Bot1 spawn at <x y z>`. **This matters:** ghost view never loads chunks, so without anyone there you see nothing.
 4. Go 500 or more blocks away and stand on solid ground, somewhere safe.
-5. `/ghostcam view <X Y Z>`. Expect `Ghost view on in zone test`.
-6. Turn on the camera and fly to the spot.
+5. Press J and choose `test`. Expect the zone within a second or two, and `Zone: test` at the top left.
 
-Turn the camera off and run `/ghostcam view off` before you walk again. While viewing, your client may no longer have the ground under your body, so your body may seem to fall or jump back. That is known, and is handled with the client (Plan 3). Your body on the server must not move or take damage from it.
+F6 turns the camera off and ends the view. Your body must still be where you left it.
 
-### Checks
+### Checks without and with Sodium
+
+Do all of these once, then restart the client with `-Pwith_sodium` and do E1, E3 and the shots again.
 
 | Check | Do | Expect | A wrong result means |
 |---|---|---|---|
-| E1: far zone visible | Look around the zone, then go past its edge | The whole zone is drawn, with one chunk of ground around it. Farther out the ground vanishes (only entities stay) and comes back when you return: Minecraft draws nothing from a chunk it does not have. Sodium still draws it | Nothing there: Bot1 isn't keeping it loaded, or the chunks aren't sent. Holes that stay: chunks lost on the way |
-| E3: entities | `/player Bot1 move forward`, then `stop`. Put a mob near the camera point and leave it still | Bot1 moves smoothly. The still mob shows within about a second of its chunk | Missing: entities are still chosen from the body. Jerky: updates arrive late |
-| E4: sounds and particles | Walk Bot1 past the camera point. Then `/particle minecraft:flame <X Y Z> 1 1 1 0 50` | You see the flames if your camera is within 32 blocks. You hear the steps within 16 | No flames: particles are still measured from the body. The command may say nobody saw them; that is on purpose, its answer follows the body |
-| E5: spawner stays asleep | Before viewing, place a spawner with a mob in it, 5 blocks from the camera point and over 16 from Bot1. View for two minutes | None of its mobs appear | The camera counts as a player: a gameplay bug, stop and report it |
+| E1: far zone visible | Look around the zone, then try to fly past its edge | The whole zone is drawn, with one chunk of ground around it, and the camera stops at the edge | Nothing there: Bot1 isn't keeping it loaded, or the chunks aren't sent. Holes that stay: chunks lost on the way. Holes only with Sodium: it limits what is drawn |
+| E3: entities | `/player Bot1 move forward`, then `stop`. Put a mob near the camera and leave it still | Bot1 moves smoothly. The still mob shows within about a second of its chunk | Missing: entities are still chosen from the body. Jerky: updates arrive late |
+| E4: sounds and particles | Walk Bot1 past the camera. Then `/particle minecraft:flame <X Y Z> 1 1 1 0 50` | You see the flames if your camera is within 32 blocks. You hear the steps within 16 | No flames: particles are still measured from the body. The command may say nobody saw them; that is on purpose, its answer follows the body |
+| E5: spawner stays asleep | Before viewing, place a spawner with a mob in it, 5 blocks from the camera and over 16 from Bot1. View for two minutes | None of its mobs appear | The camera counts as a player: a gameplay bug, stop and report it |
 | E5: camera loads nothing | While viewing, run `/player Bot1 kill`, wait a minute, then `/execute if loaded <X Y Z>`. Also `/forceload query` | `Test failed`, and no forced chunks | `Test passed`: something keeps the chunks loaded. Check that no one is near, and that it isn't the world spawn |
 | E6: Lithium | Nothing extra: the dev server always loads it | All the checks above pass with it | If one fails, repeat it without Lithium to see which mod is at fault |
 | E7: memory | Note the memory on the F3 screen before viewing and after two minutes in a zone of 640 by 640 blocks, with four fake runners spread out so most of it is loaded | A clear rise at first, then steady | Still climbing: chunks are not released. Note the numbers; they decide `wholeZoneMaxChunks` |
-| E9: Sodium | Restart the client with `-Pwith_sodium` and repeat E1 and E3 | Same as without | Holes or missing far chunks: Sodium limits what is drawn |
+| Shots | Follow Bot1 with ], go through the modes with B, save two cameras with K and go between them with 1 and 2, with gliding off and on | Smooth pictures, no flash of another place at a cut. In first person Bot1's hands show, and not its head | Note which step, and whether Sodium was on |
+| Settings | Change every setting, restart the game, open the settings again | The changes are still there | The file is not written, or not read at the start |
+
+### Checks with other setups
+
+| Check | Do | Expect | A wrong result means |
+|---|---|---|---|
+| Boat and horse | Sit in a boat on water and turn the camera on. Fly around, hold W and turn it off. Repeat on a tamed, saddled horse | Boat and horse stay where they are, with you on them | They move: the camera's keys reach the vehicle |
+| Second client | `./gradlew runClientRunner`, and let Runner1 watch Tango's body while Tango flies, follows and changes zone. Then Tango follows Runner1, who sneaks, eats and fights | The body stands still and looks the same way. Runner1's hands do what Runner1 does | The body turns or slides: input or the camera's place leaks to the server |
+| Server without the add-on | Run a plain 26.3 server without this mod (own folder, port 25566, `online-mode=false`) and join `localhost:25566` | The camera flies, follows and saves shots near the body. No zones in the list, no errors, no kick | A kick or a network error in the log: something is sent that the server does not know |
+| View Distance Fix | Put its jar for 26.3 in `run/mods` and repeat E1 and E3 | Same as without | It changes the same chunk code: note which of the two loses chunks |
+| Flashback recording | Put its jar for 26.3 in `run/mods`. Record while you view the far zone, cut between saved cameras and follow a player. Open the replay | The zone's chunks and entities are all there, no jumps or errors at the cuts, the body in its place | Note the result only; whether to fix it is a separate decision |
+| Camera inside a replay | Press F6 while the replay plays, and fly | Unknown: both mods change the camera | Note the result, as above |
+
+Take jars out of `run/mods` afterwards: the dev server and Tango's client share that folder.
+
+## Known limits
+
+- Ghost view never loads chunks. A zone nobody is near is empty.
+- Without a view, only what is loaded around your body can be seen. There a server with an idle limit can still kick you while you fly the camera.
+- If you jump from zone to zone quickly on a slow connection, a late refusal of the first can count for the second. Choose the zone again.
+- While viewing, an alert tells you that your body was hurt. A second hit replaces the first. With the camera on but no view, a hit that golden hearts take completely gives no alert.
+- With `/ghostcam view` and the camera off, your body can sink a little (0.08 blocks) and is put back, as in plain Minecraft.
+- In first person, hands stay visible while the target rows a boat.
+
+## After a Minecraft update
+
+`TargetHands` is a copy of Minecraft's `FirstPersonHandsAndItems` that works for any player. Compare the two after every update.
 
 ## Audio without a microphone
 

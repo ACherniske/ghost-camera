@@ -94,6 +94,35 @@ class FlightTest {
 	}
 
 	@Test
+	void newStartSpeedCountsAtOnce() {
+		flight.setStartSpeed(20);
+		assertEquals(20, flight.speed());
+		flight.changeSpeed(1);
+		// Another setting was changed, not this one.
+		flight.setStartSpeed(20);
+		assertEquals(24, flight.speed(), 1e-9);
+		flight.setStartSpeed(5);
+		assertEquals(5, flight.speed());
+	}
+
+	@Test
+	void smoothingSetsHowSoftlyItStarts() {
+		double normal = fly(FORWARD, 0, 0, 60).z();
+		flight.stop();
+		flight.setSmoothing(2);
+		// The distance lost while speeding up.
+		assertEquals(2 * (10 - normal), 10 - fly(FORWARD, 0, 0, 60).z(), 0.02);
+	}
+
+	@Test
+	void withoutSmoothingItMovesAtOnce() {
+		flight.setSmoothing(0);
+		assertEquals(new Pos(0, 0, 0), flight.step(new CameraPose(new Pos(0, 0, 0), 0, 0), FORWARD, 0));
+		assertEquals(10, fly(FORWARD, 0, 0, 60).z(), 1e-9);
+		assertEquals(new Pos(0, 0, 0), fly(NONE, 0, 0, 60));
+	}
+
+	@Test
 	void stopClearsVelocity() {
 		fly(FORWARD, 0, 0, 60);
 		assertTrue(fly(NONE, 0, 0, 60).z() > 0.5, "coasts to a halt without stop()");

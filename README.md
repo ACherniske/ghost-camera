@@ -1,1 +1,38 @@
 # ghost-camera
+
+A free camera for Minecraft 26.3 (Fabric), made for filming runs in minigame maps. Your body stays where it is and is never moved by the camera.
+
+With the mod on the server too, players can make **zones**. The camera can go to a zone from any distance in the same dimension, without loading chunks, waking spawners or being heard. On a server without it, the camera still works around your body.
+
+The mod is not finished. To build or test it, see [docs/dev-setup.md](docs/dev-setup.md).
+
+## Keys
+
+All can be changed under "Ghost Camera" in Controls.
+
+| Key | What it does |
+|---|---|
+| F6 | Camera on or off |
+| J | Go to a saved camera, a player, a mob or a zone; also opens the settings |
+| ] and [ | Follow the next or previous player |
+| B | How a target is followed: chase, orbit, look at, first person |
+| K | Save this shot as a camera |
+| 1 to 9 | Go to that saved camera, while the camera is on |
+| *not set* | Clean View: hides the mod's texts |
+| *not set* | Camera Settings |
+
+You fly with your normal movement keys: jump is up, sneak is down, sprint is three times as fast. The wheel changes the speed, or the distance to a target in chase and orbit. Moving ends following, except in look at.
+
+## Settings
+
+Changes count at once. They are kept in `config/ghostcam-client.json`, and saved cameras in `config/ghostcam/cameras`, one file per server or world. A file with a mistake is copied before it is replaced.
+
+| Setting | In the file | Range | Default |
+|---|---|---|---|
+| Start Speed: how fast you fly until you use the wheel | `startSpeed` | 1 to 100 blocks a second | 10 |
+| Glide to Cameras: move to a saved camera instead of cutting to it | `glide` | on or off | off |
+| Glide Time | `glideSeconds` | 0.5 to 10 seconds | 1.5 |
+| Follow Distance: how far from a target you are until you use the wheel | `followDistance` | 2 to 32 blocks | 5 |
+| Smoothing: how softly the camera flies and follows | `smoothing` | 0 (off) to 3 | 1 (100%) |
+
+A glide becomes a cut when the way there leads through a place your game has not loaded.

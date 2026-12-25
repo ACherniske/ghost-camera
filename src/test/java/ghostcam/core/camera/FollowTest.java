@@ -72,6 +72,35 @@ class FollowTest {
 	}
 
 	@Test
+	void newStartDistanceCountsAtOnce() {
+		follow.setStartDistance(10);
+		settle(FollowMode.ORBIT, STILL);
+		assertEquals(10, distance(EYES, pose.pos()), 0.01);
+		follow.zoom(1);
+		// Another setting was changed, not this one.
+		follow.setStartDistance(10);
+		settle(FollowMode.ORBIT, STILL);
+		assertEquals(10 / 1.2, distance(EYES, pose.pos()), 0.01);
+	}
+
+	@Test
+	void smoothingSetsHowFarTheCameraTrails() {
+		follow.setSmoothing(2);
+		settle(FollowMode.CHASE, STILL);
+		run(FollowMode.CHASE, 3, 60, OPEN, t -> new Target(new Pos(100, 70, -40 + 6 * t), 0, 0));
+		// 6 blocks a second, 0.3 seconds behind.
+		assertAt(new Pos(100, 71.5, -45 + 18 - 1.8), pose.pos(), 0.01);
+	}
+
+	@Test
+	void withoutSmoothingTheCameraKeepsUp() {
+		follow.setSmoothing(0);
+		settle(FollowMode.CHASE, STILL);
+		pose = follow.frame(FollowMode.CHASE, pose, new Target(new Pos(100, 70, -38), 90, 0), 0.01, OPEN);
+		assertAt(new Pos(105, 71.5, -38), pose.pos(), 0.01);
+	}
+
+	@Test
 	void turningTargetIsSwungAround() {
 		settle(FollowMode.CHASE, STILL);
 		for (int i = 0; i < 60; i++) {

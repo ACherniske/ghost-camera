@@ -10,20 +10,22 @@ import org.jspecify.annotations.Nullable;
  * end at the zone edge, which brings the camera closer and keeps the target in the middle.
  */
 public final class Follow {
-	private static final double START_DISTANCE = 5;
-	private static final double MIN_DISTANCE = 2;
-	private static final double MAX_DISTANCE = 32;
+	public static final double MIN_DISTANCE = 2;
+	public static final double MAX_DISTANCE = 32;
 	private static final double NOTCH = 1.2;
 	/** How far above the eyes a chase sits. */
 	private static final double CHASE_HEIGHT = 1.5;
-	/** Seconds in which position and rotation cover about 63% of the way. */
+	/** Seconds in which position and rotation cover about 63% of the way, with normal smoothing. */
 	private static final double POSITION_EASE = 0.15;
 	private static final double ROTATION_EASE = 0.1;
 	/** A target that moves further than this between frames was teleported. */
 	private static final double JUMP = 8;
 	private static final double WALL_GAP = 0.3;
 
-	private double distance = START_DISTANCE;
+	private double startDistance = ClientSettings.DEFAULTS.followDistance();
+	private double distance = startDistance;
+	private double positionEase = POSITION_EASE;
+	private double rotationEase = ROTATION_EASE;
 	private double orbitYaw;
 	private double orbitPitch;
 
@@ -84,13 +86,13 @@ public final class Follow {
 				radius = distance(current.pos(), lastEyes);
 			}
 			anchor = new Pos(
-					ease(anchor.x(), lastEyes.x(), eyes.x(), seconds, POSITION_EASE),
-					ease(anchor.y(), lastEyes.y(), eyes.y(), seconds, POSITION_EASE),
-					ease(anchor.z(), lastEyes.z(), eyes.z(), seconds, POSITION_EASE));
-			radius = ease(radius, wantedRadius, wantedRadius, seconds, POSITION_EASE);
+					ease(anchor.x(), lastEyes.x(), eyes.x(), seconds, positionEase),
+					ease(anchor.y(), lastEyes.y(), eyes.y(), seconds, positionEase),
+					ease(anchor.z(), lastEyes.z(), eyes.z(), seconds, positionEase));
+			radius = ease(radius, wantedRadius, wantedRadius, seconds, positionEase);
 		}
 		double easedYaw = cut ? yaw : easeAngle(current.yaw(), lastYaw, yaw, seconds);
-		double easedPitch = cut ? pitch : ease(current.pitch(), lastPitch, pitch, seconds, ROTATION_EASE);
+		double easedPitch = cut ? pitch : ease(current.pitch(), lastPitch, pitch, seconds, rotationEase);
 		lastMode = mode;
 		lastEyes = eyes;
 		lastYaw = yaw;
@@ -113,6 +115,20 @@ public final class Follow {
 	/** Changes the distance by scroll-wheel notches; positive is closer. */
 	public void zoom(int notches) {
 		distance = Math.clamp(distance * Math.pow(NOTCH, -notches), MIN_DISTANCE, MAX_DISTANCE);
+	}
+
+	/** Follows at this distance from now on, unless it was the start distance already: then the wheel may have changed it since. */
+	public void setStartDistance(double startDistance) {
+		if (startDistance != this.startDistance) {
+			this.startDistance = startDistance;
+			distance = startDistance;
+		}
+	}
+
+	/** 1 is normal, 0 keeps up with every move at once. */
+	public void setSmoothing(double smoothing) {
+		positionEase = POSITION_EASE * smoothing;
+		rotationEase = ROTATION_EASE * smoothing;
 	}
 
 	/** Forgets the target, so the next frame is a cut. The distance stays. */
@@ -156,9 +172,9 @@ public final class Follow {
 	}
 
 	/** As {@link #ease}, the short way round. */
-	private static double easeAngle(double value, double before, double now, double seconds) {
+	private double easeAngle(double value, double before, double now, double seconds) {
 		double from = value - Math.IEEEremainder(value - before, 360);
-		return ease(value, from, from + Math.IEEEremainder(now - before, 360), seconds, ROTATION_EASE);
+		return ease(value, from, from + Math.IEEEremainder(now - before, 360), seconds, rotationEase);
 	}
 
 	/**

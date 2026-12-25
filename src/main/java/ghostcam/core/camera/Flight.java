@@ -8,15 +8,16 @@ import ghostcam.core.geom.Pos;
  * the caller limits the result with {@link ZoneBounds}.
  */
 public final class Flight {
-	private static final double START_SPEED = 10;
-	private static final double MIN_SPEED = 1;
-	private static final double MAX_SPEED = 100;
+	public static final double MIN_SPEED = 1;
+	public static final double MAX_SPEED = 100;
 	private static final double NOTCH = 1.2;
 	private static final double FAST = 3;
-	/** Seconds in which velocity covers about 63% of the way to its target. */
+	/** Seconds in which velocity covers about 63% of the way to its target, with normal smoothing. */
 	private static final double EASE = 0.1;
 
-	private double speed = START_SPEED;
+	private double startSpeed = ClientSettings.DEFAULTS.startSpeed();
+	private double speed = startSpeed;
+	private double ease = EASE;
 	private double vx;
 	private double vy;
 	private double vz;
@@ -37,8 +38,8 @@ public final class Flight {
 		double tz = (in.forward() * cos + in.left() * sin) * target;
 
 		// Exact integral of the easing, so frame rate does not matter.
-		double left = Math.exp(-seconds / EASE);
-		double eased = EASE * (1 - left);
+		double left = ease == 0 ? 0 : Math.exp(-seconds / ease);
+		double eased = ease * (1 - left);
 		var to = new Pos(
 				from.pos().x() + tx * seconds + (vx - tx) * eased,
 				from.pos().y() + ty * seconds + (vy - ty) * eased,
@@ -47,6 +48,19 @@ public final class Flight {
 		vy = ty + (vy - ty) * left;
 		vz = tz + (vz - tz) * left;
 		return to;
+	}
+
+	/** Flies at this speed from now on, unless it was the start speed already: then the wheel may have changed it since. */
+	public void setStartSpeed(double startSpeed) {
+		if (startSpeed != this.startSpeed) {
+			this.startSpeed = startSpeed;
+			speed = startSpeed;
+		}
+	}
+
+	/** 1 is normal, 0 starts and stops at once. */
+	public void setSmoothing(double smoothing) {
+		ease = EASE * smoothing;
 	}
 
 	/** Forgets all motion, for cuts and jumps. */

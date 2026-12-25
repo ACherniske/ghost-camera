@@ -5,6 +5,7 @@ import ghostcam.client.target.Targets;
 import ghostcam.client.ui.CameraHud;
 import ghostcam.client.ui.NameScreen;
 import ghostcam.client.ui.PickerScreen;
+import ghostcam.client.ui.SettingsScreen;
 import java.util.HashSet;
 import java.util.Set;
 import net.fabricmc.fabric.api.client.keymapping.v1.KeyMappingHelper;
@@ -38,6 +39,9 @@ public final class Keys {
 
 	public static final KeyMapping CLEAN_VIEW = KeyMappingHelper.registerKeyMapping(
 			new KeyMapping("key.ghostcam.clean_view", InputConstants.UNKNOWN.getValue(), CATEGORY));
+
+	public static final KeyMapping SETTINGS = KeyMappingHelper.registerKeyMapping(
+			new KeyMapping("key.ghostcam.settings", InputConstants.UNKNOWN.getValue(), CATEGORY));
 
 	/** The keys that were down at the last tick. */
 	private static final Set<KeyMapping> HELD = new HashSet<>();
@@ -73,6 +77,9 @@ public final class Keys {
 		}
 		if (pressed(CLEAN_VIEW)) {
 			CameraHud.get().toggleCleanView();
+		}
+		if (pressed(SETTINGS)) {
+			Minecraft.getInstance().gui.setScreen(new SettingsScreen(null));
 		}
 		if (pressed(SAVE_CAMERA)) {
 			saveCamera(rig);

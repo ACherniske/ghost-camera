@@ -140,7 +140,7 @@ public class FollowClientTests implements FabricClientGameTest {
 		context.setScreen(() -> null);
 		context.runOnClient(mc -> {
 			CameraRig rig = CameraRig.get();
-			rig.setGliding(false);
+			ClientTestKit.glide(false);
 			// The mode outlives the target.
 			for (int i = 0; i < 4 && rig.target().isPresent() && rig.mode() != FollowMode.CHASE; i++) {
 				rig.nextMode();
@@ -826,7 +826,7 @@ public class FollowClientTests implements FabricClientGameTest {
 		context.waitTicks(10);
 		Vec3 to = start.add(10, 6, 12);
 		context.runOnClient(mc -> {
-			CameraRig.get().setGliding(true);
+			ClientTestKit.glide(true);
 			CameraRig.get().goTo(new Saved(1, Level.OVERWORLD.identifier().toString(),
 					new Camera("1", "side", new Pos(to.x, to.y, to.z), 0, -60, null, CameraKind.LOOK_AT_TARGET)));
 		});

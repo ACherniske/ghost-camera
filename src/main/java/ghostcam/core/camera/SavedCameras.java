@@ -15,7 +15,6 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
-import java.nio.file.StandardCopyOption;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.util.ArrayList;
@@ -80,7 +79,7 @@ public final class SavedCameras {
 		}
 		String kept;
 		try {
-			kept = "The old file is kept as " + backUp(file).getFileName();
+			kept = "The old file is kept as " + PlayerFile.backUp(file).getFileName();
 		} catch (IOException e) {
 			cameras.fileIsPrecious = true;
 			kept = "It could not be copied, so nothing will be saved";
@@ -123,23 +122,6 @@ public final class SavedCameras {
 		return new Saved(number, o.get("dimension").getAsString(), camera);
 	}
 
-	/** Copies the file next to itself, unless an earlier copy has the same bytes. */
-	private static Path backUp(Path file) throws IOException {
-		if (!Files.isRegularFile(file)) {
-			throw new IOException("not a file: " + file);
-		}
-		for (int i = 1; ; i++) {
-			Path copy = file.resolveSibling(file.getFileName() + ".broken" + (i == 1 ? "" : i));
-			if (!Files.exists(copy)) {
-				return Files.copy(file, copy);
-			}
-			if (Files.mismatch(file, copy) < 0) {
-				return copy;
-			}
-		}
-	}
-
-	/** Writes a second file and swaps it in, so a crash never leaves half a file. */
 	public void save(Path file) throws IOException {
 		if (fileIsPrecious) {
 			throw new IOException(file + " could not be read or copied, and is left alone");
@@ -155,10 +137,7 @@ public final class SavedCameras {
 			cameras.add(o);
 		}
 		root.add("cameras", cameras);
-		Files.createDirectories(file.getParent());
-		Path next = file.resolveSibling(file.getFileName() + ".tmp");
-		Files.writeString(next, GSON.toJson(root) + "\n");
-		Files.move(next, file, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
+		PlayerFile.write(file, GSON.toJson(root) + "\n");
 	}
 
 	/** The number the next camera gets, or empty if all are used. */
