@@ -18,6 +18,15 @@ abstract class LocalPlayerMixin {
 		throw new AssertionError();
 	}
 
+	/** The server reports a sprint back to its player. Late, that would start it again, and so on without end. */
+	@Inject(method = "sendChanges", at = @At("HEAD"))
+	private void ghostcam$noSprintWithoutKeys(CallbackInfo ci) {
+		LocalPlayer body = (LocalPlayer) (Object) this;
+		if (CameraRig.get().active() && body.isSprinting()) {
+			body.setSprinting(false);
+		}
+	}
+
 	/** Minecraft sends the position only while the body is the camera. */
 	@ModifyExpressionValue(method = "sendPosition", at = @At(value = "INVOKE", target = "Lnet/minecraft/client/player/LocalPlayer;isControlledCamera()Z"))
 	private boolean ghostcam$keepSending(boolean controlled) {

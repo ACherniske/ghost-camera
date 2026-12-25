@@ -66,6 +66,7 @@ public class BodyClientTests implements FabricClientGameTest {
 			kit.test("bodyIsHeldUntilItsGroundReturns", this::bodyIsHeldUntilItsGroundReturns, this::reset);
 			kit.test("bodyOnAChunkBorderIsHeld", this::bodyOnAChunkBorderIsHeld, this::reset);
 			kit.test("heldBodyLetsGoOfSneakAndSprint", this::heldBodyLetsGoOfSneakAndSprint, this::reset);
+			kit.test("lateSprintReportDoesNotRestartIt", this::lateSprintReportDoesNotRestartIt, this::reset);
 			kit.test("midAirIsNotSafeToHold", this::midAirIsNotSafeToHold, this::reset);
 			kit.test("deathTurnsCameraOff", this::deathTurnsCameraOff, this::respawnAndReset);
 			kit.test("dimensionChangeTurnsCameraOff", this::dimensionChangeTurnsCameraOff, this::reset);
@@ -421,6 +422,30 @@ public class BodyClientTests implements FabricClientGameTest {
 		var sent = context.computeOnClient(mc -> PacketProbe.sprints());
 		check(sent.equals(List.of(Action.START_SPRINTING, Action.STOP_SPRINTING)), "sprint started and stopped, was " + sent);
 		check(!sprints, "the server knows that the sprint is over");
+	}
+
+	/** The server reports a sprint back to its player, which may arrive after the camera has ended it. */
+	private void lateSprintReportDoesNotRestartIt() {
+		for (int ticks = 0; ticks < 4; ticks++) {
+			view(start);
+			context.runOnClient(mc -> CameraRig.get().turnOff());
+			context.waitTicks(10);
+			context.runOnClient(mc -> {
+				mc.player.setSprinting(true);
+				mc.player.sendChanges();
+			});
+			if (ticks > 0) {
+				context.waitTicks(ticks);
+			}
+			context.runOnClient(mc -> {
+				PacketProbe.clear();
+				CameraRig.get().turnOn();
+			});
+			context.waitTicks(20);
+			var sent = context.computeOnClient(mc -> PacketProbe.sprints());
+			check(!sent.contains(Action.START_SPRINTING), "no new sprint " + ticks + " ticks after it began, was " + sent);
+			check(!onServer(ServerPlayer::isSprinting), "the server knows that the sprint is over");
+		}
 	}
 
 	private boolean safe() {
