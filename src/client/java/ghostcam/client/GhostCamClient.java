@@ -4,6 +4,7 @@ import ghostcam.client.camera.CameraFile;
 import ghostcam.client.camera.CameraRig;
 import ghostcam.client.camera.Keys;
 import ghostcam.client.camera.SettingsFile;
+import ghostcam.client.director.AutoDirector;
 import ghostcam.client.ui.CameraHud;
 import ghostcam.client.view.GhostView;
 import net.fabricmc.api.ClientModInitializer;
@@ -19,6 +20,7 @@ public class GhostCamClient implements ClientModInitializer {
 		CameraHud.register();
 		ClientTickEvents.END_CLIENT_TICK.register(client -> {
 			Keys.tick();
+			AutoDirector.get().tick();
 			CameraRig.get().tick();
 			GhostView.get().tick();
 			CameraHud.get().tick();

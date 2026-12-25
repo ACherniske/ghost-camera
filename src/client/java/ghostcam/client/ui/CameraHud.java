@@ -1,6 +1,7 @@
 package ghostcam.client.ui;
 
 import ghostcam.client.camera.CameraRig;
+import ghostcam.client.director.AutoDirector;
 import ghostcam.client.target.Targets;
 import ghostcam.client.view.GhostView;
 import ghostcam.core.camera.FollowMode;
@@ -108,7 +109,8 @@ public final class CameraHud {
 		}
 		CameraRig rig = CameraRig.get();
 		Font font = Minecraft.getInstance().font;
-		int y = line(graphics, font, shot(rig), MARGIN, rig.targetLost() ? YELLOW : WHITE);
+		Component shot = AutoDirector.get().on() ? Component.translatable("ghostcam.hud.director", shot(rig)) : shot(rig);
+		int y = line(graphics, font, shot, MARGIN, rig.targetLost() ? YELLOW : WHITE);
 		var zone = GhostView.get().state().viewing();
 		if (zone.isPresent()) {
 			y = line(graphics, font, Component.translatable("ghostcam.hud.zone", zone.get().name()), y, WHITE);
