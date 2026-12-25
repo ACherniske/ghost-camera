@@ -24,7 +24,8 @@ public final class Follow {
 	private static final double STYLE_EASE = 0.6;
 	/** A target that moves further than this between frames was teleported. */
 	private static final double JUMP = 8;
-	private static final double WALL_GAP = 0.3;
+	/** How far the camera keeps off a wall. */
+	public static final double WALL_GAP = 0.3;
 
 	private double startDistance = ClientSettings.DEFAULTS.followDistance();
 	private double distance = startDistance;

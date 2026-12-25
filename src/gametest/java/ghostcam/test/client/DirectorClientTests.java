@@ -82,6 +82,10 @@ public class DirectorClientTests implements FabricClientGameTest {
 			kit.test("openChestHidesTheMob", this::openChestHidesTheMob, this::reset);
 			kit.test("mobThatWasSeenIsNoSurprise", this::mobThatWasSeenIsNoSurprise, this::reset);
 			kit.test("surpriseInANookIsTheMobsView", this::surpriseInANookIsTheMobsView, this::reset);
+			kit.test("noShotFromInsideAWall", this::noShotFromInsideAWall, this::reset);
+			kit.test("nobodyStandsInAShot", this::nobodyStandsInAShot, this::reset);
+			kit.test("farCameraIsNoShot", this::farCameraIsNoShot, this::reset);
+			kit.test("shotIsLeftWhenWallsCloseIn", this::shotIsLeftWhenWallsCloseIn, this::reset);
 			kit.test("lostTargetIsHeldThenTheNextPlayer", this::lostTargetIsHeldThenTheNextPlayer, this::reset);
 		});
 		kit.finish();
@@ -446,6 +450,114 @@ public class DirectorClientTests implements FabricClientGameTest {
 			check(kind() == Shot.Kind.HUNTER, "the first cut is to the beast, was " + kind());
 			context.waitTicks(2);
 			check(followed().equals("Beast") && subject().equals("alice"), "the beast's view of alice, was " + followed());
+		} finally {
+			command(walls + "air");
+		}
+	}
+
+	private double cameraDistance(String name) {
+		return context.computeOnClient(mc -> {
+			Pos at = CameraRig.get().pose().pos();
+			return entity(mc, name).orElseThrow().getEyePosition().distanceTo(new Vec3(at.x(), at.y(), at.z()));
+		});
+	}
+
+	/** Has the director pick this many shots, and looks at each once it stands. */
+	private void eachShot(int shots, java.util.function.Consumer<Shot> look) {
+		for (int i = 0; i < shots; i++) {
+			int seed = i;
+			context.runOnClient(mc -> {
+				AutoDirector.get().toggle();
+				AutoDirector.get().setRandomForTest(new Random(seed));
+				AutoDirector.get().toggle();
+			});
+			context.waitTicks(2);
+			look.accept(context.computeOnClient(mc -> AutoDirector.get().shot().orElseThrow()));
+		}
+	}
+
+	private static boolean fromOutside(Shot shot) {
+		return shot.kind() == Shot.Kind.CHASE || shot.kind() == Shot.Kind.SIDE || shot.kind() == Shot.Kind.ORBIT;
+	}
+
+	private void noShotFromInsideAWall() {
+		String walls = "fill ~-2 ~ ~2 ~2 ~4 ~30 ";
+		command(walls + "stone");
+		command("fill ~-1 ~ ~2 ~1 ~3 ~30 air");
+		try {
+			summon("pig", "Hamlet", start.add(0, 0, 16), 0);
+			film("Hamlet");
+			var kinds = new HashSet<Shot.Kind>();
+			eachShot(40, shot -> {
+				kinds.add(shot.kind());
+				double wanted = shot.kind() == Shot.Kind.ORBIT ? shot.distance() : Math.hypot(shot.distance(), shot.height());
+				check(!fromOutside(shot) || cameraDistance("Hamlet") >= wanted * 0.69, shot + " has room, was " + cameraDistance("Hamlet"));
+			});
+			check(kinds.contains(Shot.Kind.CHASE), "still a chase at times, were " + kinds);
+		} finally {
+			command(walls + "air");
+		}
+	}
+
+	private void nobodyStandsInAShot() {
+		summon("pig", "Hamlet", start.add(0, 0, 16), 0);
+		summon("ravager", "Beast", start.add(0, 0, 13), 0);
+		film("Hamlet");
+		var kinds = new HashSet<Shot.Kind>();
+		eachShot(40, shot -> {
+			kinds.add(shot.kind());
+			boolean covered = context.computeOnClient(mc -> {
+				Pos at = CameraRig.get().pose().pos();
+				var beast = entity(mc, "Beast").orElseThrow().getBoundingBox();
+				return beast.clip(new Vec3(at.x(), at.y(), at.z()), entity(mc, "Hamlet").orElseThrow().getEyePosition()).isPresent();
+			});
+			check(!fromOutside(shot) || !covered, "the beast is not in " + shot);
+		});
+		check(kinds.contains(Shot.Kind.ORBIT), "from the other side, were " + kinds);
+	}
+
+	private void farCameraIsNoShot() {
+		summon("pig", "Hamlet", start.add(0, 0, 10), 0);
+		saveCamera("far", start.add(25, 8, 10));
+		saveCamera("near", start.add(6, 4, 10));
+		film("Hamlet");
+		var used = new HashSet<Integer>();
+		eachShot(40, shot -> {
+			if (shot.kind() == Shot.Kind.CAMERA) {
+				used.add(shot.camera());
+			}
+		});
+		check(used.equals(Set.of(2)), "only the near one, were " + used);
+	}
+
+	private void saveCamera(String name, Vec3 at) {
+		context.runOnClient(mc -> CameraFile.get().cameras().add(name, mc.level.dimension().identifier().toString(),
+				new CameraPose(new Pos(at.x, at.y, at.z), 0, 0), 70.0, CameraKind.FIXED));
+	}
+
+	private void shotIsLeftWhenWallsCloseIn() {
+		summon("pig", "Hamlet", start.add(0, 0, 16), 0);
+		film("Hamlet");
+		int[] seed = {0};
+		while (!fromOutside(context.computeOnClient(mc -> AutoDirector.get().shot().orElseThrow()))) {
+			context.runOnClient(mc -> {
+				AutoDirector.get().toggle();
+				AutoDirector.get().setRandomForTest(new Random(seed[0]++));
+				AutoDirector.get().toggle();
+			});
+			context.waitTicks(2);
+		}
+		Shot before = context.computeOnClient(mc -> AutoDirector.get().shot().orElseThrow());
+		String walls = "fill ~-2 ~ ~14 ~2 ~4 ~18 ";
+		command(walls + "stone");
+		command("fill ~-1 ~ ~15 ~1 ~3 ~17 air");
+		try {
+			// Calm shots last 5 seconds or more.
+			context.waitTicks(30);
+			check(context.computeOnClient(mc -> AutoDirector.get().shot().orElseThrow() != before), "left soon");
+			context.waitTicks(2);
+			boolean soon = context.computeOnClient(mc -> !fromOutside(AutoDirector.get().shot().orElseThrow()) || AutoDirector.get().shot().orElseThrow().distance() < 4);
+			check(soon, "something that fits, was " + context.computeOnClient(mc -> AutoDirector.get().shot().orElseThrow()));
 		} finally {
 			command(walls + "air");
 		}

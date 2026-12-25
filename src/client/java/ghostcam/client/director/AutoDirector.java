@@ -4,8 +4,10 @@ import ghostcam.client.camera.CameraFile;
 import ghostcam.client.camera.CameraRig;
 import ghostcam.client.target.Targets;
 import ghostcam.client.view.GhostView;
+import ghostcam.core.camera.Follow;
 import ghostcam.core.director.Ambush;
 import ghostcam.core.director.Danger;
+import ghostcam.core.director.Framing;
 import ghostcam.core.director.Shot;
 import ghostcam.core.director.ShotPicker;
 import ghostcam.core.director.Situation;
@@ -28,6 +30,7 @@ import net.minecraft.world.level.ClipContext;
 import net.minecraft.world.level.block.BarrelBlock;
 import net.minecraft.world.level.block.entity.LidBlockEntity;
 import net.minecraft.world.level.block.entity.ShulkerBoxBlockEntity;
+import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.HitResult;
 import net.minecraft.world.phys.Vec3;
@@ -42,11 +45,16 @@ public final class AutoDirector {
 	private static final double CAMERA_FAR = 48;
 	/** A wall that pushes the camera this close to the eyes leaves nothing to see. */
 	private static final double CRAMPED = 1;
+	/** How near the line of sight, and how near the camera itself, somebody else is in the way. */
+	private static final double BESIDE = 0.2;
+	private static final double BY_THE_LENS = 1;
 	/** How far a hunter may fall back in its own shot. */
 	private static final double HUNTER_FAR = 24;
 	/** How far away a target notices a mob, and how far away it can open a chest. */
 	private static final double NOTICED = 32;
 	private static final double REACH = 5;
+	/** The height of a player. Anything smaller is seen well enough from as near. */
+	private static final double PLAYER = 1.8;
 	/** Seconds a lost target is waited for. */
 	private static final double PATIENCE = 5;
 	/** How much of the old speed is kept each tick, so that one short stop does not count. */
@@ -162,7 +170,7 @@ public final class AutoDirector {
 		}
 		lastSeen = now();
 		Situation situation = look(rig);
-		Shot next = picker.step(situation, now());
+		Shot next = picker.step(situation, now(), s -> good(s, subject));
 		if (next != shot) {
 			show(rig, next);
 		}
@@ -298,7 +306,7 @@ public final class AutoDirector {
 	}
 
 	private void offer(int number, Camera camera, Entity target) {
-		if (sees(camera.pos(), target, CAMERA_NEAR)) {
+		if (sees(camera.pos(), target, CAMERA_NEAR) && Framing.big(part(camera.pos(), camera.fov(), target))) {
 			cameras.put(number, camera);
 		}
 	}
@@ -309,13 +317,59 @@ public final class AutoDirector {
 		return from.distanceTo(eyes) <= range && GhostView.get().shows(camera, pos(eyes)) && clear(from, eyes, target);
 	}
 
+	private static double part(Pos camera, double fov, Entity target) {
+		return Framing.part(Math.max(target.getBbHeight(), PLAYER), Math.max(vec(camera).distanceTo(target.getEyePosition()), 0.1), fov);
+	}
+
+	private static Vec3 vec(Pos at) {
+		return new Vec3(at.x(), at.y(), at.z());
+	}
+
+	/** Whether the shot would show the target well if it began now. */
+	private boolean good(Shot shot, Entity target) {
+		return switch (shot.kind()) {
+			case CAMERA -> !covered(cameras.get(shot.camera()).pos(), target);
+			case HUNTER -> hunter != null && clear(hunter.getEyePosition(), target.getEyePosition(), target);
+			case FIRST_PERSON -> !looksIntoAChest(target);
+			case CHASE, SIDE, ORBIT -> {
+				Pos eyes = pos(target.getEyePosition());
+				Pos at = Framing.place(shot, eyes, target.getViewYRot(1));
+				yield Framing.roomy(clearDistance(target, eyes, at), Framing.distance(shot)) && !covered(at, target);
+			}
+			case SURPRISE -> true;
+		};
+	}
+
+	/** How far walls and the zone's edge let a camera go from the eyes. */
+	private static double clearDistance(Entity target, Pos eyes, Pos at) {
+		Vec3 from = vec(eyes);
+		// As the camera itself, which keeps off the wall.
+		Vec3 past = vec(at).add(vec(at).subtract(from).normalize().scale(Follow.WALL_GAP));
+		var hit = target.level().clip(new ClipContext(from, past, ClipContext.Block.VISUAL, ClipContext.Fluid.NONE, target));
+		return Math.min(hit.getLocation().distanceTo(from), GhostView.get().reach(eyes, pos(past))) - Follow.WALL_GAP;
+	}
+
+	/** Whether somebody else is before the target or right before the camera. */
+	private static boolean covered(Pos camera, Entity target) {
+		Vec3 from = vec(camera);
+		Vec3 eyes = target.getEyePosition();
+		for (Entity other : target.level().getEntities(target, new AABB(from, eyes).inflate(BY_THE_LENS), e -> e instanceof LivingEntity && Targets.canFollow(e))) {
+			AABB box = other.getBoundingBox();
+			if (box.inflate(BY_THE_LENS).contains(from) || box.inflate(BESIDE).clip(from, eyes).isPresent()) {
+				return true;
+			}
+		}
+		return false;
+	}
+
 	private boolean spoiled(CameraRig rig, Entity target) {
 		Pos camera = rig.pose().pos();
 		return switch (shot.kind()) {
-			case CAMERA -> !sees(camera, target, CAMERA_FAR);
-			case HUNTER -> rig.targetLost() || hunter == null || hunter.distanceTo(target) > HUNTER_FAR;
+			case CAMERA -> !sees(camera, target, CAMERA_FAR) || Framing.lost(part(camera, rig.fov(), target)) || covered(camera, target);
+			case HUNTER -> rig.targetLost() || hunter == null || hunter.distanceTo(target) > HUNTER_FAR
+					|| !clear(hunter.getEyePosition(), target.getEyePosition(), target);
 			case FIRST_PERSON -> false;
-			case CHASE, SIDE, ORBIT -> cramped(camera, target);
+			case CHASE, SIDE, ORBIT -> Framing.squeezed(vec(camera).distanceTo(target.getEyePosition()), Framing.distance(shot)) || covered(camera, target);
 			case SURPRISE -> cramped(camera, target) || hunter == null || !Targets.canFollow(hunter) || hunter.distanceTo(target) > HUNTER_FAR;
 		};
 	}

@@ -182,6 +182,36 @@ class ShotPickerTest {
 	}
 
 	@Test
+	void badShotsAreNotShown() {
+		for (var situation : List.of(RUNNING, STANDING, HUNTED)) {
+			var picker = new ShotPicker(new Random(12));
+			for (double t = 0; t < 900; t += TICK) {
+				Shot shot = picker.step(situation, t, s -> s.kind() != Kind.CHASE || s.distance() < 4);
+				assertTrue(shot.kind() != Kind.CHASE || shot.distance() < 4, "was " + shot);
+			}
+		}
+	}
+
+	@Test
+	void whenNothingIsGoodTheEyesAreAndThenACloseChase() {
+		var picker = new ShotPicker(new Random(12));
+		Shot first = picker.step(RUNNING, 0, s -> false);
+		assertEquals(Kind.FIRST_PERSON, first.kind());
+		Shot next = picker.step(RUNNING, 10, s -> false);
+		assertEquals(Kind.CHASE, next.kind());
+		assertEquals(0, next.yawOffset());
+		assertEquals(3.5, next.distance());
+		assertTrue(next.seconds() >= 5 && next.seconds() <= 9, "was " + next.seconds());
+	}
+
+	@Test
+	void surpriseIsNotTriedAgain() {
+		var picker = new ShotPicker(new Random(5));
+		picker.step(STANDING, 10);
+		assertEquals(Kind.SURPRISE, picker.step(surprised(20.0), 11, s -> false).kind());
+	}
+
+	@Test
 	void newTargetIsANewShot() {
 		var picker = new ShotPicker(new Random(9));
 		Shot shot = picker.step(RUNNING, 0);
