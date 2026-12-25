@@ -43,7 +43,7 @@ abstract class CameraMixin {
 	private void ghostcam$placeAtRig(float partialTicks, CallbackInfo ci) {
 		CameraRig rig = CameraRig.get();
 		if (rig.active()) {
-			var pose = rig.pose();
+			var pose = rig.picture();
 			setRotation(pose.yaw(), pose.pitch());
 			setPosition(pose.pos().x(), pose.pos().y(), pose.pos().z());
 			detached = false;
@@ -54,7 +54,7 @@ abstract class CameraMixin {
 	@ModifyArg(method = "calculateFov", at = @At(value = "INVOKE", target = "Lnet/minecraft/client/Camera;modifyFovBasedOnDeathOrFluid(FF)F"), index = 1)
 	private float ghostcam$fovOfTheShot(float fov) {
 		CameraRig rig = CameraRig.get();
-		return rig.hasOwnFov() ? (float) rig.fov() : fov;
+		return rig.hasOwnFov() ? (float) rig.pictureFov() : fov;
 	}
 
 	/** Blindness and darkness also take the sky. The camera's own entity has no effects. */

@@ -4,6 +4,7 @@ import ghostcam.client.camera.SettingsFile;
 import ghostcam.core.camera.ClientSettings;
 import ghostcam.core.camera.Flight;
 import ghostcam.core.camera.Follow;
+import java.util.Locale;
 import java.util.function.BiFunction;
 import java.util.function.DoubleFunction;
 import net.minecraft.client.gui.components.AbstractSliderButton;
@@ -24,13 +25,20 @@ public class SettingsScreen extends Screen {
 	private static final int TOP = 32;
 
 	private final @Nullable Screen parent;
+	/** Whether this is the second page, about the director's picture. */
+	private final boolean picture;
 	/** What is in the file. */
 	private ClientSettings saved = SettingsFile.get().settings();
 
 	/** {@code parent} is shown afterwards; null for the game. */
 	public SettingsScreen(@Nullable Screen parent) {
-		super(Component.translatable("ghostcam.settings.title"));
+		this(parent, false);
+	}
+
+	private SettingsScreen(@Nullable Screen parent, boolean picture) {
+		super(Component.translatable(picture ? "ghostcam.settings.picture" : "ghostcam.settings.title"));
 		this.parent = parent;
+		this.picture = picture;
 	}
 
 	@Override
@@ -38,6 +46,17 @@ public class SettingsScreen extends Screen {
 		ClientSettings now = SettingsFile.get().settings();
 		int left = (width - WIDTH) / 2;
 		addRenderableWidget(new StringWidget((width - font.width(title)) / 2, TITLE_Y, font.width(title), font.lineHeight, title, font));
+		if (picture) {
+			addRenderableWidget(new Slider(0, "camera_motion", 0, ClientSettings.MAX_CAMERA_MOTION, 0.1, now.cameraMotion(), SettingsScreen::percent, ClientSettings::withCameraMotion));
+			addRenderableWidget(CycleButton.onOffBuilder(now.playerInfo()).create(left, TOP + ROW, WIDTH, HEIGHT, Component.translatable("ghostcam.settings.player_info"),
+					(button, on) -> change(SettingsFile.get().settings().withPlayerInfo(on))));
+			addRenderableWidget(CycleButton.onOffBuilder(now.cinemaBars()).create(left, TOP + 2 * ROW, WIDTH, HEIGHT, Component.translatable("ghostcam.settings.cinema_bars"),
+					(button, on) -> change(SettingsFile.get().settings().withCinemaBars(on))));
+			addRenderableWidget(CycleButton.builder(SettingsScreen::name, now.look()).withValues(ClientSettings.Look.values()).create(left, TOP + 3 * ROW, WIDTH, HEIGHT,
+					Component.translatable("ghostcam.settings.look"), (button, look) -> change(SettingsFile.get().settings().withLook(look))));
+			addRenderableWidget(Button.builder(CommonComponents.GUI_DONE, b -> onClose()).bounds(left, TOP + 4 * ROW + 8, WIDTH, HEIGHT).build());
+			return;
+		}
 		addRenderableWidget(new Slider(0, "start_speed", Flight.MIN_SPEED, Flight.MAX_SPEED, 1, now.startSpeed(), SettingsScreen::plain, ClientSettings::withStartSpeed));
 		addRenderableWidget(CycleButton.onOffBuilder(now.glide()).create(left, TOP + ROW, WIDTH, HEIGHT, Component.translatable("ghostcam.settings.glide"),
 				(button, on) -> change(SettingsFile.get().settings().withGlide(on))));
@@ -46,14 +65,24 @@ public class SettingsScreen extends Screen {
 		addRenderableWidget(new Slider(3, "follow_distance", Follow.MIN_DISTANCE, Follow.MAX_DISTANCE, 0.5, now.followDistance(),
 				SettingsScreen::plain, ClientSettings::withFollowDistance));
 		addRenderableWidget(new Slider(4, "smoothing", 0, ClientSettings.MAX_SMOOTHING, 0.1, now.smoothing(),
-				value -> value == 0 ? CommonComponents.OPTION_OFF : Component.literal(Math.round(value * 100) + "%"), ClientSettings::withSmoothing));
+				SettingsScreen::percent, ClientSettings::withSmoothing));
 		addRenderableWidget(CycleButton.onOffBuilder(now.hearTarget()).create(left, TOP + 5 * ROW, WIDTH, HEIGHT, Component.translatable("ghostcam.settings.hear_target"),
 				(button, on) -> change(SettingsFile.get().settings().withHearTarget(on))));
-		addRenderableWidget(Button.builder(CommonComponents.GUI_DONE, b -> onClose()).bounds(left, TOP + 6 * ROW + 8, WIDTH, HEIGHT).build());
+		addRenderableWidget(Button.builder(Component.translatable("ghostcam.settings.picture_open"), b -> minecraft.gui.setScreen(new SettingsScreen(this, true)))
+				.bounds(left, TOP + 6 * ROW, WIDTH, HEIGHT).build());
+		addRenderableWidget(Button.builder(CommonComponents.GUI_DONE, b -> onClose()).bounds(left, TOP + 7 * ROW + 8, WIDTH, HEIGHT).build());
 	}
 
 	private static void change(ClientSettings settings) {
 		SettingsFile.get().set(settings);
+	}
+
+	private static Component name(ClientSettings.Look look) {
+		return Component.translatable("ghostcam.look." + look.name().toLowerCase(Locale.ROOT));
+	}
+
+	private static Component percent(double value) {
+		return value == 0 ? CommonComponents.OPTION_OFF : Component.literal(Math.round(value * 100) + "%");
 	}
 
 	/** With one decimal, if it needs one. */

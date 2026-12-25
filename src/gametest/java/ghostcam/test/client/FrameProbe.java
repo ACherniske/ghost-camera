@@ -2,8 +2,10 @@ package ghostcam.test.client;
 
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.item.Item;
@@ -42,6 +44,8 @@ public final class FrameProbe {
 	public static int effectIcons;
 	/** The texts with a backdrop in the last frame, from the first drawn to the last, with their colours. */
 	public static final Map<String, Integer> texts = new LinkedHashMap<>();
+	/** All texts of the last frame, also those with a backdrop. */
+	public static final Set<String> allTexts = new LinkedHashSet<>();
 	/** Counted up for every jukebox song handed to the sound system. */
 	public static int songs;
 

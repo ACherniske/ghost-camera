@@ -70,7 +70,7 @@ class ShotPickerTest {
 	@Test
 	void everyKindThatFitsIsUsed() {
 		assertEquals(EnumSet.of(Kind.CHASE, Kind.SIDE, Kind.CAMERA, Kind.FIRST_PERSON), kinds(film(2, 900, RUNNING)));
-		assertEquals(EnumSet.of(Kind.CHASE, Kind.ORBIT, Kind.FIRST_PERSON), kinds(film(2, 900, STANDING)));
+		assertEquals(EnumSet.of(Kind.CHASE, Kind.ORBIT, Kind.FIRST_PERSON, Kind.HERO), kinds(film(2, 900, STANDING)));
 		assertEquals(EnumSet.of(Kind.CHASE, Kind.SIDE, Kind.FIRST_PERSON, Kind.HUNTER, Kind.PURSUIT), kinds(film(2, 900, HUNTED)));
 	}
 
@@ -218,9 +218,27 @@ class ShotPickerTest {
 	}
 
 	@Test
+	void newPlaceIsShownFromAbove() {
+		var arrived = new Situation(5, false, false, List.of(), false, null, false, true);
+		var high = film(4, 600, arrived).stream().map(Cut::shot).filter(s -> s.kind() == Kind.HIGH).toList();
+		assertTrue(high.size() > 20, "was " + high.size());
+		high.forEach(s -> assertTrue(s.height() >= 8 && s.distance() >= 11, "was " + s));
+		assertFalse(kinds(film(4, 600, RUNNING)).contains(Kind.HIGH));
+		assertFalse(kinds(film(4, 600, new Situation(5, true, true, List.of(), false, null, false, true))).contains(Kind.HIGH), "not while hunted");
+	}
+
+	@Test
+	void heroIsSeenFromBelowInQuietMoments() {
+		var heroes = film(4, 600, STANDING).stream().map(Cut::shot).filter(s -> s.kind() == Kind.HERO).toList();
+		assertTrue(heroes.size() > 5, "was " + heroes.size());
+		heroes.forEach(s -> assertTrue(s.height() < 0 && Math.abs(s.yawOffset()) > 130, "from low before her, was " + s));
+		assertFalse(kinds(film(4, 600, new Situation(0, true, true, List.of(), false))).contains(Kind.HERO), "somebody in danger is no hero");
+	}
+
+	@Test
 	void ruinedShotIsLeftAtOnce() {
 		var picker = new ShotPicker(new Random(8));
-		var ruined = new Situation(5, false, false, List.of(), true, null, true);
+		var ruined = new Situation(5, false, false, List.of(), true, null, true, false);
 		Shot shot = picker.step(RUNNING, 0);
 		assertSame(shot, picker.step(ruined, 0.15));
 		assertSame(shot, picker.step(RUNNING, 0.2), "fine again");

@@ -32,8 +32,10 @@ public final class ShotPicker {
 	/** Slower than this, a target stands about; faster, a shot from the side moves along with it. */
 	private static final double MOVING = 1;
 	private static final double WALKING = 3;
+	private static final double RUNNING = 5;
 	private static final double CLOSE = 3.5;
 	private static final double ORBIT_TURN = 12;
+	private static final double HIGH_TURN = 5;
 	/** How many shots are tried before the last resort. */
 	private static final int TRIES = 12;
 
@@ -161,6 +163,12 @@ public final class ShotPicker {
 		if (now.speed() < WALKING && !danger) {
 			choices.add(new Choice(Kind.ORBIT, 0, 2));
 		}
+		if (!danger && now.speed() < RUNNING) {
+			choices.add(new Choice(Kind.HERO, 0, 1));
+		}
+		if (!danger && now.newPlace()) {
+			choices.add(new Choice(Kind.HIGH, 0, 6));
+		}
 		double shares = IntStream.rangeClosed(1, now.cameras().size()).mapToDouble(i -> 1.0 / i).sum();
 		for (int i = 0; i < now.cameras().size(); i++) {
 			// The second is half as likely as the first, and so on.
@@ -189,6 +197,8 @@ public final class ShotPicker {
 			case SIDE -> new Shot(c.kind(), 0, side * between(95, 125), 4.5, 0.5, 0, length);
 			case PURSUIT -> new Shot(c.kind(), 0, side * between(155, 170), 5, 0.8, 0, length);
 			case ORBIT -> new Shot(c.kind(), 0, side * between(20, 160), between(4, 7), between(0.5, 2.5), side * ORBIT_TURN, length);
+			case HERO -> new Shot(c.kind(), 0, side * between(135, 160), 3.2, -0.9, 0, length);
+			case HIGH -> new Shot(c.kind(), 0, side * between(20, 70), between(11, 15), between(8, 11), side * HIGH_TURN, length);
 			case CAMERA, FIRST_PERSON, HUNTER, SURPRISE -> new Shot(c.kind(), c.camera(), 0, 0, 0, 0, length);
 		};
 	}

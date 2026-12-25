@@ -4,6 +4,7 @@ import ghostcam.test.client.FrameProbe;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.network.chat.Component;
+import net.minecraft.util.FormattedCharSequence;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
@@ -14,5 +15,15 @@ abstract class GuiTextProbeMixin {
 	@Inject(method = "textWithBackdrop", at = @At("HEAD"))
 	private void readText(Font font, Component text, int x, int y, int width, int color, CallbackInfo ci) {
 		FrameProbe.texts.put(text.getString(), color);
+	}
+
+	@Inject(method = "text(Lnet/minecraft/client/gui/Font;Lnet/minecraft/util/FormattedCharSequence;IIIZ)V", at = @At("HEAD"))
+	private void readPlainText(Font font, FormattedCharSequence text, int x, int y, int color, boolean dropShadow, CallbackInfo ci) {
+		var read = new StringBuilder();
+		text.accept((index, style, codePoint) -> {
+			read.appendCodePoint(codePoint);
+			return true;
+		});
+		FrameProbe.allTexts.add(read.toString());
 	}
 }

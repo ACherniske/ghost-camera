@@ -1,5 +1,6 @@
 package ghostcam.client.camera;
 
+import ghostcam.client.director.AutoDirector;
 import ghostcam.client.target.TargetHands;
 import ghostcam.client.target.Targets;
 import ghostcam.client.view.GhostView;
@@ -11,6 +12,7 @@ import ghostcam.core.camera.Follow;
 import ghostcam.core.camera.FollowMode;
 import ghostcam.core.camera.Glide;
 import ghostcam.core.camera.SavedCameras;
+import ghostcam.core.director.Operator;
 import ghostcam.core.director.Shot;
 import ghostcam.core.geom.Box3i;
 import ghostcam.core.geom.Pos;
@@ -95,6 +97,8 @@ public final class CameraRig {
 	private Control control = Control.USER;
 	/** The director's shot, while it is in control. */
 	private @Nullable Shot directed;
+	/** What the director's operator does with the shot. */
+	private Operator.Look look = Operator.Look.NONE;
 	/** Which way the target of a directed shot goes; null for where it looks. */
 	private @Nullable Way way;
 
@@ -262,6 +266,16 @@ public final class CameraRig {
 		follow.setSmoothing(settings.smoothing());
 	}
 
+	/** What the picture shows: the shot, as the director's operator frames it. */
+	public CameraPose picture() {
+		return look.yaw() == 0 && look.pitch() == 0 ? pose : new CameraPose(pose.pos(), (float) (pose.yaw() + look.yaw()), (float) (pose.pitch() + look.pitch()));
+	}
+
+	/** The field of view of the picture, as {@link #fov()} is of the shot. */
+	public double pictureFov() {
+		return fov() * look.fovScale();
+	}
+
 	/** The field of view of the shot in degrees: the saved camera's own, or the player's setting. */
 	public double fov() {
 		if (glide != null) {
@@ -272,7 +286,7 @@ public final class CameraRig {
 
 	/** Whether {@link #fov()} is not simply the player's setting. */
 	public boolean hasOwnFov() {
-		return active() && (glide != null || shotFov != null);
+		return active() && (glide != null || shotFov != null || look.fovScale() != 1);
 	}
 
 	/** Films this entity from the next frame on, turning the camera on if needed. */
@@ -308,8 +322,8 @@ public final class CameraRig {
 		film(entity);
 		this.way = way;
 		mode = switch (shot.kind()) {
-			case CHASE, SIDE, PURSUIT -> FollowMode.CHASE;
-			case ORBIT, SURPRISE -> FollowMode.ORBIT;
+			case CHASE, SIDE, PURSUIT, HERO -> FollowMode.CHASE;
+			case ORBIT, SURPRISE, HIGH -> FollowMode.ORBIT;
 			case CAMERA -> FollowMode.LOOK_AT;
 			case FIRST_PERSON, HUNTER -> FollowMode.FIRST_PERSON;
 		};
@@ -328,6 +342,7 @@ public final class CameraRig {
 		control = Control.USER;
 		directed = null;
 		way = null;
+		look = Operator.Look.NONE;
 		follow.setStyle(null);
 	}
 
@@ -501,6 +516,9 @@ public final class CameraRig {
 		}
 		if (target != null) {
 			followTarget(target, seconds, time);
+		}
+		if (directed != null && !minecraft.isPaused()) {
+			look = AutoDirector.get().operate(this, seconds, time.getGameTimeDeltaPartialTick(false), settings.cameraMotion());
 		}
 		entity.moveTo(pose);
 	}

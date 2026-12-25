@@ -9,6 +9,7 @@ import ghostcam.core.director.Ambush;
 import ghostcam.core.director.Danger;
 import ghostcam.core.director.Framing;
 import ghostcam.core.director.Heading;
+import ghostcam.core.director.Operator;
 import ghostcam.core.director.Shot;
 import ghostcam.core.director.ShotPicker;
 import ghostcam.core.director.Situation;
@@ -27,6 +28,7 @@ import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.Mob;
 import net.minecraft.world.entity.monster.Enemy;
+import net.minecraft.world.entity.monster.Ravager;
 import net.minecraft.world.level.ClipContext;
 import net.minecraft.world.level.block.BarrelBlock;
 import net.minecraft.world.level.block.entity.LidBlockEntity;
@@ -57,6 +59,15 @@ public final class AutoDirector {
 	private static final double ELBOW_ROOM_LEFT = 0.7;
 	/** How many seconds ahead a saved camera must still see the target. */
 	private static final double AHEAD = 1;
+	/** How much a hit, a roar and an explosion shake the camera, and how far away an explosion does. */
+	private static final double HIT = 0.55;
+	private static final double ROAR = 0.8;
+	private static final int ROAR_HEARD = 10;
+	private static final double BLAST = 24;
+	/** How far from the last shot from above a place is new. */
+	private static final double NEW_PLACE = 60;
+	/** How near a mob is fought with. */
+	private static final double FIGHT = 9;
 	/** How far a hunter may fall back in its own shot. */
 	private static final double HUNTER_FAR = 24;
 	/** How far away a target notices a mob, and how far away it can open a chest. */
@@ -78,6 +89,7 @@ public final class AutoDirector {
 	private final Danger danger = new Danger();
 	private final Ambush ambush = new Ambush();
 	private final Heading heading = new Heading();
+	private final Operator operator = new Operator();
 	/** Who the film is about, or null while the director is off. Not always who the camera follows: a hunter's view is about its prey. */
 	private @Nullable Entity subject;
 	private @Nullable Shot shot;
@@ -85,6 +97,10 @@ public final class AutoDirector {
 	private long ticks;
 	private double lastSeen;
 	private double speed;
+	private boolean inDanger;
+	private int lastHurt;
+	/** Where the target was at the end of the last shot from above. */
+	private @Nullable Vec3 shown;
 
 	private AutoDirector() {
 	}
@@ -132,10 +148,12 @@ public final class AutoDirector {
 		shot = null;
 		hunter = null;
 		speed = 0;
+		shown = null;
 		lastSeen = now();
 		picker.reset();
 		danger.reset();
 		heading.reset();
+		operator.reset();
 		ambush.start(now());
 	}
 
@@ -205,22 +223,70 @@ public final class AutoDirector {
 		if (hurt) {
 			ambush.hurt(now());
 		}
+		feel(target);
 		Entity sneaking = sneakingUpOn(target);
 		Entity after = sneaking != null ? sneaking : hunterOf(target);
 		if (shot == null || !aboutHunter(shot)) {
 			hunter = after;
 		}
-		boolean inDanger = danger.step(after != null || hurt, now());
+		inDanger = danger.step(after != null || hurt, now());
 		findCameras(target);
 		return new Situation(speed, inDanger, after != null, List.copyOf(cameras.keySet()), shot != null && spoiled(rig, target),
-				sneaking == null ? null : new Surprise(placeFor(target, sneaking)), shot != null && ruined(rig, target));
+				sneaking == null ? null : new Surprise(placeFor(target, sneaking)), shot != null && ruined(rig, target), newPlace(target));
+	}
+
+	/** Whether no shot from above has shown where the target is. */
+	private boolean newPlace(Entity target) {
+		if (shot != null && shot.kind() == Shot.Kind.HIGH) {
+			shown = target.position();
+		}
+		return shown == null || shown.distanceTo(target.position()) > NEW_PLACE;
+	}
+
+	/** Hits and roars that shake the camera. */
+	private void feel(Entity target) {
+		int hurtTime = target instanceof LivingEntity living ? living.hurtTime : 0;
+		if (hurtTime > lastHurt) {
+			operator.jolt(HIT);
+		}
+		lastHurt = hurtTime;
+		if (hunter instanceof Ravager ravager && ravager.getRoarTick() == ROAR_HEARD) {
+			operator.jolt(ROAR);
+		}
+	}
+
+	/** An explosion somewhere: the nearer the camera, the more it shakes. */
+	public void exploded(Vec3 at) {
+		if (on()) {
+			operator.jolt(Math.max(0, 1 - at.distanceTo(vec(CameraRig.get().pose().pos())) / BLAST));
+		}
+	}
+
+	/** What the operator does with the current shot, once a frame. */
+	public Operator.Look operate(CameraRig rig, double seconds, float partialTick, double motion) {
+		if (subject == null || shot == null) {
+			return Operator.Look.NONE;
+		}
+		var pose = rig.pose();
+		if (rig.targetLost()) {
+			return operator.hold(seconds);
+		}
+		Vec3 from = vec(pose.pos());
+		Vec3 eyes = subject.getEyePosition(partialTick);
+		double mob = inDanger && hunter != null && Targets.canFollow(hunter) && hunter.distanceTo(subject) <= FIGHT
+				? Math.IEEEremainder(yaw(from, hunter.getEyePosition(partialTick)) - yaw(from, eyes), 360) : Double.NaN;
+		return operator.frame(shot, new Operator.View(pose.yaw(), rig.fov(), heading.yaw(partialTick), speed, inDanger, mob, part(pose.pos(), rig.fov(), subject)), seconds, motion);
+	}
+
+	private static double yaw(Vec3 from, Vec3 to) {
+		return Math.toDegrees(Math.atan2(from.x - to.x, to.z - from.z));
 	}
 
 	/** Whether a shot is over with the mob it began with. */
 	private static boolean aboutHunter(Shot shot) {
 		return switch (shot.kind()) {
 			case HUNTER, SURPRISE, PURSUIT -> true;
-			case CHASE, SIDE, ORBIT, CAMERA, FIRST_PERSON -> false;
+			case CHASE, SIDE, ORBIT, CAMERA, FIRST_PERSON, HERO, HIGH -> false;
 		};
 	}
 
@@ -359,7 +425,7 @@ public final class AutoDirector {
 			case CAMERA -> !covered(cameras.get(shot.camera()).pos(), target);
 			case HUNTER -> hunter != null && clear(hunter.getEyePosition(), target.getEyePosition(), target);
 			case FIRST_PERSON -> !looksIntoAChest(target);
-			case CHASE, SIDE, ORBIT, PURSUIT -> {
+			case CHASE, SIDE, ORBIT, PURSUIT, HERO, HIGH -> {
 				Pos eyes = pos(target.getEyePosition());
 				Pos at = Framing.place(shot, eyes, way(shot) == null ? target.getViewYRot(1) : way(shot).yaw(1));
 				yield Framing.roomy(clearDistance(target, eyes, at), Framing.distance(shot)) && !covered(at, target)
@@ -405,7 +471,7 @@ public final class AutoDirector {
 			case HUNTER -> rig.targetLost() || hunter == null || hunter.distanceTo(target) > HUNTER_FAR
 					|| !clear(hunter.getEyePosition(), target.getEyePosition(), target);
 			case FIRST_PERSON -> false;
-			case CHASE, SIDE, ORBIT, PURSUIT -> Framing.squeezed(vec(camera).distanceTo(target.getEyePosition()), Framing.distance(shot)) || covered(camera, target)
+			case CHASE, SIDE, ORBIT, PURSUIT, HERO, HIGH -> Framing.squeezed(vec(camera).distanceTo(target.getEyePosition()), Framing.distance(shot)) || covered(camera, target)
 					|| shot.kind() == Shot.Kind.CHASE && !elbowRoom(camera, pos(target.getEyePosition()), target, ELBOW_ROOM_LEFT)
 					|| shot.kind() == Shot.Kind.PURSUIT && !showsHunter(camera, target);
 			case SURPRISE -> cramped(camera, target) || hunter == null || !Targets.canFollow(hunter) || hunter.distanceTo(target) > HUNTER_FAR;
@@ -426,7 +492,7 @@ public final class AutoDirector {
 	/** Whether the target fills the picture. */
 	private boolean ruined(CameraRig rig, Entity target) {
 		return switch (shot.kind()) {
-			case CHASE, SIDE, ORBIT, PURSUIT -> vec(rig.pose().pos()).distanceTo(target.getEyePosition()) < IN_THE_FACE;
+			case CHASE, SIDE, ORBIT, PURSUIT, HERO, HIGH -> vec(rig.pose().pos()).distanceTo(target.getEyePosition()) < IN_THE_FACE;
 			case SURPRISE, CAMERA, HUNTER, FIRST_PERSON -> false;
 		};
 	}
@@ -434,9 +500,9 @@ public final class AutoDirector {
 	/** Which way the target goes in a shot that moves along with it, or null. */
 	private CameraRig.@Nullable Way way(Shot shot) {
 		return switch (shot.kind()) {
-			case CHASE, SIDE -> heading::yaw;
+			case CHASE, SIDE, HERO -> heading::yaw;
 			case PURSUIT -> this::awayFromHunter;
-			case ORBIT, CAMERA, FIRST_PERSON, HUNTER, SURPRISE -> null;
+			case ORBIT, CAMERA, FIRST_PERSON, HUNTER, SURPRISE, HIGH -> null;
 		};
 	}
 
@@ -453,6 +519,11 @@ public final class AutoDirector {
 	private void show(CameraRig rig, Shot next) {
 		shot = next;
 		var camera = next.kind() == Shot.Kind.CAMERA ? cameras.get(next.camera()) : null;
+		Pos before = rig.pose().pos();
+		boolean cut = shot != null || rig.active();
 		rig.direct(next, next.kind() == Shot.Kind.HUNTER ? hunter : subject, camera, way(next));
+		if (cut) {
+			Finish.get().cut(before, pos(subject.position()));
+		}
 	}
 }

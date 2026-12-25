@@ -2,9 +2,11 @@ package ghostcam.test.client;
 
 import static ghostcam.test.client.ClientTestKit.check;
 
+import com.mojang.authlib.GameProfile;
 import com.mojang.blaze3d.platform.InputConstants;
 import ghostcam.client.camera.CameraRig;
 import ghostcam.client.camera.Keys;
+import ghostcam.client.camera.SettingsFile;
 import ghostcam.client.view.GhostView;
 import ghostcam.core.camera.CameraPose;
 import ghostcam.core.camera.FollowMode;
@@ -12,19 +14,37 @@ import ghostcam.core.geom.Box3i;
 import ghostcam.core.geom.Pos;
 import ghostcam.core.rules.ServerConfig;
 import ghostcam.core.zone.ZoneEdits;
+import ghostcam.net.TargetInfoPayload;
 import ghostcam.server.GhostSessions;
 import ghostcam.server.ZoneBroadcast;
 import ghostcam.server.ZoneStore;
+import io.netty.channel.embedded.EmbeddedChannel;
 import java.util.List;
+import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 import java.util.function.Predicate;
 import net.fabricmc.fabric.api.client.gametest.v1.FabricClientGameTest;
 import net.fabricmc.fabric.api.client.gametest.v1.context.ClientGameTestContext;
 import net.fabricmc.fabric.api.client.gametest.v1.context.TestSingleplayerContext;
+import net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking;
 import net.minecraft.client.KeyMapping;
 import net.minecraft.client.Minecraft;
 import net.minecraft.core.SectionPos;
+import net.minecraft.network.Connection;
+import net.minecraft.network.chat.Component;
+import net.minecraft.network.protocol.PacketFlow;
+import net.minecraft.network.protocol.game.ServerboundPlayerLoadedPacket;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.server.network.CommonListenerCookie;
+import net.minecraft.world.SimpleContainer;
+import net.minecraft.world.SimpleMenuProvider;
+import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.animal.pig.Pig;
+import net.minecraft.world.inventory.ChestMenu;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
+import net.minecraft.world.level.GameType;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.phys.Vec3;
 
@@ -69,6 +89,12 @@ public class HudClientTests implements FabricClientGameTest {
 			context.waitTicks(20);
 			reset();
 			kit.test("freecamShowsOnlyTheMode", this::freecamShowsOnlyTheMode, this::reset);
+			kit.test("whatAPlayerSuffersFromIsShown", this::whatAPlayerSuffersFromIsShown, this::reset);
+			kit.test("openChestIsShown", this::openChestIsShown, this::reset);
+			kit.test("containerWithoutSlotsIsNoProblem", this::containerWithoutSlotsIsNoProblem, this::reset);
+			kit.test("manyHeartsAreCounted", this::manyHeartsAreCounted, this::reset);
+			kit.test("firstPersonHasTheHotbar", this::firstPersonHasTheHotbar, this::reset);
+			kit.test("playerInfoCanBeTurnedOff", this::playerInfoCanBeTurnedOff, this::reset);
 			kit.test("targetIsShown", this::targetIsShown, this::reset);
 			kit.test("zoneIsShown", this::zoneIsShown, this::reset);
 			kit.test("speedIsShownAfterAChange", this::speedIsShownAfterAChange, this::reset);
@@ -88,7 +114,21 @@ public class HudClientTests implements FabricClientGameTest {
 	}
 
 	private void reset() {
-		context.runOnClient(mc -> CameraRig.get().turnOff());
+		context.runOnClient(mc -> {
+			CameraRig rig = CameraRig.get();
+			for (int i = 0; i < 4 && rig.target().isPresent() && rig.mode() != FollowMode.CHASE; i++) {
+				rig.nextMode();
+			}
+			rig.turnOff();
+			SettingsFile.get().set(SettingsFile.get().settings().withPlayerInfo(true));
+		});
+		world.getServer().runOnServer(s -> {
+			for (ServerPlayer player : List.copyOf(s.getPlayerList().getPlayers())) {
+				if (player.getGameProfile().name().equals("alice")) {
+					s.getPlayerList().remove(player);
+				}
+			}
+		});
 		command("kill @e[type=!player]");
 		command("effect clear @a");
 		command("tp @a %.3f %.3f %.3f 0 0".formatted(start.x, start.y, start.z));
@@ -116,6 +156,10 @@ public class HudClientTests implements FabricClientGameTest {
 
 	private List<String> texts() {
 		return context.computeOnClient(mc -> List.copyOf(FrameProbe.texts.keySet()));
+	}
+
+	private List<String> allTexts() {
+		return context.computeOnClient(mc -> List.copyOf(FrameProbe.allTexts));
 	}
 
 	private void checkTexts(String... expected) {
@@ -170,6 +214,100 @@ public class HudClientTests implements FabricClientGameTest {
 				CameraRig.get().nextMode();
 			}
 		});
+	}
+
+	/** Alice stands in the zone, and the camera follows her. */
+	private void followAlice() {
+		viewArena();
+		world.getServer().runOnServer(s -> {
+			var cookie = CommonListenerCookie.createInitial(new GameProfile(UUID.randomUUID(), "alice"), false);
+			ServerPlayer player = new ServerPlayer(s, s.overworld(), cookie.gameProfile(), cookie.clientInformation());
+			Connection connection = new Connection(PacketFlow.SERVERBOUND);
+			new EmbeddedChannel(connection);
+			s.getPlayerList().placeNewPlayer(connection, player, cookie);
+			player.setGameMode(GameType.SURVIVAL);
+			player.connection.handleAcceptPlayerLoad(new ServerboundPlayerLoadedPacket());
+			player.teleportTo(s.overworld(), far.x, far.y, far.z, Set.of(), 0, 0, true);
+			player.getInventory().setItem(0, new ItemStack(Items.DIAMOND_SWORD));
+			player.getInventory().setItem(3, new ItemStack(Items.TORCH, 17));
+		});
+		waitUntil(mc -> alice(mc) != null && alice(mc).position().distanceTo(far) < 0.1, "alice in sight");
+		context.runOnClient(mc -> CameraRig.get().follow(alice(mc)));
+		context.waitTicks(10);
+	}
+
+	private static Entity alice(Minecraft mc) {
+		return mc.level.players().stream().filter(p -> p.getName().getString().equals("alice")).findFirst().orElse(null);
+	}
+
+	private void whatAPlayerSuffersFromIsShown() {
+		followAlice();
+		checkTexts("Chase: alice", "Zone: arena");
+		command("effect give alice poison 30 0");
+		command("effect give alice speed 90 0");
+		context.waitTicks(30);
+		check(allTexts().stream().anyMatch(t -> t.matches("0:2\\d")) && allTexts().stream().anyMatch(t -> t.matches("1:2\\d")), "time of both effects, was " + allTexts());
+		context.takeScreenshot("info-effects");
+		command("effect clear alice");
+		context.waitTicks(4);
+		check(allTexts().stream().noneMatch(t -> t.matches("\\d:\\d\\d")), "all gone, was " + allTexts());
+	}
+
+	private void openChestIsShown() {
+		followAlice();
+		world.getServer().runOnServer(s -> {
+			var chest = new SimpleContainer(27);
+			chest.setItem(4, new ItemStack(Items.DIAMOND, 12));
+			chest.setItem(12, new ItemStack(Items.ENCHANTED_GOLDEN_APPLE));
+			s.getPlayerList().getPlayerByName("alice").openMenu(new SimpleMenuProvider((id, inventory, p) -> ChestMenu.threeRows(id, inventory, chest), Component.literal("Loot")));
+		});
+		waitUntil(mc -> FrameProbe.allTexts.contains("Loot"), "the chest");
+		waitUntil(mc -> FrameProbe.allTexts.contains("12"), "12 diamonds");
+		context.waitTicks(12);
+		context.takeScreenshot("info-chest");
+		world.getServer().runOnServer(s -> s.getPlayerList().getPlayerByName("alice").closeContainer());
+		context.waitTicks(14);
+		context.waitTicks(2);
+		check(!allTexts().contains("Loot"), "closed, was " + allTexts());
+	}
+
+	private void containerWithoutSlotsIsNoProblem() {
+		followAlice();
+		world.getServer().runOnServer(s -> {
+			var player = s.getPlayerList().getPlayerByName("alice");
+			var info = new TargetInfoPayload(player.getId(), 20, List.of(), 0, List.of(), Optional.of(new TargetInfoPayload.OpenContainer(Component.literal("Nothing"), List.of(), ItemStack.EMPTY)));
+			s.getPlayerList().getPlayers().stream().filter(p -> p != player).forEach(p -> ServerPlayNetworking.send(p, info));
+		});
+		waitUntil(mc -> FrameProbe.allTexts.contains("Nothing"), "its title");
+	}
+
+	private void manyHeartsAreCounted() {
+		followAlice();
+		command("attribute alice max_health base set 200");
+		world.getServer().runOnServer(s -> s.getPlayerList().getPlayerByName("alice").setHealth(150));
+		waitUntil(mc -> FrameProbe.allTexts.contains("75"), "75 hearts");
+		context.takeScreenshot("info-many-hearts");
+	}
+
+	private void firstPersonHasTheHotbar() {
+		followAlice();
+		context.runOnClient(mc -> {
+			while (CameraRig.get().mode() != FollowMode.FIRST_PERSON) {
+				CameraRig.get().nextMode();
+			}
+		});
+		context.waitTicks(5);
+		check(allTexts().contains("17"), "17 torches, was " + allTexts());
+		context.takeScreenshot("info-first-person");
+	}
+
+	private void playerInfoCanBeTurnedOff() {
+		followAlice();
+		command("effect give alice poison 30 0");
+		context.runOnClient(mc -> SettingsFile.get().set(SettingsFile.get().settings().withPlayerInfo(false)));
+		context.waitTicks(30);
+		context.waitTicks(2);
+		check(allTexts().equals(List.of("Chase: alice", "Zone: arena")), "only the camera's own, was " + allTexts());
 	}
 
 	private static Pig pig(Minecraft mc) {

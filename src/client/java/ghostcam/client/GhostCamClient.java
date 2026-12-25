@@ -5,7 +5,9 @@ import ghostcam.client.camera.CameraRig;
 import ghostcam.client.camera.Keys;
 import ghostcam.client.camera.SettingsFile;
 import ghostcam.client.director.AutoDirector;
+import ghostcam.client.director.Finish;
 import ghostcam.client.ui.CameraHud;
+import ghostcam.client.ui.PlayerInfo;
 import ghostcam.client.view.GhostView;
 import ghostcam.client.zone.ZoneEditor;
 import net.fabricmc.api.ClientModInitializer;
@@ -19,6 +21,7 @@ public class GhostCamClient implements ClientModInitializer {
 		SettingsFile.register();
 		CameraFile.register();
 		CameraHud.register();
+		PlayerInfo.register();
 		ZoneEditor.register();
 		ClientTickEvents.END_CLIENT_TICK.register(client -> {
 			Keys.tick();
@@ -26,6 +29,8 @@ public class GhostCamClient implements ClientModInitializer {
 			CameraRig.get().tick();
 			GhostView.get().tick();
 			CameraHud.get().tick();
+			PlayerInfo.get().tick();
+			Finish.get().tick();
 			ZoneEditor.get().tick();
 		});
 	}

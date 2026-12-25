@@ -6,8 +6,10 @@ import com.mojang.authlib.GameProfile;
 import com.mojang.blaze3d.platform.InputConstants;
 import ghostcam.client.camera.CameraFile;
 import ghostcam.client.camera.CameraRig;
+import ghostcam.client.camera.SettingsFile;
 import ghostcam.client.director.AutoDirector;
 import ghostcam.core.camera.CameraPose;
+import ghostcam.core.camera.ClientSettings;
 import ghostcam.core.camera.FollowMode;
 import ghostcam.core.director.Shot;
 import ghostcam.core.geom.Pos;
@@ -16,11 +18,13 @@ import ghostcam.core.zone.CameraKind;
 import io.netty.channel.embedded.EmbeddedChannel;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Optional;
 import java.util.Random;
 import java.util.Set;
 import java.util.UUID;
 import java.util.function.Predicate;
+import java.util.function.UnaryOperator;
 import java.util.random.RandomGenerator;
 import net.fabricmc.fabric.api.client.gametest.v1.FabricClientGameTest;
 import net.fabricmc.fabric.api.client.gametest.v1.context.ClientGameTestContext;
@@ -30,12 +34,14 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.network.Connection;
 import net.minecraft.network.protocol.PacketFlow;
 import net.minecraft.network.protocol.game.ServerboundPlayerLoadedPacket;
+import net.minecraft.resources.Identifier;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.server.network.CommonListenerCookie;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.Mob;
 import net.minecraft.world.level.GameType;
+import net.minecraft.world.level.Level;
 import net.minecraft.world.phys.Vec3;
 
 /** The camera that films by itself. */
@@ -92,6 +98,13 @@ public class DirectorClientTests implements FabricClientGameTest {
 			kit.test("nobodyStandsInAShot", this::nobodyStandsInAShot, this::reset);
 			kit.test("farCameraIsNoShot", this::farCameraIsNoShot, this::reset);
 			kit.test("shotIsLeftWhenWallsCloseIn", this::shotIsLeftWhenWallsCloseIn, this::reset);
+			kit.test("runnerHasRoomAhead", this::runnerHasRoomAhead, this::motionBack);
+			kit.test("explosionShakesThePicture", this::explosionShakesThePicture, this::motionBack);
+			kit.test("savedCameraZoomsIn", this::savedCameraZoomsIn, this::motionBack);
+			kit.test("looksChangeThePicture", this::looksChangeThePicture, this::looksBack);
+			kit.test("newPlaceIsShownFromAbove", this::newPlaceIsShownFromAbove, this::reset);
+			kit.test("heroIsSeenFromBelow", this::heroIsSeenFromBelow, this::reset);
+			kit.test("aDeathIsHeld", this::aDeathIsHeld, this::motionBack);
 			kit.test("chaseIsSteadyWhenSheLooksBack", this::chaseIsSteadyWhenSheLooksBack, this::reset);
 			kit.test("chaseInATunnelKeepsOffTheWalls", this::chaseInATunnelKeepsOffTheWalls, this::reset);
 			kit.test("pursuitShowsBothOnTheRun", this::pursuitShowsBothOnTheRun, this::reset);
@@ -477,6 +490,160 @@ public class DirectorClientTests implements FabricClientGameTest {
 			}
 		});
 		context.waitTick();
+	}
+
+	private void motion(double motion) {
+		context.runOnClient(mc -> SettingsFile.get().set(SettingsFile.get().settings().withCameraMotion(motion)));
+	}
+
+	private void motionBack() {
+		motion(1);
+		reset();
+	}
+
+	/** Degrees the picture is turned to the right of the shot, up from it, and the part of its field of view it shows. */
+	private Vec3 look() {
+		return context.computeOnClient(mc -> {
+			CameraRig rig = CameraRig.get();
+			return new Vec3(rig.picture().yaw() - rig.pose().yaw(), rig.pose().pitch() - rig.picture().pitch(), rig.pictureFov() / rig.fov());
+		});
+	}
+
+	private void runnerHasRoomAhead() {
+		motion(0);
+		join("alice", start.add(0, 0, 8));
+		Pos at = new Pos(start.x + 10, start.y + 2, start.z + 12);
+		context.runOnClient(mc -> CameraFile.get().cameras().add("east", mc.level.dimension().identifier().toString(), new CameraPose(at, 0, 0), 70.0, CameraKind.FIXED));
+		film("alice");
+		waitUntil(mc -> AutoDirector.get().shot().filter(s -> s.kind() == Shot.Kind.CAMERA).isPresent(), "the saved camera is used");
+		context.waitTicks(2);
+		check(Math.abs(look().x) < 1, "in the middle while she stands, was " + look().x);
+		double z = 8;
+		for (int i = 0; i < 30; i++) {
+			z += 0.28;
+			run(z, false);
+		}
+		check(kind() == Shot.Kind.CAMERA, "still the saved camera, was " + kind());
+		// She runs south; seen from the east that is to the left.
+		check(look().x < -5 && look().x > -12, "room ahead of her, was " + look().x);
+	}
+
+	private void explosionShakesThePicture() {
+		join("alice", start.add(0, 0, 8));
+		film("alice");
+		// Near enough to feel it.
+		waitUntil(mc -> AutoDirector.get().shot().filter(s -> s.kind() == Shot.Kind.CHASE || s.kind() == Shot.Kind.ORBIT || s.kind() == Shot.Kind.HERO).isPresent(), "a shot from near");
+		context.waitTicks(3);
+		double calm = most(10);
+		world.getServer().runOnServer(s -> s.overworld().explode(null, start.x, start.y + 1, start.z + 10, 2, Level.ExplosionInteraction.NONE));
+		double shaken = most(10);
+		check(calm < 0.8, "a calm picture first, moved by " + calm);
+		check(shaken > 1 && shaken < 4, "a shake, was " + shaken);
+		context.waitTicks(20);
+		check(most(5) < 0.8, "over soon, was " + most(5));
+	}
+
+	/** The most the picture is turned up or down in so many ticks. */
+	private double most(int ticks) {
+		double most = 0;
+		for (int i = 0; i < ticks; i++) {
+			context.waitTick();
+			most = Math.max(most, Math.abs(look().y));
+		}
+		return most;
+	}
+
+	private void savedCameraZoomsIn() {
+		motion(0);
+		join("alice", start.add(0, 0, 8));
+		Pos at = new Pos(start.x + 14, start.y + 2, start.z + 8);
+		context.runOnClient(mc -> CameraFile.get().cameras().add("far", mc.level.dimension().identifier().toString(), new CameraPose(at, 0, 0), 70.0, CameraKind.FIXED));
+		film("alice");
+		waitUntil(mc -> AutoDirector.get().shot().filter(s -> s.kind() == Shot.Kind.CAMERA).isPresent(), "the saved camera is used");
+		context.waitTicks(2);
+		check(look().z > 0.5 && look().z < 0.65, "alice is brought closer, was " + look().z);
+		check(context.computeOnClient(mc -> CameraRig.get().fov()) == 70, "the camera itself stays as it is");
+	}
+
+	private void settings(UnaryOperator<ClientSettings> change) {
+		context.runOnClient(mc -> SettingsFile.get().set(change.apply(SettingsFile.get().settings())));
+	}
+
+	private void looksBack() {
+		settings(s -> s.withLook(ClientSettings.Look.NATURAL).withCinemaBars(false));
+		reset();
+	}
+
+	private boolean applied(String look) {
+		return context.computeOnClient(mc -> mc.gameRenderer.getAppliedPostEffects().contains(Identifier.fromNamespaceAndPath("ghostcam", look)));
+	}
+
+	private void looksChangeThePicture() {
+		join("alice", start.add(0, 0, 8));
+		context.waitTicks(3);
+		check(!applied("natural"), "nothing without the director");
+		film("alice");
+		context.waitTicks(3);
+		check(applied("natural"), "the natural look");
+		for (var look : List.of(ClientSettings.Look.WARM, ClientSettings.Look.COLD, ClientSettings.Look.NOIR)) {
+			settings(s -> s.withLook(look).withCinemaBars(true));
+			context.waitTicks(15);
+			check(applied(look.name().toLowerCase(Locale.ROOT)), "the look " + look);
+			check(!applied("natural"), "and no other");
+			context.takeScreenshot("look-" + look.name().toLowerCase(Locale.ROOT));
+		}
+		settings(s -> s.withLook(ClientSettings.Look.OFF));
+		context.waitTicks(3);
+		check(!applied("noir"), "none");
+	}
+
+	private void newPlaceIsShownFromAbove() {
+		join("alice", start.add(0, 0, 8));
+		film("alice");
+		// It may be the third or fourth shot.
+		for (int i = 0; i < 700 && kind() != Shot.Kind.HIGH; i++) {
+			context.waitTick();
+		}
+		check(kind() == Shot.Kind.HIGH, "a shot from above");
+		context.waitTicks(3);
+		check(camera().pos().y() > start.y + 6, "high up, was " + camera());
+		check(offCentre("alice") < 3, "alice in the middle, off by " + offCentre("alice"));
+		context.takeScreenshot("director-high");
+		waitUntil(mc -> AutoDirector.get().shot().filter(s -> s.kind() == Shot.Kind.HIGH).isEmpty(), "it ends");
+		for (int i = 0; i < 600; i++) {
+			context.waitTick();
+			check(kind() != Shot.Kind.HIGH, "the place was shown already");
+		}
+		// 65 blocks from there.
+		run(-57, false);
+		for (int i = 0; i < 700 && kind() != Shot.Kind.HIGH; i++) {
+			context.waitTick();
+		}
+		check(kind() == Shot.Kind.HIGH, "another place, from above again");
+	}
+
+	private void heroIsSeenFromBelow() {
+		join("alice", start.add(0, 0, 8));
+		direct(new Shot(Shot.Kind.HERO, 0, 145, 3.2, -0.9, 0, 5), "alice", null);
+		check(camera().pitch() < -5 && camera().pos().y() > start.y + 0.2, "low and looking up, was " + camera());
+		check(camera().pos().z() > start.z + 9, "from before her, was " + camera());
+		context.takeScreenshot("director-hero");
+	}
+
+	private void aDeathIsHeld() {
+		motion(0);
+		join("alice", start.add(0, 0, 8));
+		film("alice");
+		context.waitTicks(10);
+		waitUntil(mc -> AutoDirector.get().shot().filter(s -> s.kind() == Shot.Kind.CHASE || s.kind() == Shot.Kind.ORBIT).isPresent(), "a shot of her");
+		context.waitTicks(3);
+		command("kill alice");
+		waitUntil(mc -> CameraRig.get().targetLost(), "she is dead");
+		CameraPose before = camera();
+		double wide = look().z;
+		context.waitTicks(60);
+		check(camera().equals(before), "the camera stays, was " + camera() + " after " + before);
+		check(look().z < wide * 0.9, "and goes in, was " + look().z + " after " + wide);
 	}
 
 	private void chaseIsSteadyWhenSheLooksBack() {
