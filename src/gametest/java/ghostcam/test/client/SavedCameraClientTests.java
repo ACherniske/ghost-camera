@@ -689,6 +689,9 @@ public class SavedCameraClientTests implements FabricClientGameTest {
 		var free = camera();
 		context.waitTicks(10);
 		checkCamera(free);
+		// The mode outlives the target, also into the next tests.
+		followPig();
+		context.runOnClient(mc -> CameraRig.get().nextMode());
 	}
 
 	private void listGoesToTheCamera() {
