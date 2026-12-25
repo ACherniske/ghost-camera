@@ -534,27 +534,29 @@ public class DirectorClientTests implements FabricClientGameTest {
 
 	private void explosionShakesThePicture() {
 		join("alice", start.add(0, 0, 8));
+		// A hit shakes the picture too.
+		world.getServer().runOnServer(s -> s.getPlayerList().getPlayerByName("alice").setPermanentlyInvulnerable(true));
 		film("alice");
 		// Near enough to feel it.
 		waitUntil(mc -> AutoDirector.get().shot().filter(s -> s.kind() == Shot.Kind.CHASE || s.kind() == Shot.Kind.ORBIT || s.kind() == Shot.Kind.HERO).isPresent(), "a shot from near");
 		context.waitTicks(3);
 		double calm = most(10);
-		world.getServer().runOnServer(s -> s.overworld().explode(null, start.x, start.y + 1, start.z + 10, 2, Level.ExplosionInteraction.NONE));
+		// Next to the camera, or it would be weaker in a shot from further away.
+		Pos at = context.computeOnClient(mc -> CameraRig.get().pose().pos());
+		world.getServer().runOnServer(s -> s.overworld().explode(null, at.x(), at.y(), at.z(), 2, Level.ExplosionInteraction.NONE));
 		double shaken = most(10);
-		check(calm < 0.8, "a calm picture first, moved by " + calm);
-		check(shaken > 1 && shaken < 4, "a shake, was " + shaken);
+		check(calm < 0.45, "a calm picture first, moved by " + calm);
+		check(shaken > 0.5 && shaken < 4, "a shake, was " + shaken);
 		context.waitTicks(20);
-		check(most(5) < 0.8, "over soon, was " + most(5));
+		double after = most(5);
+		check(after < 0.45, "over soon, was " + after);
 	}
 
-	/** The most the picture is turned up or down in so many ticks. */
+	/** The most the picture is turned up or down in any frame of so many ticks; a shake is quicker than the ticks. */
 	private double most(int ticks) {
-		double most = 0;
-		for (int i = 0; i < ticks; i++) {
-			context.waitTick();
-			most = Math.max(most, Math.abs(look().y));
-		}
-		return most;
+		context.runOnClient(mc -> FrameProbe.mostPitch = 0);
+		context.waitTicks(ticks);
+		return context.computeOnClient(mc -> FrameProbe.mostPitch);
 	}
 
 	private void savedCameraZoomsIn() {

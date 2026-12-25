@@ -35,6 +35,8 @@ public final class FrameProbe {
 	public static boolean smartCull;
 	public static float nausea;
 	public static float portal;
+	/** The most degrees the picture was turned up or down from the shot in any frame, until set back. */
+	public static double mostPitch;
 	/** Counted up on every frame that draws it. */
 	public static int hotbars;
 	public static int vignettes;

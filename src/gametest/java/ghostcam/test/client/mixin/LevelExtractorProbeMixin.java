@@ -1,5 +1,6 @@
 package ghostcam.test.client.mixin;
 
+import ghostcam.client.camera.CameraRig;
 import ghostcam.test.client.FrameProbe;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.entity.state.AvatarRenderState;
@@ -35,5 +36,9 @@ abstract class LevelExtractorProbeMixin {
 		FrameProbe.smartCull = levelRenderState.cameraRenderState.smartCull;
 		FrameProbe.nausea = levelRenderState.playerRenderState.nauseaEffectIntensity;
 		FrameProbe.portal = levelRenderState.playerRenderState.portalEffectIntensity;
+		var rig = CameraRig.get();
+		if (rig.pose() != null) {
+			FrameProbe.mostPitch = Math.max(FrameProbe.mostPitch, Math.abs(rig.pose().pitch() - rig.picture().pitch()));
+		}
 	}
 }
