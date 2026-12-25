@@ -1,10 +1,13 @@
 package ghostcam.client.mixin;
 
 import com.llamalad7.mixinextras.injector.ModifyExpressionValue;
+import com.llamalad7.mixinextras.sugar.Local;
 import ghostcam.client.camera.CameraRig;
 import net.minecraft.client.Camera;
 import net.minecraft.client.DeltaTracker;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.renderer.state.level.CameraRenderState;
+import net.minecraft.world.effect.MobEffects;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.injection.At;
@@ -52,6 +55,12 @@ abstract class CameraMixin {
 	private float ghostcam$fovOfTheShot(float fov) {
 		CameraRig rig = CameraRig.get();
 		return rig.hasOwnFov() ? (float) rig.fov() : fov;
+	}
+
+	/** Blindness and darkness also take the sky. The camera's own entity has no effects. */
+	@Inject(method = "extractRenderState", at = @At("TAIL"))
+	private void ghostcam$skyOfTheTarget(CallbackInfo ci, @Local(argsOnly = true) CameraRenderState state) {
+		CameraRig.get().sight().ifPresent(e -> state.entityRenderState.doesMobEffectBlockSky = e.hasEffect(MobEffects.BLINDNESS) || e.hasEffect(MobEffects.DARKNESS));
 	}
 
 	/** Inside a solid block Minecraft hides all terrain, except for a spectator. */

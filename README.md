@@ -37,6 +37,7 @@ Changes count at once. They are kept in `config/ghostcam-client.json`, and saved
 | Glide Time | `glideSeconds` | 0.5 to 10 seconds | 1.5 |
 | Follow Distance: how far from a target you are until you use the wheel | `followDistance` | 2 to 32 blocks | 5 |
 | Smoothing: how softly the camera flies and follows, except in first person | `smoothing` | 0 (off) to 3 | 1 (100%) |
+| Hear What the Player Hears: sounds and voice chat as the followed player gets them, instead of those around the camera. Needs the mod on the server, and Simple Voice Chat for the voices | `hearTarget` | on or off | on |
 
 During a glide the mouse does nothing. A movement key takes over.
 

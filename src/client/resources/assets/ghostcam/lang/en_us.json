@@ -30,6 +30,7 @@
 	"ghostcam.settings.glide_seconds": "Glide Time: %s s",
 	"ghostcam.settings.follow_distance": "Follow Distance: %s blocks",
 	"ghostcam.settings.smoothing": "Smoothing: %s",
+	"ghostcam.settings.hear_target": "Hear What the Player Hears",
 	"ghostcam.settings.not_saved": "Could not save the settings. The log tells why",
 	"ghostcam.settings.problem": "Camera settings: %s",
 	"ghostcam.name.box": "Name",

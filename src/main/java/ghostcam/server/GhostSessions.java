@@ -9,7 +9,9 @@ import ghostcam.core.rules.GhostSessionPolicy.GhostRequest;
 import ghostcam.core.rules.ServerConfig;
 import ghostcam.core.view.ChunkPlan;
 import ghostcam.core.view.ChunkPlanner;
+import ghostcam.core.audio.Listening;
 import ghostcam.core.view.ViewMode;
+import ghostcam.core.zone.AudioMode;
 import ghostcam.core.zone.Zone;
 import ghostcam.mixin.ChunkMapAccess;
 import ghostcam.net.BodyDamagedPayload;
@@ -19,6 +21,7 @@ import ghostcam.net.ViewGrantedPayload;
 import ghostcam.net.ViewRevokedPayload;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
@@ -48,6 +51,9 @@ public final class GhostSessions {
 	/** How often a viewer's entities are checked again without a camera update. */
 	private static final int ENTITY_CHECK_TICKS = 20;
 
+	/** Voice chat's normal range. */
+	private static final double VOICE_RANGE = 48;
+
 	private static volatile GhostSessions current;
 	private static volatile MinecraftServer currentServer;
 
@@ -58,6 +64,9 @@ public final class GhostSessions {
 	private final Map<UUID, GhostSession> sessions = new HashMap<>();
 	/** The last reason sent to each player, so a repeated deny is not sent again. */
 	private final Map<UUID, LastReason> lastReason = new HashMap<>();
+
+	private final SharedEffects effects = new SharedEffects();
+	private volatile List<Listening> listening = List.of();
 
 	/** The hit being dealt to each viewer's body. */
 	private final Map<UUID, Hit> hits = new HashMap<>();
@@ -155,7 +164,7 @@ public final class GhostSessions {
 					chunkMap(s.player()).ghostcam$applyChunkTrackingView(s.player(), view);
 				}
 			}
-			sessions.sessions.put(s.player().getUUID(), new GhostSession(s.player(), s.zoneId(), s.dimension(), s.camera(), s.followed(), s.plan(),
+			sessions.sessions.put(s.player().getUUID(), new GhostSession(s.player(), s.zoneId(), s.dimension(), s.camera(), s.followed(), s.audio(), s.plan(),
 					view, radius(s.plan(), serverViewDistance)));
 		}
 	}
@@ -253,23 +262,16 @@ public final class GhostSessions {
 		for (GhostSession s : sessions.values()) {
 			if (sessionOf(s.player()).isPresent()) {
 				sendTargetView(server, s);
+				effects.tick(s.player(), s.target().orElse(null) instanceof ServerPlayer runner ? runner : null, server.getTickCount());
 			}
 		}
+		listening = listeningNow(server);
 	}
 
-	/** Only of what the viewer can see anyway: alive and in the zone. */
+	/** Only of what the viewer can see anyway. */
 	private void sendTargetView(MinecraftServer server, GhostSession session) {
-		if (session.followed().isEmpty()) {
-			return;
-		}
-		Entity target = session.player().level().getEntity(session.followed().getAsInt());
-		if (target == null || !target.isAlive() || target.isSpectator()) {
-			return;
-		}
-		Vec3 eyes = target.getEyePosition();
-		boolean inZone = ZoneStore.get(server).registry().get(session.zoneId())
-				.filter(z -> z.contains(new Pos(eyes.x, eyes.y, eyes.z))).isPresent();
-		if (!inZone) {
+		Entity target = session.target().orElse(null);
+		if (target == null) {
 			return;
 		}
 		// A player's own look; Minecraft only copies it to the head later in the tick.
@@ -299,6 +301,7 @@ public final class GhostSessions {
 		sessions.remove(player.getUUID());
 		hits.remove(player.getUUID());
 		untold.remove(player.getUUID());
+		effects.forget(player);
 		boolean inWorld = !player.isRemoved();
 		if (inWorld) {
 			// Vanilla re-applies the body view; its centre differs from ours, so it also sends the centre.
@@ -316,7 +319,7 @@ public final class GhostSessions {
 	public void refreshZone(Zone zone) {
 		for (GhostSession s : List.copyOf(sessions.values())) {
 			if (s.zoneId().equals(zone.id()) && sessionOf(s.player()).isPresent()) {
-				grant(s.player(), zone, s.camera(), s.followed(), config());
+				grant(s.player(), zone, s.camera(), s.followed(), s.audio(), config());
 			}
 		}
 	}
@@ -343,7 +346,7 @@ public final class GhostSessions {
 				case Decision.Grant(String zoneId) -> {
 					Zone zone = ZoneStore.get(player.level().getServer()).registry().get(zoneId).orElseThrow();
 					if (!zoneId.equals(s.zoneId()) || !ChunkPlanner.plan(zone, loaded).equals(s.plan())) {
-						grant(player, zone, s.camera(), s.followed(), loaded);
+						grant(player, zone, s.camera(), s.followed(), s.audio(), loaded);
 					}
 				}
 				case Decision.Deny(String reason) -> end(player, reason);
@@ -376,6 +379,7 @@ public final class GhostSessions {
 		UUID id = player.getUUID();
 		sessions.computeIfPresent(id, (k, s) -> s.player() == player ? null : s);
 		withdraw(player, "player left");
+		effects.left(id);
 		lastReason.computeIfPresent(id, (k, r) -> r.player() == player ? null : r);
 		hits.remove(id);
 		untold.remove(id);
@@ -388,6 +392,7 @@ public final class GhostSessions {
 	void respawned(ServerPlayer newPlayer) {
 		hits.remove(newPlayer.getUUID());
 		untold.remove(newPlayer.getUUID());
+		effects.forget(newPlayer);
 		GhostSession session = sessions.remove(newPlayer.getUUID());
 		if (session == null) {
 			return;
@@ -418,6 +423,39 @@ public final class GhostSessions {
 		if (lost > 0) {
 			sink.send(player, new BodyDamagedPayload(lost, player.getHealth()));
 		}
+	}
+
+	/** The viewers who hear what this player hears. */
+	List<ServerPlayer> viewersHearing(ServerPlayer player) {
+		return sessions.values().stream().filter(s -> sessionOf(s.player()).isPresent() && s.runner().filter(r -> r == player).isPresent())
+				.map(GhostSession::player).toList();
+	}
+
+	/** Whose ears each viewer used at the end of the last tick, for voice chat, which has its own threads. */
+	public static List<Listening> listening() {
+		GhostSessions sessions = current;
+		return sessions == null ? List.of() : sessions.listening;
+	}
+
+	private List<Listening> listeningNow(MinecraftServer server) {
+		var now = new ArrayList<Listening>();
+		for (GhostSession s : sessions.values()) {
+			if (sessionOf(s.player()).isEmpty()) {
+				continue;
+			}
+			var zone = ZoneStore.get(server).registry().get(s.zoneId());
+			var group = zone.flatMap(z -> z.settings().broadcastGroup());
+			var runner = s.runner();
+			var ears = runner.or(() -> nearestTo(s));
+			ears.ifPresent(e -> now.add(new Listening(s.player().getUUID(), e.getUUID(), runner.isPresent(), group)));
+		}
+		return List.copyOf(now);
+	}
+
+	private static Optional<ServerPlayer> nearestTo(GhostSession session) {
+		return session.player().level().players().stream()
+				.filter(p -> p != session.player() && p.isAlive() && !p.isSpectator() && p.distanceToSqr(session.camera()) <= VOICE_RANGE * VOICE_RANGE)
+				.min(Comparator.comparingDouble(p -> p.distanceToSqr(session.camera())));
 	}
 
 	public Optional<Vec3> cameraOf(ServerPlayer player) {
@@ -457,12 +495,12 @@ public final class GhostSessions {
 			case Decision.Grant(String zoneId) -> {
 				Zone zone = ZoneStore.get(server).registry().get(zoneId).orElseThrow();
 				if (session != null && session.zoneId().equals(zoneId)) {
-					update(player, session, zone, camera, update.followEntityId());
+					update(player, session, zone, camera, update.followEntityId(), update.audioMode());
 					if (asked.fromClient() && untold.contains(player.getUUID())) {
 						sessionOf(player).ifPresent(this::tellGranted);
 					}
 				} else {
-					grant(player, zone, camera, update.followEntityId(), cfg);
+					grant(player, zone, camera, update.followEntityId(), update.audioMode(), cfg);
 				}
 				if (asked.fromClient()) {
 					untold.remove(player.getUUID());
@@ -499,7 +537,7 @@ public final class GhostSessions {
 		sink.send(player, new ViewRevokedPayload(zoneId, reason));
 	}
 
-	private void grant(ServerPlayer player, Zone zone, Vec3 camera, OptionalInt followed, ServerConfig cfg) {
+	private void grant(ServerPlayer player, Zone zone, Vec3 camera, OptionalInt followed, AudioMode audio, ServerConfig cfg) {
 		if (player.isRemoved()) {
 			// The body left the world in this tick, whose end will end the session; entities paired now would stay paired.
 			return;
@@ -522,7 +560,7 @@ public final class GhostSessions {
 		// chunks shared with the previous view are not sent again.
 		player.connection.send(new ClientboundSetChunkCacheCenterPacket(centre.x(), centre.z()));
 		player.connection.send(new ClientboundSetChunkCacheRadiusPacket(radius));
-		GhostSession session = new GhostSession(player, zone.id(), player.level().dimension(), camera, followed, plan, view, radius);
+		GhostSession session = new GhostSession(player, zone.id(), player.level().dimension(), camera, followed, audio, plan, view, radius);
 		sessions.put(player.getUUID(), session);
 		chunkMap(player).ghostcam$applyChunkTrackingView(player, view);
 		entities(player).ghostcam$refreshEntities(player);
@@ -535,7 +573,7 @@ public final class GhostSessions {
 	}
 
 	/** Same zone: whole-zone views only move the camera; streaming views follow its chunk. */
-	private void update(ServerPlayer player, GhostSession session, Zone zone, Vec3 camera, OptionalInt followed) {
+	private void update(ServerPlayer player, GhostSession session, Zone zone, Vec3 camera, OptionalInt followed, AudioMode audio) {
 		GhostChunkView view = session.view();
 		ChunkXZ newChunk = chunkOf(camera);
 		if (session.plan().mode() == ViewMode.STREAMING && !newChunk.equals(chunkOf(session.camera()))) {
@@ -543,7 +581,7 @@ public final class GhostSessions {
 			player.connection.send(new ClientboundSetChunkCacheCenterPacket(newChunk.x(), newChunk.z()));
 			chunkMap(player).ghostcam$applyChunkTrackingView(player, view);
 		}
-		sessions.put(player.getUUID(), new GhostSession(player, session.zoneId(), session.dimension(), camera, followed, session.plan(),
+		sessions.put(player.getUUID(), new GhostSession(player, session.zoneId(), session.dimension(), camera, followed, audio, session.plan(),
 				view, session.sentRadius()));
 		// After the new camera is stored: the entity check reads it from the session.
 		entities(player).ghostcam$refreshEntities(player);

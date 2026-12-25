@@ -66,6 +66,10 @@ dependencies {
 	// Fabric API. This is technically optional, but you probably want it anyway.
 	implementation "net.fabricmc.fabric-api:fabric-api:${project.fabric_api_version}"
 
+	// Only its plugin interface is used, and only if a server has it.
+	compileOnly "maven.modrinth:simple-voice-chat:${project.voicechat_version}"
+	testImplementation "maven.modrinth:simple-voice-chat:${project.voicechat_version}"
+
 	// Dev runtime only: mirrors the Hermitcraft server mod list (never shipped).
 	localRuntime "maven.modrinth:carpet:${project.carpet_version}"
 	localRuntime "maven.modrinth:lithium:${project.lithium_version}"

@@ -47,7 +47,9 @@ public class SettingsScreen extends Screen {
 				SettingsScreen::plain, ClientSettings::withFollowDistance));
 		addRenderableWidget(new Slider(4, "smoothing", 0, ClientSettings.MAX_SMOOTHING, 0.1, now.smoothing(),
 				value -> value == 0 ? CommonComponents.OPTION_OFF : Component.literal(Math.round(value * 100) + "%"), ClientSettings::withSmoothing));
-		addRenderableWidget(Button.builder(CommonComponents.GUI_DONE, b -> onClose()).bounds(left, TOP + 5 * ROW + 8, WIDTH, HEIGHT).build());
+		addRenderableWidget(CycleButton.onOffBuilder(now.hearTarget()).create(left, TOP + 5 * ROW, WIDTH, HEIGHT, Component.translatable("ghostcam.settings.hear_target"),
+				(button, on) -> change(SettingsFile.get().settings().withHearTarget(on))));
+		addRenderableWidget(Button.builder(CommonComponents.GUI_DONE, b -> onClose()).bounds(left, TOP + 6 * ROW + 8, WIDTH, HEIGHT).build());
 	}
 
 	private static void change(ClientSettings settings) {
