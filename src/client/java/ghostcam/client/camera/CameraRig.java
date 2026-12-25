@@ -304,7 +304,7 @@ public final class CameraRig {
 		shotFov = camera == null ? null : camera.fov();
 		film(entity);
 		mode = switch (shot.kind()) {
-			case CHASE, SIDE -> FollowMode.CHASE;
+			case CHASE, SIDE, PURSUIT -> FollowMode.CHASE;
 			case ORBIT, SURPRISE -> FollowMode.ORBIT;
 			case CAMERA -> FollowMode.LOOK_AT;
 			case FIRST_PERSON, HUNTER -> FollowMode.FIRST_PERSON;

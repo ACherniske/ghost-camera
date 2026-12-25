@@ -195,13 +195,21 @@ public final class AutoDirector {
 		}
 		Entity sneaking = sneakingUpOn(target);
 		Entity after = sneaking != null ? sneaking : hunterOf(target);
-		if (shot == null || shot.kind() != Shot.Kind.HUNTER && shot.kind() != Shot.Kind.SURPRISE) {
+		if (shot == null || !aboutHunter(shot)) {
 			hunter = after;
 		}
 		boolean inDanger = danger.step(after != null || hurt, now());
 		findCameras(target);
 		return new Situation(speed, inDanger, after != null, List.copyOf(cameras.keySet()), shot != null && spoiled(rig, target),
 				sneaking == null ? null : new Surprise(placeFor(target, sneaking)));
+	}
+
+	/** Whether a shot is over with the mob it began with. */
+	private static boolean aboutHunter(Shot shot) {
+		return switch (shot.kind()) {
+			case HUNTER, SURPRISE, PURSUIT -> true;
+			case CHASE, SIDE, ORBIT, CAMERA, FIRST_PERSON -> false;
+		};
 	}
 
 	/** The nearest hostile mob that comes up without being noticed, or null. */
@@ -331,13 +339,20 @@ public final class AutoDirector {
 			case CAMERA -> !covered(cameras.get(shot.camera()).pos(), target);
 			case HUNTER -> hunter != null && clear(hunter.getEyePosition(), target.getEyePosition(), target);
 			case FIRST_PERSON -> !looksIntoAChest(target);
-			case CHASE, SIDE, ORBIT -> {
+			case CHASE, SIDE, ORBIT, PURSUIT -> {
 				Pos eyes = pos(target.getEyePosition());
 				Pos at = Framing.place(shot, eyes, target.getViewYRot(1));
-				yield Framing.roomy(clearDistance(target, eyes, at), Framing.distance(shot)) && !covered(at, target);
+				yield Framing.roomy(clearDistance(target, eyes, at), Framing.distance(shot)) && !covered(at, target)
+						&& (shot.kind() != Shot.Kind.PURSUIT || showsHunter(at, target));
 			}
 			case SURPRISE -> true;
 		};
+	}
+
+	/** Whether a camera that looks at the target has the mob after it in the picture too. */
+	private boolean showsHunter(Pos camera, Entity target) {
+		return hunter != null && Targets.canFollow(hunter) && hunter.distanceTo(target) <= HUNTER_FAR
+				&& Ambush.framed(camera, pos(target.getEyePosition()), pos(hunter.getEyePosition())) && clear(vec(camera), hunter.getEyePosition(), target);
 	}
 
 	/** How far walls and the zone's edge let a camera go from the eyes. */
@@ -369,7 +384,8 @@ public final class AutoDirector {
 			case HUNTER -> rig.targetLost() || hunter == null || hunter.distanceTo(target) > HUNTER_FAR
 					|| !clear(hunter.getEyePosition(), target.getEyePosition(), target);
 			case FIRST_PERSON -> false;
-			case CHASE, SIDE, ORBIT -> Framing.squeezed(vec(camera).distanceTo(target.getEyePosition()), Framing.distance(shot)) || covered(camera, target);
+			case CHASE, SIDE, ORBIT, PURSUIT -> Framing.squeezed(vec(camera).distanceTo(target.getEyePosition()), Framing.distance(shot)) || covered(camera, target)
+					|| shot.kind() == Shot.Kind.PURSUIT && !showsHunter(camera, target);
 			case SURPRISE -> cramped(camera, target) || hunter == null || !Targets.canFollow(hunter) || hunter.distanceTo(target) > HUNTER_FAR;
 		};
 	}

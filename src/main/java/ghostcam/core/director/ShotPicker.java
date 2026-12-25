@@ -16,6 +16,8 @@ public final class ShotPicker {
 	static final double SPOILED = 0.7;
 	/** Seconds between two hunter shots. */
 	static final double HUNTER_PAUSE = 25;
+	/** Seconds between two first person shots: in and out of the eyes again and again, nobody knows where they are. */
+	static final double EYES_PAUSE = 12;
 	/** A surprise is over soon, so it need not wait as long; and it is one only if it is rare. */
 	static final double SURPRISE_WAIT = 1;
 	static final double SURPRISE_PAUSE = 20;
@@ -42,6 +44,7 @@ public final class ShotPicker {
 	private boolean inDanger;
 	private double fineAt;
 	private double hunterEnd = Double.NEGATIVE_INFINITY;
+	private double eyesEnd = Double.NEGATIVE_INFINITY;
 	private double lastSurprise = Double.NEGATIVE_INFINITY;
 
 	public ShotPicker(RandomGenerator random) {
@@ -70,6 +73,9 @@ public final class ShotPicker {
 		if (shot != null && shot.kind() == Kind.HUNTER) {
 			hunterEnd = seconds;
 		}
+		if (shot != null && shot.kind() == Kind.FIRST_PERSON) {
+			eyesEnd = seconds;
+		}
 		shot = surprise ? surprised(now.surprise()) : pick(now, seconds, good);
 		if (surprise) {
 			lastSurprise = seconds;
@@ -82,7 +88,7 @@ public final class ShotPicker {
 
 	private boolean surprises(Situation now, double seconds) {
 		return now.surprise() != null && seconds - lastSurprise >= SURPRISE_PAUSE
-				&& (shot == null || shot.kind() != Kind.HUNTER && seconds - since >= SURPRISE_WAIT);
+				&& (shot == null || shot.kind() != Kind.HUNTER && shot.kind() != Kind.PURSUIT && seconds - since >= SURPRISE_WAIT);
 	}
 
 	private Shot surprised(Surprise surprise) {
@@ -148,7 +154,12 @@ public final class ShotPicker {
 			// The second is half as likely as the first, and so on.
 			choices.add(new Choice(Kind.CAMERA, now.cameras().get(i), (danger ? 1.0 : 4.0) / (i + 1) / shares));
 		}
-		choices.add(new Choice(Kind.FIRST_PERSON, 0, danger ? 4 : 1));
+		if (seconds - eyesEnd >= EYES_PAUSE) {
+			choices.add(new Choice(Kind.FIRST_PERSON, 0, danger ? 4 : 1));
+		}
+		if (danger && now.hunted() && now.speed() > MOVING) {
+			choices.add(new Choice(Kind.PURSUIT, 0, 6));
+		}
 		if (danger && now.hunted() && seconds - hunterEnd >= HUNTER_PAUSE) {
 			choices.add(new Choice(Kind.HUNTER, 0, 4));
 		}
@@ -164,6 +175,7 @@ public final class ShotPicker {
 				default -> new Shot(c.kind(), 0, side * between(10, 30), 4.5, 0, 0, length);
 			};
 			case SIDE -> new Shot(c.kind(), 0, side * between(95, 125), 4.5, 0.5, 0, length);
+			case PURSUIT -> new Shot(c.kind(), 0, side * between(155, 170), 5, 0.8, 0, length);
 			case ORBIT -> new Shot(c.kind(), 0, side * between(20, 160), between(4, 7), between(0.5, 2.5), side * ORBIT_TURN, length);
 			case CAMERA, FIRST_PERSON, HUNTER, SURPRISE -> new Shot(c.kind(), c.camera(), 0, 0, 0, 0, length);
 		};

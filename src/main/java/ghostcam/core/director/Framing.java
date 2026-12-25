@@ -14,7 +14,7 @@ public final class Framing {
 	private Framing() {
 	}
 
-	/** Where a chase, side or orbit shot begins, round a target that looks in the direction {@code yaw}. */
+	/** Where a chase, side, orbit or pursuit shot begins, round a target that looks in the direction {@code yaw}. */
 	public static Pos place(Shot shot, Pos eyes, double yaw) {
 		double pitch = Math.atan2(shot.height(), shot.distance());
 		double turn = Math.toRadians(yaw + shot.yawOffset());
@@ -23,7 +23,7 @@ public final class Framing {
 				eyes.z() - Math.cos(turn) * Math.cos(pitch) * distance);
 	}
 
-	/** How far the camera of a chase, side or orbit shot is from the eyes. */
+	/** How far the camera of a chase, side, orbit or pursuit shot is from the eyes. */
 	public static double distance(Shot shot) {
 		return shot.kind() == Shot.Kind.ORBIT ? shot.distance() : Math.hypot(shot.distance(), shot.height());
 	}

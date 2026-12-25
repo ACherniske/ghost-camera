@@ -71,7 +71,7 @@ class ShotPickerTest {
 	void everyKindThatFitsIsUsed() {
 		assertEquals(EnumSet.of(Kind.CHASE, Kind.SIDE, Kind.CAMERA, Kind.FIRST_PERSON), kinds(film(2, 900, RUNNING)));
 		assertEquals(EnumSet.of(Kind.CHASE, Kind.ORBIT, Kind.FIRST_PERSON), kinds(film(2, 900, STANDING)));
-		assertEquals(EnumSet.of(Kind.CHASE, Kind.SIDE, Kind.FIRST_PERSON, Kind.HUNTER), kinds(film(2, 900, HUNTED)));
+		assertEquals(EnumSet.of(Kind.CHASE, Kind.SIDE, Kind.FIRST_PERSON, Kind.HUNTER, Kind.PURSUIT), kinds(film(2, 900, HUNTED)));
 	}
 
 	@Test
@@ -108,13 +108,49 @@ class ShotPickerTest {
 	}
 
 	@Test
-	void firstPersonIsCommonInDangerAndRareOtherwise() {
+	void firstPersonIsMoreCommonInDanger() {
 		var calm = film(6, 3000, RUNNING);
 		var danger = film(6, 3000, HUNTED);
 		double calmPart = calm.stream().filter(c -> c.shot().kind() == Kind.FIRST_PERSON).count() / (double) calm.size();
 		double dangerPart = danger.stream().filter(c -> c.shot().kind() == Kind.FIRST_PERSON).count() / (double) danger.size();
 		assertTrue(calmPart < 0.2, "calm: " + calmPart);
-		assertTrue(dangerPart > 0.3, "danger: " + dangerPart);
+		assertTrue(dangerPart > 0.12, "danger: " + dangerPart);
+	}
+
+	@Test
+	void firstPersonDoesNotComeBackSoon() {
+		var cuts = film(6, 3000, HUNTED);
+		double end = Double.NEGATIVE_INFINITY;
+		for (int i = 0; i < cuts.size() - 1; i++) {
+			if (cuts.get(i).shot().kind() == Kind.FIRST_PERSON) {
+				assertTrue(cuts.get(i).at() - end >= 12 - 0.001, "pause of " + (cuts.get(i).at() - end));
+				end = cuts.get(i + 1).at();
+			}
+		}
+	}
+
+	@Test
+	void aPursuitIsSeenFromTheFrontAndOften() {
+		var cuts = film(6, 3000, HUNTED);
+		var pursuits = cuts.stream().map(Cut::shot).filter(s -> s.kind() == Kind.PURSUIT).toList();
+		assertTrue(pursuits.size() > cuts.size() * 0.3, pursuits.size() + " of " + cuts.size());
+		pursuits.forEach(s -> assertTrue(Math.abs(s.yawOffset()) >= 155 && Math.abs(s.yawOffset()) <= 170, "was " + s));
+	}
+
+	@Test
+	void aPursuitShowsTheMobAlready() {
+		var picker = new ShotPicker(new Random(5));
+		double t = 0;
+		while (picker.step(HUNTED, t).kind() != Kind.PURSUIT) {
+			t += TICK;
+		}
+		assertEquals(Kind.PURSUIT, picker.step(new Situation(5, true, true, List.of(), false, new Surprise(20.0)), t + 1.5).kind());
+	}
+
+	@Test
+	void whoStandsIsNotPursued() {
+		assertFalse(kinds(film(2, 900, new Situation(0, true, true, List.of(), false))).contains(Kind.PURSUIT));
+		assertFalse(kinds(film(2, 900, new Situation(5, true, false, List.of(), false))).contains(Kind.PURSUIT), "hurt, but by nobody in sight");
 	}
 
 	@Test

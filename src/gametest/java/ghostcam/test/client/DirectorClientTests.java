@@ -51,6 +51,12 @@ public class DirectorClientTests implements FabricClientGameTest {
 		public double nextDouble() {
 			return 0.999;
 		}
+
+		/** Drawn from the highest numbers, Java would draw again for ever. */
+		@Override
+		public int nextInt(int bound) {
+			return bound - 1;
+		}
 	};
 
 	private ClientGameTestContext context;
@@ -86,6 +92,8 @@ public class DirectorClientTests implements FabricClientGameTest {
 			kit.test("nobodyStandsInAShot", this::nobodyStandsInAShot, this::reset);
 			kit.test("farCameraIsNoShot", this::farCameraIsNoShot, this::reset);
 			kit.test("shotIsLeftWhenWallsCloseIn", this::shotIsLeftWhenWallsCloseIn, this::reset);
+			kit.test("pursuitShowsBothOnTheRun", this::pursuitShowsBothOnTheRun, this::reset);
+			kit.test("pursuitEndsWithoutThePursuer", this::pursuitEndsWithoutThePursuer, this::reset);
 			kit.test("lostTargetIsHeldThenTheNextPlayer", this::lostTargetIsHeldThenTheNextPlayer, this::reset);
 		});
 		kit.finish();
@@ -455,6 +463,58 @@ public class DirectorClientTests implements FabricClientGameTest {
 		}
 	}
 
+	/** Moves alice south, away from the beast behind her, which keeps up if it is there. */
+	private void run(double z, boolean beast) {
+		world.getServer().runOnServer(s -> {
+			for (Entity entity : s.overworld().getAllEntities()) {
+				String name = entity.getName().getString();
+				if (name.equals("alice") || beast && name.equals("Beast")) {
+					entity.setPos(start.x, start.y, start.z + z - (name.equals("alice") ? 0 : 6));
+				}
+			}
+		});
+		context.waitTick();
+	}
+
+	private double pursuit() {
+		join("alice", start.add(0, 0, 8));
+		summon("ravager", "Beast", start.add(0, 0, 2), 0);
+		attack("Beast");
+		context.runOnClient(mc -> AutoDirector.get().setRandomForTest(new Random(4)));
+		film("alice");
+		for (double z = 8; z < 60; z += 0.25) {
+			run(z, true);
+			if (kind() == Shot.Kind.PURSUIT) {
+				return z;
+			}
+		}
+		check(false, "a shot of the pursuit");
+		return 0;
+	}
+
+	private void pursuitShowsBothOnTheRun() {
+		double z = pursuit();
+		for (int i = 0; i < 30; i++) {
+			z += 0.25;
+			run(z, true);
+			check(kind() == Shot.Kind.PURSUIT, "still the pursuit after " + i + " ticks, was " + kind());
+			check(followed().equals("alice") && offCentre("alice") < 8, "alice in the middle, off by " + offCentre("alice"));
+			check(offCentre("Beast") < 35, "the beast behind her, off by " + offCentre("Beast"));
+		}
+		check(camera().pos().z() > start.z + z + 2, "ahead of her, was " + camera() + " for " + (start.z + z));
+		context.takeScreenshot("director-pursuit");
+	}
+
+	private void pursuitEndsWithoutThePursuer() {
+		double z = pursuit();
+		command("kill @e[type=ravager]");
+		for (int i = 0; i < 24; i++) {
+			z += 0.25;
+			run(z, false);
+		}
+		check(kind() != Shot.Kind.PURSUIT, "nobody is after her any more");
+	}
+
 	private double cameraDistance(String name) {
 		return context.computeOnClient(mc -> {
 			Pos at = CameraRig.get().pose().pos();
@@ -477,7 +537,7 @@ public class DirectorClientTests implements FabricClientGameTest {
 	}
 
 	private static boolean fromOutside(Shot shot) {
-		return shot.kind() == Shot.Kind.CHASE || shot.kind() == Shot.Kind.SIDE || shot.kind() == Shot.Kind.ORBIT;
+		return shot.kind() == Shot.Kind.CHASE || shot.kind() == Shot.Kind.SIDE || shot.kind() == Shot.Kind.ORBIT || shot.kind() == Shot.Kind.PURSUIT;
 	}
 
 	private void noShotFromInsideAWall() {
