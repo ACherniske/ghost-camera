@@ -11,11 +11,13 @@ import ghostcam.client.director.AutoDirector;
 import ghostcam.core.camera.CameraPose;
 import ghostcam.core.camera.ClientSettings;
 import ghostcam.core.camera.FollowMode;
+import ghostcam.core.director.Framing;
 import ghostcam.core.director.Shot;
 import ghostcam.core.geom.Pos;
 import ghostcam.core.zone.Camera;
 import ghostcam.core.zone.CameraKind;
 import io.netty.channel.embedded.EmbeddedChannel;
+import java.util.EnumSet;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
@@ -107,6 +109,7 @@ public class DirectorClientTests implements FabricClientGameTest {
 			kit.test("aDeathIsHeld", this::aDeathIsHeld, this::motionBack);
 			kit.test("chaseIsSteadyWhenSheLooksBack", this::chaseIsSteadyWhenSheLooksBack, this::reset);
 			kit.test("chaseIntoATunnelMovesToItsMiddle", this::chaseIntoATunnelMovesToItsMiddle, this::reset);
+			kit.test("noShotThatADoorwayEnds", this::noShotThatADoorwayEnds, this::reset);
 			kit.test("chaseInATunnelKeepsOffTheWalls", this::chaseInATunnelKeepsOffTheWalls, this::reset);
 			kit.test("pursuitShowsBothOnTheRun", this::pursuitShowsBothOnTheRun, this::reset);
 			kit.test("pursuitIsSteadyWhenSheLooksBack", this::pursuitIsSteadyWhenSheLooksBack, this::reset);
@@ -695,6 +698,43 @@ public class DirectorClientTests implements FabricClientGameTest {
 		}
 	}
 
+	private void noShotThatADoorwayEnds() {
+		join("alice", start.add(0, 0, 8));
+		var open = firstShots();
+		check(open.contains(Shot.Kind.HIGH) && open.contains(Shot.Kind.SIDE), "from above and from the side in the open, was " + open);
+		String at = "%d %d %d %d %d %d".formatted((int) Math.floor(start.x) - 2, (int) start.y - 1, (int) start.z + 15, (int) Math.floor(start.x) + 2, (int) start.y + 3, (int) start.z + 40);
+		command("fill " + at + " stone hollow");
+		command("fill %d %d %d %d %d %d air".formatted((int) Math.floor(start.x) - 1, (int) start.y, (int) start.z + 15, (int) Math.floor(start.x) + 1, (int) start.y + 2, (int) start.z + 15));
+		try {
+			var door = firstShots();
+			check(!door.contains(Shot.Kind.HIGH) && !door.contains(Shot.Kind.SIDE), "she is in the tunnel in a second, was " + door);
+		} finally {
+			command("fill " + at + " air replace stone");
+			command("fill %d %d %d %d %d %d grass_block".formatted((int) Math.floor(start.x) - 2, (int) start.y - 1, (int) start.z + 15, (int) Math.floor(start.x) + 2, (int) start.y - 1, (int) start.z + 40));
+		}
+	}
+
+	/** What the director may cut to while alice runs, four blocks before z 15. */
+	private Set<Shot.Kind> firstShots() {
+		var kinds = EnumSet.noneOf(Shot.Kind.class);
+		for (int seed = 1; seed <= 24; seed++) {
+			int s = seed;
+			run(7.7, false);
+			film("alice");
+			for (double z = 8; z < 11; z += 0.28) {
+				run(z, false);
+			}
+			// A new picker cuts at once.
+			context.runOnClient(mc -> AutoDirector.get().setRandomForTest(random(s)));
+			run(11.2, false);
+			run(11.5, false);
+			kinds.add(kind());
+			context.runOnClient(mc -> CameraRig.get().turnOff());
+			context.waitTick();
+		}
+		return kinds;
+	}
+
 	private void chaseInATunnelKeepsOffTheWalls() {
 		join("alice", start.add(0, 0, 8));
 		// Three wide and three high.
@@ -788,7 +828,7 @@ public class DirectorClientTests implements FabricClientGameTest {
 			int seed = i;
 			context.runOnClient(mc -> {
 				AutoDirector.get().toggle();
-				AutoDirector.get().setRandomForTest(new Random(seed));
+				AutoDirector.get().setRandomForTest(random(seed));
 				AutoDirector.get().toggle();
 			});
 			context.waitTicks(2);
@@ -797,7 +837,10 @@ public class DirectorClientTests implements FabricClientGameTest {
 	}
 
 	private static boolean fromOutside(Shot shot) {
-		return shot.kind() == Shot.Kind.CHASE || shot.kind() == Shot.Kind.SIDE || shot.kind() == Shot.Kind.ORBIT || shot.kind() == Shot.Kind.PURSUIT;
+		return switch (shot.kind()) {
+			case CHASE, SIDE, ORBIT, PURSUIT, HERO, HIGH -> true;
+			case CAMERA, FIRST_PERSON, HUNTER, SURPRISE -> false;
+		};
 	}
 
 	private void noShotFromInsideAWall() {
@@ -810,7 +853,7 @@ public class DirectorClientTests implements FabricClientGameTest {
 			var kinds = new HashSet<Shot.Kind>();
 			eachShot(40, shot -> {
 				kinds.add(shot.kind());
-				double wanted = shot.kind() == Shot.Kind.ORBIT ? shot.distance() : Math.hypot(shot.distance(), shot.height());
+				double wanted = Framing.distance(shot);
 				check(!fromOutside(shot) || cameraDistance("Hamlet") >= wanted * 0.69, shot + " has room, was " + cameraDistance("Hamlet"));
 			});
 			check(kinds.contains(Shot.Kind.CHASE), "still a chase at times, were " + kinds);
@@ -855,6 +898,11 @@ public class DirectorClientTests implements FabricClientGameTest {
 				new CameraPose(new Pos(at.x, at.y, at.z), 0, 0), 70.0, CameraKind.FIXED));
 	}
 
+	/** The first number of {@code new Random(1)}, {@code new Random(2)} and so on is nearly the same. */
+	private static Random random(int number) {
+		return new Random(number * 1_000_003L);
+	}
+
 	private void shotIsLeftWhenWallsCloseIn() {
 		summon("pig", "Hamlet", start.add(0, 0, 16), 0);
 		film("Hamlet");
@@ -862,10 +910,11 @@ public class DirectorClientTests implements FabricClientGameTest {
 		while (!fromOutside(context.computeOnClient(mc -> AutoDirector.get().shot().orElseThrow()))) {
 			context.runOnClient(mc -> {
 				AutoDirector.get().toggle();
-				AutoDirector.get().setRandomForTest(new Random(seed[0]++));
+				AutoDirector.get().setRandomForTest(random(seed[0]++));
 				AutoDirector.get().toggle();
 			});
 			context.waitTicks(2);
+			check(seed[0] < 100, "a shot from outside, was " + shot());
 		}
 		Shot before = context.computeOnClient(mc -> AutoDirector.get().shot().orElseThrow());
 		String walls = "fill ~-2 ~ ~14 ~2 ~4 ~18 ";

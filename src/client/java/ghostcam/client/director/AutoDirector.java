@@ -413,7 +413,7 @@ public final class AutoDirector {
 	/** Whether a target that goes on like this does not soon disappear behind something. */
 	private static boolean seesAhead(Pos camera, Entity target) {
 		Vec3 eyes = target.getEyePosition();
-		Vec3 soon = eyes.add((target.getX() - target.xo) * TICKS_PER_SECOND * AHEAD, 0, (target.getZ() - target.zo) * TICKS_PER_SECOND * AHEAD);
+		Vec3 soon = eyes.add(ahead(target));
 		// It will not run into a wall, so nobody knows where it turns.
 		return !clear(eyes, soon, target) || clear(vec(camera), soon, target);
 	}
@@ -437,10 +437,31 @@ public final class AutoDirector {
 				Pos at = Framing.place(shot, eyes, shot.kind() == Shot.Kind.CHASE ? heading.yaw(1) : way(shot) == null ? target.getViewYRot(1) : way(shot).yaw(1));
 				yield Framing.roomy(clearDistance(target, eyes, at), Framing.distance(shot)) && !covered(at, target)
 						&& (shot.kind() != Shot.Kind.CHASE || elbowRoom(at, eyes, target, ELBOW_ROOM))
-						&& (shot.kind() != Shot.Kind.PURSUIT || showsHunter(at, target));
+						&& (shot.kind() != Shot.Kind.PURSUIT || showsHunter(at, target))
+						&& (shot.kind() != Shot.Kind.SIDE && shot.kind() != Shot.Kind.HIGH || roomSoon(at, eyes, target));
 			}
 			case SURPRISE -> true;
 		};
+	}
+
+	/** Whether a camera that moves along still has room when the target has gone on a little, or no door or roof ends the shot. */
+	private static boolean roomSoon(Pos camera, Pos eyes, Entity target) {
+		for (int moments = 1; moments <= 2; moments++) {
+			Vec3 way = ahead(target).scale(moments);
+			if (!clear(vec(eyes), vec(eyes).add(way), target)) {
+				// It turns before that wall, but nobody knows where to.
+				return true;
+			}
+			if (!clear(vec(eyes).add(way), vec(camera).add(way), target)) {
+				return false;
+			}
+		}
+		return true;
+	}
+
+	/** How far the target goes in a moment. */
+	private static Vec3 ahead(Entity target) {
+		return new Vec3((target.getX() - target.xo) * TICKS_PER_SECOND * AHEAD, 0, (target.getZ() - target.zo) * TICKS_PER_SECOND * AHEAD);
 	}
 
 	/** Whether a camera that looks at the target has the mob after it in the picture too. */
