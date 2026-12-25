@@ -35,8 +35,16 @@ Don't add Freecam: it hooks the same camera code, so the game refuses to start w
 1. Run `./gradlew runServer` once. It stops and asks you to accept the Minecraft EULA.
 2. If you agree, set `eula=true` in `run/eula.txt`.
 3. In `run/server.properties` set `online-mode=false`, so the dev clients can join. Leave `view-distance` at its default (10); Hermitcraft's real value isn't known.
-4. Start the server again, then both clients. In each client: Multiplayer → Direct Connection → `localhost`.
-5. In the server console, `op Tango`.
+4. New servers let in only listed players. Put the two dev names in `run/whitelist.json`, with the IDs an offline server gives them:
+   ```json
+   [
+     {"uuid": "cecc75bb-0ef1-37d1-a2d8-238cf1b9666d", "name": "Tango"},
+     {"uuid": "aa5e41a8-65b1-39ed-8f3a-c07ffeb03083", "name": "Runner1"}
+   ]
+   ```
+   Don't use `whitelist add` for them: it stores the ID of the real account with that name.
+5. Start the server again, then both clients. They don't join by themselves. In each client: Multiplayer → Direct Connection → `localhost`.
+6. Once Tango has joined, type `op Tango` in the server console. Before that, it would also store the wrong ID.
 
 ## Fake runners (Carpet)
 
