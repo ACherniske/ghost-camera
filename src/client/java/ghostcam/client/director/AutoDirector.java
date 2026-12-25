@@ -64,6 +64,8 @@ public final class AutoDirector {
 	private static final double ROAR = 0.8;
 	private static final int ROAR_HEARD = 10;
 	private static final double BLAST = 24;
+	/** The part of the way to the middle of a corridor that the camera moves in a tick. */
+	private static final double TO_MIDDLE = 0.12;
 	/** How far from the last shot from above a place is new. */
 	private static final double NEW_PLACE = 60;
 	/** How near a mob is fought with. */
@@ -99,6 +101,9 @@ public final class AutoDirector {
 	private double speed;
 	private boolean inDanger;
 	private int lastHurt;
+	/** How far a chase shot has moved from its angle to straight behind, from 0 to 1, now and a tick ago. */
+	private double inMiddle;
+	private double wasInMiddle;
 	/** Where the target was at the end of the last shot from above. */
 	private @Nullable Vec3 shown;
 
@@ -199,6 +204,8 @@ public final class AutoDirector {
 		}
 		lastSeen = now();
 		Situation situation = look(rig);
+		wasInMiddle = inMiddle;
+		inMiddle += (narrow(shot) - inMiddle) * TO_MIDDLE;
 		Shot next = picker.step(situation, now(), s -> good(s, subject));
 		if (next != shot) {
 			show(rig, next);
@@ -427,7 +434,7 @@ public final class AutoDirector {
 			case FIRST_PERSON -> !looksIntoAChest(target);
 			case CHASE, SIDE, ORBIT, PURSUIT, HERO, HIGH -> {
 				Pos eyes = pos(target.getEyePosition());
-				Pos at = Framing.place(shot, eyes, way(shot) == null ? target.getViewYRot(1) : way(shot).yaw(1));
+				Pos at = Framing.place(shot, eyes, shot.kind() == Shot.Kind.CHASE ? heading.yaw(1) : way(shot) == null ? target.getViewYRot(1) : way(shot).yaw(1));
 				yield Framing.roomy(clearDistance(target, eyes, at), Framing.distance(shot)) && !covered(at, target)
 						&& (shot.kind() != Shot.Kind.CHASE || elbowRoom(at, eyes, target, ELBOW_ROOM))
 						&& (shot.kind() != Shot.Kind.PURSUIT || showsHunter(at, target));
@@ -500,10 +507,21 @@ public final class AutoDirector {
 	/** Which way the target goes in a shot that moves along with it, or null. */
 	private CameraRig.@Nullable Way way(Shot shot) {
 		return switch (shot.kind()) {
-			case CHASE, SIDE, HERO -> heading::yaw;
+			case CHASE -> partialTick -> (float) (heading.yaw(partialTick) - shot.yawOffset() * (wasInMiddle + (inMiddle - wasInMiddle) * partialTick));
+			case SIDE, HERO -> heading::yaw;
 			case PURSUIT -> this::awayFromHunter;
 			case ORBIT, CAMERA, FIRST_PERSON, HUNTER, SURPRISE, HIGH -> null;
 		};
+	}
+
+	/** 1 if walls leave a chase shot no room at its angle, as in a corridor, else 0. */
+	private double narrow(@Nullable Shot shot) {
+		if (shot == null || shot.kind() != Shot.Kind.CHASE) {
+			return 0;
+		}
+		Pos eyes = pos(subject.getEyePosition());
+		Pos at = Framing.place(shot, eyes, heading.yaw(1));
+		return clearDistance(subject, eyes, at) < Framing.distance(shot) || !elbowRoom(at, eyes, subject, ELBOW_ROOM) ? 1 : 0;
 	}
 
 	/** Straight away from the hunter: whoever flees may look over the shoulder without the camera swinging round. */
@@ -518,6 +536,8 @@ public final class AutoDirector {
 
 	private void show(CameraRig rig, Shot next) {
 		shot = next;
+		inMiddle = narrow(next);
+		wasInMiddle = inMiddle;
 		var camera = next.kind() == Shot.Kind.CAMERA ? cameras.get(next.camera()) : null;
 		Pos before = rig.pose().pos();
 		boolean cut = shot != null || rig.active();

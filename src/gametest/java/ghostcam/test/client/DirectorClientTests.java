@@ -106,6 +106,7 @@ public class DirectorClientTests implements FabricClientGameTest {
 			kit.test("heroIsSeenFromBelow", this::heroIsSeenFromBelow, this::reset);
 			kit.test("aDeathIsHeld", this::aDeathIsHeld, this::motionBack);
 			kit.test("chaseIsSteadyWhenSheLooksBack", this::chaseIsSteadyWhenSheLooksBack, this::reset);
+			kit.test("chaseIntoATunnelMovesToItsMiddle", this::chaseIntoATunnelMovesToItsMiddle, this::reset);
 			kit.test("chaseInATunnelKeepsOffTheWalls", this::chaseInATunnelKeepsOffTheWalls, this::reset);
 			kit.test("pursuitShowsBothOnTheRun", this::pursuitShowsBothOnTheRun, this::reset);
 			kit.test("pursuitIsSteadyWhenSheLooksBack", this::pursuitIsSteadyWhenSheLooksBack, this::reset);
@@ -663,6 +664,35 @@ public class DirectorClientTests implements FabricClientGameTest {
 			}
 		}
 		check(chases >= 60, "enough of a chase, was " + chases);
+	}
+
+	private void chaseIntoATunnelMovesToItsMiddle() {
+		motion(0);
+		join("alice", start.add(0, 0, 8));
+		String at = "%d %d %d %d %d %d".formatted((int) Math.floor(start.x) - 2, (int) start.y - 1, (int) start.z + 14, (int) Math.floor(start.x) + 2, (int) start.y + 3, (int) start.z + 60);
+		command("fill " + at + " stone hollow");
+		// Three wide and three high, and open at the front.
+		command("fill %d %d %d %d %d %d air".formatted((int) Math.floor(start.x) - 1, (int) start.y, (int) start.z + 14, (int) Math.floor(start.x) + 1, (int) start.y + 2, (int) start.z + 14));
+		try {
+			film("alice");
+			Shot last = shot();
+			for (int i = 0; i < 1200 && !(shot() != last && kind() == Shot.Kind.CHASE && Math.abs(shot().yawOffset()) > 12 && shot().distance() < 5); i++) {
+				last = shot();
+				context.waitTick();
+			}
+			Shot chase = shot();
+			check(chase.kind() == Shot.Kind.CHASE && Math.abs(chase.yawOffset()) > 12, "a chase shot from an angle, was " + chase);
+			check(Math.abs(camera().pos().x() - start.x) > 0.6, "at an angle in the open, was " + camera());
+			for (double z = 8; z < 30; z += 0.28) {
+				run(z, false);
+			}
+			check(shot() == chase, "the same shot, was " + shot());
+			double off = Math.abs(camera().pos().x() - start.x);
+			check(off < 0.35, "in the middle of the tunnel, off by " + off + " in " + chase);
+		} finally {
+			command("fill " + at + " air replace stone");
+			command("fill %d %d %d %d %d %d grass_block".formatted((int) Math.floor(start.x) - 2, (int) start.y - 1, (int) start.z + 14, (int) Math.floor(start.x) + 2, (int) start.y - 1, (int) start.z + 60));
+		}
 	}
 
 	private void chaseInATunnelKeepsOffTheWalls() {
