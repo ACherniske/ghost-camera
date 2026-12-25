@@ -19,6 +19,21 @@ abstract class HudProbeMixin {
 		FrameProbe.hotbars++;
 	}
 
+	@Inject(method = "extractRenderState", at = @At("HEAD"))
+	private void newFrame(CallbackInfo ci) {
+		FrameProbe.texts.clear();
+	}
+
+	@Inject(method = "extractCrosshair", at = @At(value = "INVOKE", target = "Lnet/minecraft/client/gui/GuiGraphicsExtractor;nextStratum()V"))
+	private void countCrosshair(CallbackInfo ci) {
+		FrameProbe.crosshairs++;
+	}
+
+	@Inject(method = "extractEffects", at = @At(value = "INVOKE", target = "Lnet/minecraft/world/effect/MobEffectInstance;showIcon()Z"))
+	private void countEffectIcon(CallbackInfo ci) {
+		FrameProbe.effectIcons++;
+	}
+
 	@Inject(method = "extractVignette", at = @At("HEAD"))
 	private void countVignette(CallbackInfo ci) {
 		FrameProbe.vignettes++;

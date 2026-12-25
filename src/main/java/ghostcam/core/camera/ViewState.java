@@ -29,6 +29,8 @@ public final class ViewState {
 	/** The zone whose view was denied or ended by the server, and is not asked for again by itself. */
 	private String refused;
 	private String endReason;
+	/** The end reason until it is taken, or null. */
+	private String news;
 	/** Whether the next revoke is the first since asking, and so the one with the real reason. */
 	private boolean reasonOpen;
 	/** Updates on their way during a revoke may open the view again, so the server is told that it is over. */
@@ -69,6 +71,9 @@ public final class ViewState {
 		}
 		ZoneInfo zone = zoneAt(pose, dimension, wanted);
 		if (zone == null) {
+			if (UNSAFE_BODY.equals(endReason)) {
+				endReason = null;
+			}
 			return asked == null ? Optional.empty() : exit();
 		}
 		if (asked == null || !asked.id().equals(zone.id())) {
@@ -79,7 +84,7 @@ public final class ViewState {
 				return Optional.empty();
 			}
 			if (!bodyIsSafe.test(zone)) {
-				endReason = UNSAFE_BODY;
+				end(UNSAFE_BODY);
 				reasonOpen = false;
 				return Optional.empty();
 			}
@@ -118,7 +123,7 @@ public final class ViewState {
 			return;
 		}
 		if (reasonOpen) {
-			endReason = reason;
+			end(reason);
 			reasonOpen = false;
 		}
 		if (asked != null) {
@@ -139,6 +144,7 @@ public final class ViewState {
 	/** The user wants the zone the camera is in, whatever the server said before. */
 	public void askAgain() {
 		refused = null;
+		endReason = null;
 	}
 
 	/** The zone whose view is open. */
@@ -154,6 +160,20 @@ public final class ViewState {
 	/** Why the last view ended or never began. */
 	public Optional<String> endReason() {
 		return Optional.ofNullable(endReason);
+	}
+
+	/** An end reason the user has not been told yet. Each is given once. */
+	public Optional<String> takeNews() {
+		var taken = Optional.ofNullable(news);
+		news = null;
+		return taken;
+	}
+
+	private void end(String reason) {
+		if (!reason.equals(endReason)) {
+			news = reason;
+		}
+		endReason = reason;
 	}
 
 	private Optional<Update> exit() {

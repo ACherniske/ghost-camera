@@ -59,6 +59,11 @@ public final class GhostView {
 		});
 	}
 
+	/** Whether the server has a view open for the player, and so reports hits on the body. */
+	public boolean isOpen() {
+		return open != null;
+	}
+
 	public ViewState state() {
 		return state;
 	}

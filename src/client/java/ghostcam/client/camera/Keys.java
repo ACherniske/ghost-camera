@@ -2,6 +2,7 @@ package ghostcam.client.camera;
 
 import com.mojang.blaze3d.platform.InputConstants;
 import ghostcam.client.target.Targets;
+import ghostcam.client.ui.CameraHud;
 import ghostcam.client.ui.NameScreen;
 import ghostcam.client.ui.PickerScreen;
 import java.util.HashSet;
@@ -35,6 +36,9 @@ public final class Keys {
 	public static final KeyMapping SAVE_CAMERA = KeyMappingHelper.registerKeyMapping(
 			new KeyMapping("key.ghostcam.save_camera", InputConstants.KEY_K, CATEGORY));
 
+	public static final KeyMapping CLEAN_VIEW = KeyMappingHelper.registerKeyMapping(
+			new KeyMapping("key.ghostcam.clean_view", InputConstants.UNKNOWN.getValue(), CATEGORY));
+
 	/** The keys that were down at the last tick. */
 	private static final Set<KeyMapping> HELD = new HashSet<>();
 
@@ -66,6 +70,9 @@ public final class Keys {
 		}
 		if (pressed(FOLLOW_MODE)) {
 			rig.nextMode();
+		}
+		if (pressed(CLEAN_VIEW)) {
+			CameraHud.get().toggleCleanView();
 		}
 		if (pressed(SAVE_CAMERA)) {
 			saveCamera(rig);

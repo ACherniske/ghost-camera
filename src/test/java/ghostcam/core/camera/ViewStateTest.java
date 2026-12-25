@@ -345,4 +345,40 @@ class ViewStateTest {
 		state.revoked("far", "zone removed");
 		assertEquals(Optional.of("zone removed"), state.endReason());
 	}
+
+	@Test
+	void endReasonIsNewsOnce() {
+		viewA();
+		assertEquals(Optional.empty(), state.takeNews());
+		state.revoked("a", "zone removed");
+		assertEquals(Optional.of("zone removed"), state.takeNews());
+		assertEquals(Optional.empty(), state.takeNews());
+		assertEquals(Optional.of("zone removed"), state.endReason(), "still known");
+	}
+
+	@Test
+	void unsafeBodyIsNewsOnEveryTry() {
+		state.zones(List.of(A));
+		safe = false;
+		tick(5);
+		assertEquals(Optional.of(ViewState.UNSAFE_BODY), state.takeNews());
+		tick(5);
+		assertEquals(Optional.empty(), state.takeNews(), "the same try");
+		tick(-5);
+		assertEquals(Optional.empty(), state.endReason(), "over once the camera is out of the zone");
+		tick(5);
+		assertEquals(Optional.of(ViewState.UNSAFE_BODY), state.takeNews(), "back in the zone");
+		state.askAgain();
+		tick(5);
+		assertEquals(Optional.of(ViewState.UNSAFE_BODY), state.takeNews(), "asked again by the user");
+	}
+
+	@Test
+	void serversReasonStaysAfterLeavingTheZone() {
+		viewA();
+		state.revoked("a", "zone removed");
+		tick(-5);
+		tick(-5);
+		assertEquals(Optional.of("zone removed"), state.endReason());
+	}
 }
