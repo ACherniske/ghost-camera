@@ -13,13 +13,14 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
-/** With the camera on, the own body is drawn like any other, and nothing the body sees or holds is. In first person only the hands of the target are drawn. */
+/** With the camera on, the own body is drawn like any other unless the camera is inside it, and nothing the body sees or holds is. In first person only the hands of the target are drawn. */
 @Mixin(LevelExtractor.class)
 abstract class LevelExtractorMixin {
 	/** Minecraft skips the own body here unless it is the camera. */
 	@ModifyExpressionValue(method = "extractVisibleEntities", at = @At(value = "CONSTANT", args = "classValue=net/minecraft/client/player/LocalPlayer"))
 	private boolean ghostcam$drawOwnBody(boolean isOwnBody) {
-		return isOwnBody && !CameraRig.get().active();
+		CameraRig rig = CameraRig.get();
+		return isOwnBody && (!rig.active() || rig.inOwnBody());
 	}
 
 	@ModifyExpressionValue(method = "extractVisibleEntities", at = @At(value = "INVOKE", target = "Lnet/minecraft/client/renderer/extract/LevelExtractor;isEntityVisible(Lnet/minecraft/world/entity/Entity;Lnet/minecraft/client/renderer/culling/Frustum;DDDFJ)Z"))

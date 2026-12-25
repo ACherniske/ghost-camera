@@ -33,6 +33,8 @@ public class CameraClientTests implements FabricClientGameTest {
 			kit.test("turningOffReturnsToTheBody", this::turningOffReturnsToTheBody, this::reset);
 			kit.test("turningOnTwiceKeepsThePose", this::turningOnTwiceKeepsThePose, this::reset);
 			kit.test("ownBodyIsDrawn", this::ownBodyIsDrawn, this::reset);
+			kit.test("ownBodyIsNotDrawnFromItsEyes", this::ownBodyIsNotDrawnFromItsEyes, this::reset);
+			kit.test("ownBodyIsDrawnOnceTheCameraIsOut", this::ownBodyIsDrawnOnceTheCameraIsOut, this::reset);
 			kit.test("hotbarAndHandsAreHidden", this::hotbarAndHandsAreHidden, this::reset);
 			kit.test("bodySwirlIsNotShown", this::bodySwirlIsNotShown, this::reset);
 			kit.test("glowOutlinesStayOn", this::glowOutlinesStayOn, this::reset);
@@ -149,6 +151,24 @@ public class CameraClientTests implements FabricClientGameTest {
 		turnOn();
 		moveCamera(eyes().add(0, 0, -6), 0, 0);
 		context.runOnClient(mc -> check(FrameProbe.ownBodyDrawn, "own body drawn from outside"));
+	}
+
+	/** Else the picture is the inside of the own face until the camera moves. */
+	private void ownBodyIsNotDrawnFromItsEyes() {
+		turnOn();
+		context.runOnClient(mc -> {
+			check(CameraRig.get().active(), "camera on");
+			check(!FrameProbe.ownBodyDrawn, "own body not drawn around the camera");
+		});
+	}
+
+	/** The head's corners reach out of the body's box. */
+	private void ownBodyIsDrawnOnceTheCameraIsOut() {
+		turnOn();
+		moveCamera(eyes().add(0, 0, -0.38), 0, 0);
+		context.runOnClient(mc -> check(!FrameProbe.ownBodyDrawn, "own body not drawn at the edge of its head"));
+		moveCamera(eyes().add(0, 0, -0.6), 0, 0);
+		context.runOnClient(mc -> check(FrameProbe.ownBodyDrawn, "own body drawn from just behind it"));
 	}
 
 	private void hotbarAndHandsAreHidden() {

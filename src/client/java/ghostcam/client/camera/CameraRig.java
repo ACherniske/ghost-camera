@@ -41,6 +41,9 @@ public final class CameraRig {
 	private static final double SNEAK_EASE = 0.07;
 	private static final FollowMode[] MODES = FollowMode.values();
 
+	/** How far the corners of a turned head, with its hat, reach out of the body's box. */
+	private static final double HEAD_MARGIN = 0.1;
+
 	/** How high above the ground a zone is entered. */
 	private static final int ABOVE_GROUND = 3;
 
@@ -297,6 +300,12 @@ public final class CameraRig {
 	public boolean inHeadOf(Entity entity) {
 		// One that left the zone alive has left the camera behind.
 		return entity == target && mode == FollowMode.FIRST_PERSON && !(targetLost && entity.isAlive());
+	}
+
+	/** Whether the camera is inside the player's own body, as when it was just turned on. Drawing it would fill the picture. */
+	public boolean inOwnBody() {
+		LocalPlayer body = Minecraft.getInstance().player;
+		return active() && body != null && body.getBoundingBox().inflate(HEAD_MARGIN).contains(pose.pos().x(), pose.pos().y(), pose.pos().z());
 	}
 
 	/** In first person, adds the hands of a living player to what is drawn. */
