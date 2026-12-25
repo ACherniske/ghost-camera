@@ -93,6 +93,7 @@ public class HudClientTests implements FabricClientGameTest {
 			kit.test("openChestIsShown", this::openChestIsShown, this::reset);
 			kit.test("containerWithoutSlotsIsNoProblem", this::containerWithoutSlotsIsNoProblem, this::reset);
 			kit.test("manyHeartsAreCounted", this::manyHeartsAreCounted, this::reset);
+			kit.test("newsIsACaption", this::newsIsACaption, this::reset);
 			kit.test("firstPersonHasTheHotbar", this::firstPersonHasTheHotbar, this::reset);
 			kit.test("playerInfoCanBeTurnedOff", this::playerInfoCanBeTurnedOff, this::reset);
 			kit.test("targetIsShown", this::targetIsShown, this::reset);
@@ -287,6 +288,27 @@ public class HudClientTests implements FabricClientGameTest {
 		world.getServer().runOnServer(s -> s.getPlayerList().getPlayerByName("alice").setHealth(150));
 		waitUntil(mc -> FrameProbe.allTexts.contains("75"), "75 hearts");
 		context.takeScreenshot("info-many-hearts");
+	}
+
+	private void newsIsACaption() {
+		followAlice();
+		give(new ItemStack(Items.DIRT));
+		context.waitTicks(10);
+		check(allTexts().equals(List.of("Chase: alice", "Zone: arena")), "nothing about dirt, was " + allTexts());
+		give(new ItemStack(Items.COBBLESTONE));
+		waitUntil(mc -> FrameProbe.allTexts.contains("alice: Stone Age"), "the advancement");
+		give(new ItemStack(Items.ENCHANTED_GOLDEN_APPLE));
+		waitUntil(mc -> FrameProbe.allTexts.contains("alice found Enchanted Golden Apple"), "the find");
+		context.waitTicks(70);
+		check(allTexts().equals(List.of("Chase: alice", "Zone: arena")), "gone after a while, was " + allTexts());
+		world.getServer().runOnServer(s -> GhostSessions.running(s).orElseThrow().news(s.getPlayerList().getPlayerByName("alice"), Component.translatable("ghostcam.info.defeated", "alice", "Ravager")));
+		waitUntil(mc -> FrameProbe.allTexts.contains("alice defeated Ravager"), "the kill");
+		context.waitTicks(8);
+		context.takeScreenshot("info-news");
+	}
+
+	private void give(ItemStack stack) {
+		world.getServer().runOnServer(s -> s.getPlayerList().getPlayerByName("alice").getInventory().setItem(5, stack));
 	}
 
 	private void firstPersonHasTheHotbar() {

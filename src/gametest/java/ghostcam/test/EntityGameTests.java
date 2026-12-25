@@ -11,6 +11,7 @@ import ghostcam.core.zone.AudioMode;
 import ghostcam.core.zone.Zone;
 import ghostcam.net.CameraUpdatePayload;
 import ghostcam.net.TargetInfoPayload;
+import ghostcam.net.TargetNewsPayload;
 import ghostcam.net.TargetViewPayload;
 import ghostcam.server.GhostSessions;
 import ghostcam.test.mixin.ChunkSenderAccess;
@@ -21,9 +22,11 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.gametest.framework.GameTestSequence;
 import net.minecraft.network.chat.Component;
+import net.minecraft.network.chat.contents.TranslatableContents;
 import net.minecraft.network.protocol.Packet;
 import net.minecraft.network.protocol.game.ClientboundAddEntityPacket;
 import net.minecraft.network.protocol.game.ClientboundRemoveEntitiesPacket;
+import net.minecraft.resources.Identifier;
 import net.minecraft.server.level.ChunkMap;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
@@ -32,6 +35,9 @@ import net.minecraft.world.SimpleMenuProvider;
 import net.minecraft.world.effect.MobEffectInstance;
 import net.minecraft.world.effect.MobEffects;
 import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.EntityType;
+import net.minecraft.world.entity.EntityTypes;
+import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.decoration.ArmorStand;
 import net.minecraft.world.inventory.ChestMenu;
 import net.minecraft.world.item.ItemStack;
@@ -506,6 +512,43 @@ public class EntityGameTests {
 
 	private static List<TargetInfoPayload> infos(ServerPlayer player) {
 		return GhostTestKit.RecordingSink.INSTANCE.sentTo(player, TargetInfoPayload.class);
+	}
+
+	/** A caption for a big kill and an advancement of the followed player, and of nobody else. */
+	@GameTest(maxTicks = LOAD_TICKS)
+	public void newsOfTheFollowedPlayerIsSent(GameTestHelper helper) {
+		GhostSessions sessions = GhostTestKit.sessions(helper);
+		Zone zone = GhostTestKit.zoneOverTest(helper, new Access.Everyone());
+		ServerPlayer player = TestPlayers.survivalAt(helper, cameraOf(zone).add(BODY_OFFSET, 0, 0));
+		ServerPlayer runner = TestPlayers.survivalAt(helper, cameraOf(zone));
+		ServerPlayer other = TestPlayers.survivalAt(helper, cameraOf(zone));
+		helper.startSequence()
+				.thenExecute(() -> follow(sessions, player, zone, OptionalInt.of(runner.getId())))
+				.thenIdle(2)
+				.thenExecute(() -> {
+					kill(helper, EntityTypes.SPIDER, runner);
+					kill(helper, EntityTypes.RAVAGER, other);
+					helper.assertValueEqual(news(player, "defeated"), 0L, "news of a small one, and somebody else's");
+					kill(helper, EntityTypes.RAVAGER, runner);
+					helper.assertValueEqual(news(player, "defeated"), 1L, "news of a big one");
+					// The spider was the first monster, which is an advancement as well.
+					long before = news(player, "advanced");
+					var advancement = helper.getLevel().getServer().getAdvancements().get(Identifier.withDefaultNamespace("story/mine_stone"));
+					advancement.value().criteria().keySet().forEach(c -> runner.getAdvancements().award(advancement, c));
+					helper.assertValueEqual(news(player, "advanced"), before + 1, "news of the advancement");
+				})
+				.thenSucceed();
+	}
+
+	private static void kill(GameTestHelper helper, EntityType<? extends LivingEntity> type, ServerPlayer killer) {
+		var mob = helper.spawn(type, 1, 1, 1);
+		mob.hurtServer(helper.getLevel(), helper.getLevel().damageSources().playerAttack(killer), 1000);
+		mob.discard();
+	}
+
+	private static long news(ServerPlayer player, String what) {
+		return GhostTestKit.RecordingSink.INSTANCE.sentTo(player, TargetNewsPayload.class).stream()
+				.filter(n -> n.text().getContents() instanceof TranslatableContents t && t.getKey().equals("ghostcam.info." + what)).count();
 	}
 
 	/** Only when something changes. */

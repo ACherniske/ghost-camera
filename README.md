@@ -44,7 +44,7 @@ Changes count at once. They are kept in `config/ghostcam-client.json`, and saved
 | Smoothing: how softly the camera flies and follows, except in first person | `smoothing` | 0 (off) to 3 | 1 (100%) |
 | Hear What the Player Hears: sounds and voice chat as the followed player gets them, instead of those around the camera. Needs the mod on the server, and Simple Voice Chat for the voices | `hearTarget` | on or off | on |
 | Camera Motion: how much the director's camera sways, and shakes with hits and explosions | `cameraMotion` | 0 (off) to 2 | 1 (100%) |
-| Player Info: hearts when the player is hurt, their effects, the chest they have open, and in first person their hotbar. All but the hearts need the mod on the server, and the player's own inventory cannot be shown | `playerInfo` | on or off | on |
+| Player Info: hearts when the player is hurt, their effects, the chest they have open, a caption for a rare find, a big kill or an advancement, and in first person their hotbar. All but the hearts need the mod on the server, and the player's own inventory cannot be shown | `playerInfo` | on or off | on |
 | Cinema Bars: black bars above and below the director's picture | `cinemaBars` | on or off | off |
 | Look: the colors of the director's picture; Natural only darkens the corners a little | `look` | `off`, `natural`, `warm`, `cold` or `noir` | `natural` |
 

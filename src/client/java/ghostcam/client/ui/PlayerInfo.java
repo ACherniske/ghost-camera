@@ -8,6 +8,7 @@ import ghostcam.core.camera.FollowMode;
 import ghostcam.core.camera.Projection;
 import ghostcam.core.geom.Pos;
 import ghostcam.net.TargetInfoPayload;
+import ghostcam.net.TargetNewsPayload;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
@@ -41,6 +42,7 @@ public final class PlayerInfo {
 	/** How long hearts stay after the last change, and a caption. */
 	private static final int HEARTS_TICKS = 4 * TICKS;
 	private static final int CAPTION_TICKS = 3 * TICKS;
+	private static final int CAPTION_TOP = 40;
 	/** In how many ticks something fades or slides in and out. */
 	private static final int FADE = 8;
 	/** Hearts stay below this part of the health. */
@@ -78,6 +80,7 @@ public final class PlayerInfo {
 
 	public static void register() {
 		ClientPlayNetworking.registerGlobalReceiver(TargetInfoPayload.TYPE, (payload, context) -> INSTANCE.receive(payload));
+		ClientPlayNetworking.registerGlobalReceiver(TargetNewsPayload.TYPE, (payload, context) -> INSTANCE.say(payload.text()));
 	}
 
 	private void receive(TargetInfoPayload next) {
@@ -192,7 +195,8 @@ public final class PlayerInfo {
 		if (captionTicks > 0 && caption != null) {
 			var font = Minecraft.getInstance().font;
 			double alpha = Math.min(1, Math.min(captionTicks, CAPTION_TICKS - captionTicks + 1) / (double) FADE);
-			graphics.centeredText(font, caption, graphics.guiWidth() / 2, graphics.guiHeight() - 52, argb(alpha, WHITE));
+			// Above the player, as the chat and the hotbar are below; under cinema bars and boss bars.
+			graphics.centeredText(font, caption, graphics.guiWidth() / 2, Math.max(CAPTION_TOP, graphics.guiHeight() / 6), argb(alpha, WHITE));
 		}
 	}
 

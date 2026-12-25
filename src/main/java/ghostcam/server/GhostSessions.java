@@ -1,21 +1,22 @@
 package ghostcam.server;
 
+import ghostcam.core.audio.Listening;
 import ghostcam.core.camera.ViewState;
 import ghostcam.core.geom.ChunkXZ;
 import ghostcam.core.geom.Pos;
-import ghostcam.core.rules.GhostSessionPolicy;
 import ghostcam.core.rules.GhostSessionPolicy.Decision;
 import ghostcam.core.rules.GhostSessionPolicy.GhostRequest;
+import ghostcam.core.rules.GhostSessionPolicy;
 import ghostcam.core.rules.ServerConfig;
 import ghostcam.core.view.ChunkPlan;
 import ghostcam.core.view.ChunkPlanner;
-import ghostcam.core.audio.Listening;
 import ghostcam.core.view.ViewMode;
 import ghostcam.core.zone.AudioMode;
 import ghostcam.core.zone.Zone;
 import ghostcam.mixin.ChunkMapAccess;
 import ghostcam.net.BodyDamagedPayload;
 import ghostcam.net.CameraUpdatePayload;
+import ghostcam.net.TargetNewsPayload;
 import ghostcam.net.TargetViewPayload;
 import ghostcam.net.ViewGrantedPayload;
 import ghostcam.net.ViewRevokedPayload;
@@ -34,6 +35,7 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.function.Consumer;
 import java.util.function.Supplier;
+import net.minecraft.network.chat.Component;
 import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
 import net.minecraft.network.protocol.game.ClientboundSetChunkCacheCenterPacket;
 import net.minecraft.network.protocol.game.ClientboundSetChunkCacheRadiusPacket;
@@ -274,6 +276,15 @@ public final class GhostSessions {
 			}
 		}
 		listening = listeningNow(server);
+	}
+
+	/** Tells everybody who follows this player. */
+	public void news(ServerPlayer about, Component text) {
+		for (GhostSession s : sessions.values()) {
+			if (sessionOf(s.player()).isPresent() && s.target().orElse(null) == about) {
+				sink.send(s.player(), new TargetNewsPayload(text));
+			}
+		}
 	}
 
 	/** Only of what the viewer can see anyway. */

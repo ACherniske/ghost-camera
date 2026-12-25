@@ -102,6 +102,8 @@
 	"ghostcam.settings.follow_distance": "Follow Distance: %s blocks",
 	"ghostcam.settings.smoothing": "Smoothing: %s",
 	"ghostcam.settings.hear_target": "Hear What the Player Hears",
+	"ghostcam.info.advanced": "%s: %s",
+	"ghostcam.info.defeated": "%s defeated %s",
 	"ghostcam.info.found": "%s found %s",
 	"ghostcam.look.off": "Off",
 	"ghostcam.look.natural": "Natural",
