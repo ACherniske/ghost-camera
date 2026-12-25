@@ -1,6 +1,7 @@
 package ghostcam.server;
 
 import ghostcam.core.view.ChunkPlan;
+import java.util.OptionalInt;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.SectionPos;
 import net.minecraft.network.protocol.Packet;
@@ -15,9 +16,10 @@ import net.minecraft.world.phys.Vec3;
 /**
  * One viewer's active ghost view.
  *
+ * @param followed the entity the client follows, if any
  * @param sentRadius the radius last sent in the chunk-cache radius packet
  */
-public record GhostSession(ServerPlayer player, String zoneId, ResourceKey<Level> dimension, Vec3 camera, ChunkPlan plan,
+public record GhostSession(ServerPlayer player, String zoneId, ResourceKey<Level> dimension, Vec3 camera, OptionalInt followed, ChunkPlan plan,
 		GhostChunkView view, int sentRadius) {
 	/** How far vanilla sends level events. */
 	private static final double LEVEL_EVENT_RANGE = 64;

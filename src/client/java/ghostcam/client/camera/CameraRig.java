@@ -5,6 +5,7 @@ import ghostcam.client.target.Targets;
 import ghostcam.client.view.GhostView;
 import ghostcam.core.camera.CameraPose;
 import ghostcam.core.camera.ClientSettings;
+import ghostcam.core.camera.ExactView;
 import ghostcam.core.camera.Flight;
 import ghostcam.core.camera.Follow;
 import ghostcam.core.camera.FollowMode;
@@ -15,6 +16,7 @@ import ghostcam.core.geom.Pos;
 import ghostcam.core.zone.Camera;
 import ghostcam.core.zone.CameraKind;
 import ghostcam.core.zone.ZoneInfo;
+import ghostcam.net.TargetViewPayload;
 import java.util.Objects;
 import java.util.Optional;
 import net.minecraft.client.DeltaTracker;
@@ -68,6 +70,9 @@ public final class CameraRig {
 	private boolean stillFlying;
 	/** The target's eye height, eased in first person. Negative before the first frame of a target. */
 	private double eyeHeight;
+	private final ExactView exact = new ExactView();
+	/** First person as Minecraft's own packets give it; the exact view takes over from it. */
+	private CameraPose coarse = pose;
 	private final TargetHands hands = new TargetHands();
 
 	private ClientSettings settings = ClientSettings.DEFAULTS;
@@ -265,6 +270,7 @@ public final class CameraRig {
 
 	private void film(Entity entity) {
 		follow.reset();
+		exact.reset();
 		target = entity;
 		targetLost = false;
 		eyeHeight = -1;
@@ -407,21 +413,43 @@ public final class CameraRig {
 		entity.moveTo(pose);
 	}
 
+	/** What the server sees of the target. */
+	public void targetView(TargetViewPayload view) {
+		if (target != null && target.getId() == view.entityId()) {
+			exact.add(new ExactView.Sample(view.tick(), new Pos(view.x(), view.y(), view.z()), view.eyeHeight(), view.yaw(), view.pitch()));
+		}
+	}
+
 	private void followTarget(Entity known, double seconds, DeltaTracker time) {
 		var level = Minecraft.getInstance().level;
 		// After a respawn, or once its chunk is sent again, it is a new entity.
 		Entity now = Objects.requireNonNullElse(level.getEntity(known.getUUID()), known);
+		if (now != known) {
+			exact.reset();
+		}
 		target = now;
 		targetLost = !Targets.canFollow(now);
 		if (targetLost) {
+			exact.reset();
 			return;
 		}
 		float partialTick = partialTick(now, time);
 		double height = now.getEyeHeight();
 		eyeHeight = mode == FollowMode.FIRST_PERSON && eyeHeight >= 0 ? height + (eyeHeight - height) * Math.exp(-seconds / SNEAK_EASE) : height;
 		var eyes = now.getEyePosition(partialTick).add(0, eyeHeight - height, 0);
-		pose = follow.frame(mode, pose, new Follow.Target(new Pos(eyes.x, eyes.y, eyes.z), now.getViewYRot(partialTick), now.getViewXRot(partialTick)),
+		boolean firstPerson = mode == FollowMode.FIRST_PERSON;
+		CameraPose next = follow.frame(mode, firstPerson ? coarse : pose, new Follow.Target(new Pos(eyes.x, eyes.y, eyes.z), now.getViewYRot(partialTick), now.getViewXRot(partialTick)),
 				seconds, (from, to) -> clearDistance(now, from, to));
+		// The server waits too while the game is paused.
+		double played = Minecraft.getInstance().isPaused() ? 0 : seconds;
+		double ticks = played * level.tickRateManager().tickrate();
+		if (firstPerson) {
+			coarse = next;
+			next = exact.frame(next, ticks, played);
+		} else {
+			exact.skip(ticks);
+		}
+		pose = next;
 	}
 
 	/** The same moment between two ticks as Minecraft draws it at. */

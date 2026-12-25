@@ -159,6 +159,21 @@ class FollowTest {
 		assertTrue(pose.yaw() > 50 && pose.yaw() < 60, "the head is smoothed, was " + pose.yaw());
 	}
 
+	/** The setting is for camera moves. */
+	@Test
+	void smoothingDoesNotChangeFirstPerson() {
+		var turned = new double[2];
+		for (int i = 0; i < 2; i++) {
+			follow.reset();
+			follow.setSmoothing(3 * i);
+			settle(FollowMode.FIRST_PERSON, new Target(EYES, 0, 0));
+			pose = follow.frame(FollowMode.FIRST_PERSON, pose, new Target(EYES, 10, 0), 0.02, OPEN);
+			turned[i] = pose.yaw();
+		}
+		assertEquals(turned[0], turned[1], 1e-6);
+		assertTrue(turned[0] > 1 && turned[0] < 5, "a little softened, was " + turned[0]);
+	}
+
 	@Test
 	void rotationTakesTheShortWay() {
 		settle(FollowMode.FIRST_PERSON, new Target(EYES, 179, 0));

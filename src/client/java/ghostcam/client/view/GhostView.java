@@ -9,6 +9,7 @@ import ghostcam.core.geom.Pos;
 import ghostcam.core.zone.AudioMode;
 import ghostcam.core.zone.ZoneInfo;
 import ghostcam.net.CameraUpdatePayload;
+import ghostcam.net.TargetViewPayload;
 import ghostcam.net.ViewGrantedPayload;
 import ghostcam.net.ViewRevokedPayload;
 import ghostcam.net.ZoneListPayload;
@@ -57,6 +58,7 @@ public final class GhostView {
 			INSTANCE.open = null;
 			INSTANCE.state.revoked(payload.zoneId(), payload.reason());
 		});
+		ClientPlayNetworking.registerGlobalReceiver(TargetViewPayload.TYPE, (payload, context) -> CameraRig.get().targetView(payload));
 	}
 
 	/** Whether the server has a view open for the player, and so reports hits on the body. */

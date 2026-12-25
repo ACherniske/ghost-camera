@@ -18,6 +18,8 @@ public final class Follow {
 	/** Seconds in which position and rotation cover about 63% of the way, with normal smoothing. */
 	private static final double POSITION_EASE = 0.15;
 	private static final double ROTATION_EASE = 0.1;
+	/** First person is not a camera move: only the steps in which Minecraft sends a head are softened, whatever the setting. */
+	private static final double FIRST_PERSON_EASE = 0.05;
 	/** A target that moves further than this between frames was teleported. */
 	private static final double JUMP = 8;
 	private static final double WALL_GAP = 0.3;
@@ -91,8 +93,9 @@ public final class Follow {
 					ease(anchor.z(), lastEyes.z(), eyes.z(), seconds, positionEase));
 			radius = ease(radius, wantedRadius, wantedRadius, seconds, positionEase);
 		}
-		double easedYaw = cut ? yaw : easeAngle(current.yaw(), lastYaw, yaw, seconds);
-		double easedPitch = cut ? pitch : ease(current.pitch(), lastPitch, pitch, seconds, rotationEase);
+		double turnEase = mode == FollowMode.FIRST_PERSON ? FIRST_PERSON_EASE : rotationEase;
+		double easedYaw = cut ? yaw : easeAngle(current.yaw(), lastYaw, yaw, seconds, turnEase);
+		double easedPitch = cut ? pitch : ease(current.pitch(), lastPitch, pitch, seconds, turnEase);
 		lastMode = mode;
 		lastEyes = eyes;
 		lastYaw = yaw;
@@ -172,9 +175,9 @@ public final class Follow {
 	}
 
 	/** As {@link #ease}, the short way round. */
-	private double easeAngle(double value, double before, double now, double seconds) {
+	private double easeAngle(double value, double before, double now, double seconds, double ease) {
 		double from = value - Math.IEEEremainder(value - before, 360);
-		return ease(value, from, from + Math.IEEEremainder(now - before, 360), seconds, rotationEase);
+		return ease(value, from, from + Math.IEEEremainder(now - before, 360), seconds, ease);
 	}
 
 	/**

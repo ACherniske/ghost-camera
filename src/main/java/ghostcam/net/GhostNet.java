@@ -16,6 +16,7 @@ public final class GhostNet {
 		PayloadTypeRegistry.clientboundPlay().register(ViewRevokedPayload.TYPE, ViewRevokedPayload.STREAM_CODEC);
 		PayloadTypeRegistry.clientboundPlay().register(BodyDamagedPayload.TYPE, BodyDamagedPayload.STREAM_CODEC);
 		PayloadTypeRegistry.clientboundPlay().register(ZoneListPayload.TYPE, ZoneListPayload.STREAM_CODEC);
+		PayloadTypeRegistry.clientboundPlay().register(TargetViewPayload.TYPE, TargetViewPayload.STREAM_CODEC);
 	}
 
 	/** An enum as its ordinal; an unknown ordinal fails the decode instead of picking a default. */

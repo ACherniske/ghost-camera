@@ -5,6 +5,12 @@ import static ghostcam.test.GhostTestKit.centerY;
 import static ghostcam.test.GhostTestKit.centerZ;
 import static ghostcam.test.GhostTestKit.submit;
 
+import ghostcam.core.zone.AudioMode;
+import ghostcam.net.CameraUpdatePayload;
+import ghostcam.net.TargetViewPayload;
+import java.util.OptionalInt;
+import net.minecraft.world.level.GameType;
+
 import ghostcam.core.geom.Box3i;
 import ghostcam.core.zone.Access;
 import ghostcam.core.zone.Zone;
@@ -436,6 +442,94 @@ public class EntityGameTests {
 					helper.assertTrue(added(packets, inZone), "stand in the zone sent");
 					helper.assertFalse(added(packets, inRing), "stand in the ring chunk not sent");
 				})
+				.thenSucceed();
+	}
+
+	private static void follow(GhostSessions sessions, ServerPlayer player, Zone zone, OptionalInt target) {
+		Vec3 camera = cameraOf(zone);
+		sessions.submit(player, new CameraUpdatePayload(true, camera.x, camera.y, camera.z, 0, 0, player.level().dimension().identifier(), target, AudioMode.CAMERA));
+	}
+
+	private static List<TargetViewPayload> views(ServerPlayer player) {
+		return GhostTestKit.RecordingSink.INSTANCE.sentTo(player, TargetViewPayload.class);
+	}
+
+	/** Each tick, though the camera update came only once, and unrounded. */
+	@GameTest(maxTicks = LOAD_TICKS)
+	public void exactViewOfTheFollowedIsSentEveryTick(GameTestHelper helper) {
+		GhostSessions sessions = GhostTestKit.sessions(helper);
+		Zone zone = GhostTestKit.zoneOverTest(helper, new Access.Everyone());
+		ServerPlayer player = TestPlayers.survivalAt(helper, cameraOf(zone).add(BODY_OFFSET, 0, 0));
+		ServerPlayer runner = TestPlayers.survivalAt(helper, cameraOf(zone));
+		int[] seen = new int[1];
+		helper.startSequence()
+				.thenExecute(() -> {
+					follow(sessions, player, zone, OptionalInt.of(runner.getId()));
+					runner.setYRot(33.37f);
+					runner.setXRot(-12.34f);
+				})
+				.thenIdle(2)
+				.thenExecute(() -> {
+					seen[0] = views(player).size();
+					helper.assertTrue(seen[0] > 0, "sent at once");
+				})
+				.thenIdle(5)
+				.thenExecute(() -> {
+					var all = views(player);
+					helper.assertValueEqual(all.size() - seen[0], 5, "one per tick");
+					var last = all.getLast();
+					helper.assertValueEqual(last.entityId(), runner.getId(), "whose view");
+					helper.assertValueEqual(last.yaw(), 33.37f, "yaw");
+					helper.assertValueEqual(last.pitch(), -12.34f, "pitch");
+					helper.assertValueEqual(last.eyeHeight(), runner.getEyeHeight(), "eye height");
+					helper.assertTrue(new Vec3(last.x(), last.y(), last.z()).equals(runner.position()), "feet");
+					helper.assertValueEqual(last.tick() - all.get(all.size() - 2).tick(), 1L, "ticks apart");
+					follow(sessions, player, zone, OptionalInt.empty());
+				})
+				.thenIdle(2)
+				.thenExecute(() -> seen[0] = views(player).size())
+				.thenIdle(3)
+				.thenExecute(() -> helper.assertValueEqual(views(player).size(), seen[0], "nothing more once nobody is followed"))
+				.thenSucceed();
+	}
+
+	/** Following must not tell more than the picture does. */
+	@GameTest(maxTicks = LOAD_TICKS)
+	public void noExactViewOfWhatIsNotShown(GameTestHelper helper) {
+		GhostSessions sessions = GhostTestKit.sessions(helper);
+		Zone zone = GhostTestKit.zoneOverTest(helper, new Access.Everyone());
+		ServerPlayer player = TestPlayers.survivalAt(helper, cameraOf(zone).add(BODY_OFFSET, 0, 0));
+		ServerPlayer runner = TestPlayers.survivalAt(helper, cameraOf(zone).add(0, 0, 100));
+		int[] seen = new int[1];
+		helper.startSequence()
+				.thenExecute(() -> follow(sessions, player, zone, OptionalInt.of(runner.getId())))
+				.thenIdle(3)
+				.thenExecute(() -> {
+					helper.assertTrue(sessions.cameraOf(player).isPresent(), "viewing");
+					helper.assertValueEqual(views(player).size(), 0, "none from outside the zone");
+					Vec3 in = cameraOf(zone);
+					runner.setPos(in.x, in.y, in.z);
+				})
+				.thenIdle(3)
+				.thenExecute(() -> {
+					helper.assertTrue(!views(player).isEmpty(), "sent once inside");
+					runner.setGameMode(GameType.SPECTATOR);
+				})
+				.thenIdle(1)
+				.thenExecute(() -> seen[0] = views(player).size())
+				.thenIdle(3)
+				.thenExecute(() -> {
+					helper.assertValueEqual(views(player).size(), seen[0], "none of a spectator");
+					runner.setGameMode(GameType.SURVIVAL);
+				})
+				.thenIdle(3)
+				.thenExecute(() -> {
+					helper.assertTrue(views(player).size() > seen[0], "sent again");
+					sessions.exit(player, "test");
+					seen[0] = views(player).size();
+				})
+				.thenIdle(3)
+				.thenExecute(() -> helper.assertValueEqual(views(player).size(), seen[0], "none after the view"))
 				.thenSucceed();
 	}
 }

@@ -82,4 +82,10 @@ class PayloadCodecTest {
 		buf.setByte(1 + 3, 7);
 		assertThrows(io.netty.handler.codec.DecoderException.class, () -> ViewGrantedPayload.STREAM_CODEC.decode(buf));
 	}
+
+	@Test
+	void targetView() {
+		var value = new TargetViewPayload(1234, 5_000_000_000L, 1.23456789, 64.0625, -2000.25, 1.27f, 179.123f, -33.333f);
+		assertEquals(value, roundTrip(TargetViewPayload.STREAM_CODEC, value));
+	}
 }

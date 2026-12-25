@@ -14,6 +14,7 @@ import ghostcam.core.zone.Zone;
 import ghostcam.mixin.ChunkMapAccess;
 import ghostcam.net.BodyDamagedPayload;
 import ghostcam.net.CameraUpdatePayload;
+import ghostcam.net.TargetViewPayload;
 import ghostcam.net.ViewGrantedPayload;
 import ghostcam.net.ViewRevokedPayload;
 import java.nio.file.Path;
@@ -24,6 +25,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.OptionalInt;
 import java.util.Set;
 import java.util.UUID;
 import java.util.function.Consumer;
@@ -33,6 +35,8 @@ import net.minecraft.network.protocol.game.ClientboundSetChunkCacheCenterPacket;
 import net.minecraft.network.protocol.game.ClientboundSetChunkCacheRadiusPacket;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.phys.Vec3;
 
 /**
@@ -151,7 +155,7 @@ public final class GhostSessions {
 					chunkMap(s.player()).ghostcam$applyChunkTrackingView(s.player(), view);
 				}
 			}
-			sessions.sessions.put(s.player().getUUID(), new GhostSession(s.player(), s.zoneId(), s.dimension(), s.camera(), s.plan(),
+			sessions.sessions.put(s.player().getUUID(), new GhostSession(s.player(), s.zoneId(), s.dimension(), s.camera(), s.followed(), s.plan(),
 					view, radius(s.plan(), serverViewDistance)));
 		}
 	}
@@ -246,6 +250,32 @@ public final class GhostSessions {
 				p.whenDecided().accept(new Decision.Deny("player left"));
 			}
 		}
+		for (GhostSession s : sessions.values()) {
+			if (sessionOf(s.player()).isPresent()) {
+				sendTargetView(server, s);
+			}
+		}
+	}
+
+	/** Only of what the viewer can see anyway: alive and in the zone. */
+	private void sendTargetView(MinecraftServer server, GhostSession session) {
+		if (session.followed().isEmpty()) {
+			return;
+		}
+		Entity target = session.player().level().getEntity(session.followed().getAsInt());
+		if (target == null || !target.isAlive() || target.isSpectator()) {
+			return;
+		}
+		Vec3 eyes = target.getEyePosition();
+		boolean inZone = ZoneStore.get(server).registry().get(session.zoneId())
+				.filter(z -> z.contains(new Pos(eyes.x, eyes.y, eyes.z))).isPresent();
+		if (!inZone) {
+			return;
+		}
+		// A player's own look; Minecraft only copies it to the head later in the tick.
+		float yaw = target instanceof Player ? target.getYRot() : target.getYHeadRot();
+		sink.send(session.player(), new TargetViewPayload(target.getId(), server.getTickCount(), target.getX(), target.getY(), target.getZ(),
+				target.getEyeHeight(), yaw, target.getXRot()));
 	}
 
 	/**
@@ -286,7 +316,7 @@ public final class GhostSessions {
 	public void refreshZone(Zone zone) {
 		for (GhostSession s : List.copyOf(sessions.values())) {
 			if (s.zoneId().equals(zone.id()) && sessionOf(s.player()).isPresent()) {
-				grant(s.player(), zone, s.camera(), config());
+				grant(s.player(), zone, s.camera(), s.followed(), config());
 			}
 		}
 	}
@@ -313,7 +343,7 @@ public final class GhostSessions {
 				case Decision.Grant(String zoneId) -> {
 					Zone zone = ZoneStore.get(player.level().getServer()).registry().get(zoneId).orElseThrow();
 					if (!zoneId.equals(s.zoneId()) || !ChunkPlanner.plan(zone, loaded).equals(s.plan())) {
-						grant(player, zone, s.camera(), loaded);
+						grant(player, zone, s.camera(), s.followed(), loaded);
 					}
 				}
 				case Decision.Deny(String reason) -> end(player, reason);
@@ -427,12 +457,12 @@ public final class GhostSessions {
 			case Decision.Grant(String zoneId) -> {
 				Zone zone = ZoneStore.get(server).registry().get(zoneId).orElseThrow();
 				if (session != null && session.zoneId().equals(zoneId)) {
-					update(player, session, zone, camera);
+					update(player, session, zone, camera, update.followEntityId());
 					if (asked.fromClient() && untold.contains(player.getUUID())) {
 						sessionOf(player).ifPresent(this::tellGranted);
 					}
 				} else {
-					grant(player, zone, camera, cfg);
+					grant(player, zone, camera, update.followEntityId(), cfg);
 				}
 				if (asked.fromClient()) {
 					untold.remove(player.getUUID());
@@ -469,7 +499,7 @@ public final class GhostSessions {
 		sink.send(player, new ViewRevokedPayload(zoneId, reason));
 	}
 
-	private void grant(ServerPlayer player, Zone zone, Vec3 camera, ServerConfig cfg) {
+	private void grant(ServerPlayer player, Zone zone, Vec3 camera, OptionalInt followed, ServerConfig cfg) {
 		if (player.isRemoved()) {
 			// The body left the world in this tick, whose end will end the session; entities paired now would stay paired.
 			return;
@@ -492,7 +522,7 @@ public final class GhostSessions {
 		// chunks shared with the previous view are not sent again.
 		player.connection.send(new ClientboundSetChunkCacheCenterPacket(centre.x(), centre.z()));
 		player.connection.send(new ClientboundSetChunkCacheRadiusPacket(radius));
-		GhostSession session = new GhostSession(player, zone.id(), player.level().dimension(), camera, plan, view, radius);
+		GhostSession session = new GhostSession(player, zone.id(), player.level().dimension(), camera, followed, plan, view, radius);
 		sessions.put(player.getUUID(), session);
 		chunkMap(player).ghostcam$applyChunkTrackingView(player, view);
 		entities(player).ghostcam$refreshEntities(player);
@@ -505,7 +535,7 @@ public final class GhostSessions {
 	}
 
 	/** Same zone: whole-zone views only move the camera; streaming views follow its chunk. */
-	private void update(ServerPlayer player, GhostSession session, Zone zone, Vec3 camera) {
+	private void update(ServerPlayer player, GhostSession session, Zone zone, Vec3 camera, OptionalInt followed) {
 		GhostChunkView view = session.view();
 		ChunkXZ newChunk = chunkOf(camera);
 		if (session.plan().mode() == ViewMode.STREAMING && !newChunk.equals(chunkOf(session.camera()))) {
@@ -513,7 +543,7 @@ public final class GhostSessions {
 			player.connection.send(new ClientboundSetChunkCacheCenterPacket(newChunk.x(), newChunk.z()));
 			chunkMap(player).ghostcam$applyChunkTrackingView(player, view);
 		}
-		sessions.put(player.getUUID(), new GhostSession(player, session.zoneId(), session.dimension(), camera, session.plan(),
+		sessions.put(player.getUUID(), new GhostSession(player, session.zoneId(), session.dimension(), camera, followed, session.plan(),
 				view, session.sentRadius()));
 		// After the new camera is stored: the entity check reads it from the session.
 		entities(player).ghostcam$refreshEntities(player);

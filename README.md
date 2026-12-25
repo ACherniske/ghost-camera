@@ -33,7 +33,7 @@ Changes count at once. They are kept in `config/ghostcam-client.json`, and saved
 | Glide to Cameras: move to a saved camera instead of cutting to it | `glide` | on or off | off |
 | Glide Time | `glideSeconds` | 0.5 to 10 seconds | 1.5 |
 | Follow Distance: how far from a target you are until you use the wheel | `followDistance` | 2 to 32 blocks | 5 |
-| Smoothing: how softly the camera flies and follows | `smoothing` | 0 (off) to 3 | 1 (100%) |
+| Smoothing: how softly the camera flies and follows, except in first person | `smoothing` | 0 (off) to 3 | 1 (100%) |
 
 During a glide the mouse does nothing. A movement key takes over.
 
