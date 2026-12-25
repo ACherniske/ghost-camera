@@ -359,11 +359,12 @@ public class ViewClientTests implements FabricClientGameTest {
 
 	private void farTorchHasParticles() {
 		viewFar();
-		// Smoke of an earlier test's mob may still hang there.
-		for (int i = 0; i < 200 && particles() > 0; i++) {
+		// Smoke of an earlier test's mob may still hang there, or only come when it has fallen over, a second after its death.
+		int calm = 0;
+		for (int i = 0; i < 400 && calm < 40; i++) {
 			context.waitTick();
+			calm = particles() == 0 ? calm + 1 : 0;
 		}
-		context.waitTicks(20);
 		check(particles() == 0, "none before, were " + particles());
 		command("fill %d %d %d %d %d %d torch".formatted((int) far.x - 5, (int) far.y, (int) far.z - 5, (int) far.x - 1, (int) far.y, (int) far.z + 5));
 		for (int i = 0; i < 100 && particles() == 0; i++) {

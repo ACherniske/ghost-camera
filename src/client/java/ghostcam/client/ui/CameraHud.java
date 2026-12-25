@@ -53,6 +53,11 @@ public final class CameraHud {
 		ClientPlayNetworking.registerGlobalReceiver(BodyDamagedPayload.TYPE, (payload, context) -> INSTANCE.hurt(payload.amount(), payload.healthAfter()));
 	}
 
+	/** Whether only the picture is wanted. */
+	public boolean cleanView() {
+		return cleanView;
+	}
+
 	/** Shows or hides all of this, for a picture without text. */
 	public void toggleCleanView() {
 		cleanView = !cleanView;

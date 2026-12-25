@@ -4,6 +4,7 @@ import ghostcam.core.director.Shot.Kind;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.random.RandomGenerator;
+import java.util.stream.IntStream;
 import org.jspecify.annotations.Nullable;
 
 /** Decides when the automatic camera cuts, and to what. */
@@ -98,8 +99,10 @@ public final class ShotPicker {
 		if (now.speed() < WALKING && !danger) {
 			choices.add(new Choice(Kind.ORBIT, 0, 2));
 		}
-		for (int camera : now.cameras()) {
-			choices.add(new Choice(Kind.CAMERA, camera, (danger ? 1.0 : 4.0) / now.cameras().size()));
+		double shares = IntStream.rangeClosed(1, now.cameras().size()).mapToDouble(i -> 1.0 / i).sum();
+		for (int i = 0; i < now.cameras().size(); i++) {
+			// The second is half as likely as the first, and so on.
+			choices.add(new Choice(Kind.CAMERA, now.cameras().get(i), (danger ? 1.0 : 4.0) / (i + 1) / shares));
 		}
 		choices.add(new Choice(Kind.FIRST_PERSON, 0, danger ? 4 : 1));
 		if (danger && now.hunted() && seconds - hunterEnd >= HUNTER_PAUSE) {

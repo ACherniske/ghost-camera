@@ -2,6 +2,7 @@ package ghostcam;
 
 import ghostcam.net.CameraUpdatePayload;
 import ghostcam.net.GhostNet;
+import ghostcam.net.ZoneEditPayload;
 import ghostcam.server.GhostLifecycle;
 import ghostcam.server.GhostSessions;
 import ghostcam.server.PayloadSink;
@@ -31,6 +32,8 @@ public class GhostCam implements ModInitializer {
 		GhostCamCommands.register();
 		ServerPlayNetworking.registerGlobalReceiver(CameraUpdatePayload.TYPE,
 				(payload, context) -> GhostSessions.get(context.server()).submit(context.player(), payload));
+		ServerPlayNetworking.registerGlobalReceiver(ZoneEditPayload.TYPE,
+				(payload, context) -> GhostSessions.get(context.server()).edit(context.player(), payload));
 		LOGGER.info("Ghost Camera loaded");
 	}
 }

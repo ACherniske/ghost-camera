@@ -33,6 +33,13 @@ class ChunkPlannerTest {
 	}
 
 	@Test
+	void chunksOfABoxAreCountedWithoutListingThem() {
+		assertEquals(1, ChunkPlanner.chunkCount(new Box3i(0, 0, 0, 15, 5, 15)));
+		assertEquals(6, ChunkPlanner.chunkCount(new Box3i(-1, 0, 0, 16, 5, 16)));
+		assertEquals(3_750_001L * 3_750_001L, ChunkPlanner.chunkCount(new Box3i(-30_000_000, 0, -30_000_000, 30_000_000, 5, 30_000_000)));
+	}
+
+	@Test
 	void negativeCoordinatesUseFloorDivision() {
 		assertEquals(Set.of(new ChunkXZ(-1, 0), new ChunkXZ(0, 0)),
 				ChunkPlanner.chunksOf(List.of(Box3i.of(-1, 0, 0, 0, 0, 0))));

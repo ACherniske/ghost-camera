@@ -19,6 +19,7 @@ import ghostcam.net.CameraUpdatePayload;
 import ghostcam.net.TargetViewPayload;
 import ghostcam.net.ViewGrantedPayload;
 import ghostcam.net.ViewRevokedPayload;
+import ghostcam.net.ZoneEditPayload;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -66,6 +67,7 @@ public final class GhostSessions {
 	private final Map<UUID, LastReason> lastReason = new HashMap<>();
 
 	private final SharedEffects effects = new SharedEffects();
+	private final ZoneEditing editing = new ZoneEditing();
 	private volatile List<Listening> listening = List.of();
 
 	/** The hit being dealt to each viewer's body. */
@@ -340,22 +342,27 @@ public final class GhostSessions {
 	 */
 	public ServerConfig reloadConfig() {
 		ServerConfig loaded = loadConfig();
+		recheck();
+		if (currentServer != null) {
+			ZoneBroadcast.sendToAll(currentServer);
+		}
+		return loaded;
+	}
+
+	/** After a change to the config or a zone: ends the views that are no longer allowed, and sends the others what changed. */
+	void recheck() {
 		for (GhostSession s : List.copyOf(sessions.values())) {
 			ServerPlayer player = s.player();
 			switch (decide(player, s, player.level().dimension().identifier().toString(), s.camera())) {
 				case Decision.Grant(String zoneId) -> {
 					Zone zone = ZoneStore.get(player.level().getServer()).registry().get(zoneId).orElseThrow();
-					if (!zoneId.equals(s.zoneId()) || !ChunkPlanner.plan(zone, loaded).equals(s.plan())) {
-						grant(player, zone, s.camera(), s.followed(), s.audio(), loaded);
+					if (!zoneId.equals(s.zoneId()) || !ChunkPlanner.plan(zone, config()).equals(s.plan())) {
+						grant(player, zone, s.camera(), s.followed(), s.audio(), config());
 					}
 				}
 				case Decision.Deny(String reason) -> end(player, reason);
 			}
 		}
-		if (currentServer != null) {
-			ZoneBroadcast.sendToAll(currentServer);
-		}
-		return loaded;
 	}
 
 	/** Sends the payload if the player's client has the mod. */
@@ -374,12 +381,18 @@ public final class GhostSessions {
 		return loaded;
 	}
 
+	/** One change to a zone, asked for by a client. */
+	public void edit(ServerPlayer player, ZoneEditPayload payload) {
+		editing.edit(player, payload);
+	}
+
 	/** Forgets a player who left; nothing is sent. */
 	void drop(ServerPlayer player) {
 		UUID id = player.getUUID();
 		sessions.computeIfPresent(id, (k, s) -> s.player() == player ? null : s);
 		withdraw(player, "player left");
 		effects.left(id);
+		editing.forget(id);
 		lastReason.computeIfPresent(id, (k, r) -> r.player() == player ? null : r);
 		hits.remove(id);
 		untold.remove(id);
