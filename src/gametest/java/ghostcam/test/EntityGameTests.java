@@ -5,31 +5,39 @@ import static ghostcam.test.GhostTestKit.centerY;
 import static ghostcam.test.GhostTestKit.centerZ;
 import static ghostcam.test.GhostTestKit.submit;
 
-import ghostcam.core.zone.AudioMode;
-import ghostcam.net.CameraUpdatePayload;
-import ghostcam.net.TargetViewPayload;
-import java.util.OptionalInt;
-import net.minecraft.world.level.GameType;
-
 import ghostcam.core.geom.Box3i;
 import ghostcam.core.zone.Access;
+import ghostcam.core.zone.AudioMode;
 import ghostcam.core.zone.Zone;
+import ghostcam.net.CameraUpdatePayload;
+import ghostcam.net.TargetInfoPayload;
+import ghostcam.net.TargetViewPayload;
 import ghostcam.server.GhostSessions;
 import ghostcam.test.mixin.ChunkSenderAccess;
 import java.util.List;
+import java.util.OptionalInt;
 import net.fabricmc.fabric.api.gametest.v1.GameTest;
 import net.minecraft.core.BlockPos;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.gametest.framework.GameTestSequence;
+import net.minecraft.network.chat.Component;
 import net.minecraft.network.protocol.Packet;
 import net.minecraft.network.protocol.game.ClientboundAddEntityPacket;
 import net.minecraft.network.protocol.game.ClientboundRemoveEntitiesPacket;
 import net.minecraft.server.level.ChunkMap;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.SimpleContainer;
+import net.minecraft.world.SimpleMenuProvider;
+import net.minecraft.world.effect.MobEffectInstance;
+import net.minecraft.world.effect.MobEffects;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.decoration.ArmorStand;
+import net.minecraft.world.inventory.ChestMenu;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
 import net.minecraft.world.level.ChunkPos;
+import net.minecraft.world.level.GameType;
 import net.minecraft.world.phys.Vec3;
 
 /**
@@ -493,6 +501,67 @@ public class EntityGameTests {
 				.thenExecute(() -> seen[0] = views(player).size())
 				.thenIdle(3)
 				.thenExecute(() -> helper.assertValueEqual(views(player).size(), seen[0], "nothing more once nobody is followed"))
+				.thenSucceed();
+	}
+
+	private static List<TargetInfoPayload> infos(ServerPlayer player) {
+		return GhostTestKit.RecordingSink.INSTANCE.sentTo(player, TargetInfoPayload.class);
+	}
+
+	/** Only when something changes. */
+	@GameTest(maxTicks = LOAD_TICKS)
+	public void whatTheFollowedPlayerHasIsSent(GameTestHelper helper) {
+		GhostSessions sessions = GhostTestKit.sessions(helper);
+		Zone zone = GhostTestKit.zoneOverTest(helper, new Access.Everyone());
+		ServerPlayer player = TestPlayers.survivalAt(helper, cameraOf(zone).add(BODY_OFFSET, 0, 0));
+		ServerPlayer runner = TestPlayers.survivalAt(helper, cameraOf(zone));
+		int[] seen = new int[1];
+		helper.startSequence()
+				.thenExecute(() -> {
+					follow(sessions, player, zone, OptionalInt.of(runner.getId()));
+					runner.getInventory().setItem(3, new ItemStack(Items.TORCH, 5));
+					runner.getInventory().setSelectedSlot(3);
+				})
+				.thenIdle(2)
+				.thenExecute(() -> {
+					var last = infos(player).getLast();
+					helper.assertValueEqual(last.entityId(), runner.getId(), "whose things");
+					helper.assertValueEqual(last.selected(), 3, "the slot in use");
+					helper.assertTrue(ItemStack.matches(last.hotbar().get(3), new ItemStack(Items.TORCH, 5)), "torches, was " + last.hotbar());
+					helper.assertTrue(last.container().isEmpty() && last.effects().isEmpty(), "nothing else, was " + last);
+					seen[0] = infos(player).size();
+				})
+				.thenIdle(10)
+				.thenExecute(() -> {
+					helper.assertValueEqual(infos(player).size(), seen[0], "nothing new, nothing sent");
+					runner.addEffect(new MobEffectInstance(MobEffects.POISON, 200, 1));
+					var chest = new SimpleContainer(27);
+					chest.setItem(4, new ItemStack(Items.DIAMOND, 2));
+					runner.openMenu(new SimpleMenuProvider((id, inventory, p) -> ChestMenu.threeRows(id, inventory, chest), Component.literal("Loot")));
+				})
+				.thenIdle(2)
+				.thenExecute(() -> {
+					var last = infos(player).getLast();
+					helper.assertValueEqual(last.effects().size(), 1, "effects");
+					helper.assertTrue(last.effects().getFirst().is(MobEffects.POISON) && last.effects().getFirst().getAmplifier() == 1, "poison II, was " + last.effects());
+					var open = last.container().orElseThrow();
+					helper.assertValueEqual(open.title().getString(), "Loot", "title");
+					helper.assertValueEqual(open.items().size(), 27, "only the chest's slots");
+					helper.assertTrue(ItemStack.matches(open.items().get(4), new ItemStack(Items.DIAMOND, 2)), "diamonds, was " + open.items());
+					runner.closeContainer();
+				})
+				.thenIdle(2)
+				.thenExecute(() -> {
+					helper.assertTrue(infos(player).getLast().container().isEmpty(), "closed again");
+					follow(sessions, player, zone, OptionalInt.empty());
+				})
+				.thenIdle(2)
+				.thenExecute(() -> {
+					seen[0] = infos(player).size();
+					runner.getInventory().setSelectedSlot(5);
+				})
+				.thenIdle(3)
+				.thenExecute(() -> helper.assertValueEqual(infos(player).size(), seen[0], "nothing more once nobody is followed"))
 				.thenSucceed();
 	}
 

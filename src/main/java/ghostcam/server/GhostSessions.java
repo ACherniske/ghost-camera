@@ -67,6 +67,7 @@ public final class GhostSessions {
 	private final Map<UUID, LastReason> lastReason = new HashMap<>();
 
 	private final SharedEffects effects = new SharedEffects();
+	private final TargetInfo info = new TargetInfo();
 	private final ZoneEditing editing = new ZoneEditing();
 	private volatile List<Listening> listening = List.of();
 
@@ -264,6 +265,11 @@ public final class GhostSessions {
 		for (GhostSession s : sessions.values()) {
 			if (sessionOf(s.player()).isPresent()) {
 				sendTargetView(server, s);
+				if (s.target().orElse(null) instanceof ServerPlayer runner) {
+					info.tick(s.player(), runner, server.getTickCount(), sink);
+				} else {
+					info.forget(s.player());
+				}
 				effects.tick(s.player(), s.target().orElse(null) instanceof ServerPlayer runner ? runner : null, server.getTickCount());
 			}
 		}
@@ -304,6 +310,7 @@ public final class GhostSessions {
 		hits.remove(player.getUUID());
 		untold.remove(player.getUUID());
 		effects.forget(player);
+		info.forget(player);
 		boolean inWorld = !player.isRemoved();
 		if (inWorld) {
 			// Vanilla re-applies the body view; its centre differs from ours, so it also sends the centre.
@@ -392,6 +399,7 @@ public final class GhostSessions {
 		sessions.computeIfPresent(id, (k, s) -> s.player() == player ? null : s);
 		withdraw(player, "player left");
 		effects.left(id);
+		info.forget(player);
 		editing.forget(id);
 		lastReason.computeIfPresent(id, (k, r) -> r.player() == player ? null : r);
 		hits.remove(id);
