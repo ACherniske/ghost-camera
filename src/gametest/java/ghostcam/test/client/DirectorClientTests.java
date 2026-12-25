@@ -93,6 +93,7 @@ public class DirectorClientTests implements FabricClientGameTest {
 			kit.test("farCameraIsNoShot", this::farCameraIsNoShot, this::reset);
 			kit.test("shotIsLeftWhenWallsCloseIn", this::shotIsLeftWhenWallsCloseIn, this::reset);
 			kit.test("pursuitShowsBothOnTheRun", this::pursuitShowsBothOnTheRun, this::reset);
+			kit.test("pursuitIsSteadyWhenSheLooksBack", this::pursuitIsSteadyWhenSheLooksBack, this::reset);
 			kit.test("pursuitEndsWithoutThePursuer", this::pursuitEndsWithoutThePursuer, this::reset);
 			kit.test("lostTargetIsHeldThenTheNextPlayer", this::lostTargetIsHeldThenTheNextPlayer, this::reset);
 		});
@@ -205,7 +206,7 @@ public class DirectorClientTests implements FabricClientGameTest {
 
 	/** Shows this shot, as if the director had picked it. */
 	private void direct(Shot shot, String name, Camera camera) {
-		context.runOnClient(mc -> CameraRig.get().direct(shot, entity(mc, name).orElseThrow(), camera));
+		context.runOnClient(mc -> CameraRig.get().direct(shot, entity(mc, name).orElseThrow(), camera, null));
 		context.waitTicks(3);
 	}
 
@@ -503,6 +504,18 @@ public class DirectorClientTests implements FabricClientGameTest {
 		}
 		check(camera().pos().z() > start.z + z + 2, "ahead of her, was " + camera() + " for " + (start.z + z));
 		context.takeScreenshot("director-pursuit");
+	}
+
+	private void pursuitIsSteadyWhenSheLooksBack() {
+		double z = pursuit();
+		for (int i = 0; i < 30; i++) {
+			z += 0.25;
+			world.getServer().runOnServer(s -> s.getPlayerList().getPlayers().getLast().setYHeadRot(150));
+			run(z, true);
+			check(kind() == Shot.Kind.PURSUIT, "still the pursuit after " + i + " ticks, was " + kind());
+			check(offCentre("Beast") < 35, "the beast behind her, off by " + offCentre("Beast"));
+			check(camera().pos().z() > start.z + z + 2, "ahead of her, was " + camera() + " for " + (start.z + z));
+		}
 	}
 
 	private void pursuitEndsWithoutThePursuer() {

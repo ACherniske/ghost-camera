@@ -341,7 +341,7 @@ public final class AutoDirector {
 			case FIRST_PERSON -> !looksIntoAChest(target);
 			case CHASE, SIDE, ORBIT, PURSUIT -> {
 				Pos eyes = pos(target.getEyePosition());
-				Pos at = Framing.place(shot, eyes, target.getViewYRot(1));
+				Pos at = Framing.place(shot, eyes, CameraRig.heading(target, shot.kind() == Shot.Kind.PURSUIT ? hunter : null, 1));
 				yield Framing.roomy(clearDistance(target, eyes, at), Framing.distance(shot)) && !covered(at, target)
 						&& (shot.kind() != Shot.Kind.PURSUIT || showsHunter(at, target));
 			}
@@ -397,6 +397,6 @@ public final class AutoDirector {
 	private void show(CameraRig rig, Shot next) {
 		shot = next;
 		var camera = next.kind() == Shot.Kind.CAMERA ? cameras.get(next.camera()) : null;
-		rig.direct(next, next.kind() == Shot.Kind.HUNTER ? hunter : subject, camera);
+		rig.direct(next, next.kind() == Shot.Kind.HUNTER ? hunter : subject, camera, hunter);
 	}
 }
