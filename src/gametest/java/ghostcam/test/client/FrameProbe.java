@@ -12,6 +12,10 @@ public final class FrameProbe {
 	/** Counted up on every frame that draws it. */
 	public static int hotbars;
 	public static int vignettes;
+	/** The text last drawn above the hotbar. */
+	public static String overlayText = "";
+	/** Counted up for every jukebox song handed to the sound system. */
+	public static int songs;
 
 	private FrameProbe() {
 	}
@@ -19,5 +23,7 @@ public final class FrameProbe {
 	static void resetCounts() {
 		hotbars = 0;
 		vignettes = 0;
+		overlayText = "";
+		songs = 0;
 	}
 }

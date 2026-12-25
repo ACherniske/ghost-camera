@@ -2,7 +2,7 @@
 	"required": true,
 	"package": "ghostcam.test.client.mixin",
 	"compatibilityLevel": "JAVA_25",
-	"client": ["HudProbeMixin", "LevelExtractorProbeMixin", "PacketProbeMixin"],
+	"client": ["HudProbeMixin", "LevelExtractorProbeMixin", "PacketProbeMixin", "SoundManagerProbeMixin"],
 	"injectors": {
 		"defaultRequire": 1
 	}

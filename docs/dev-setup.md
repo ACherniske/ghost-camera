@@ -92,8 +92,6 @@ Turn the camera off and run `/ghostcam view off` before you walk again. While vi
 | E7: memory | Note the memory on the F3 screen before viewing and after two minutes in a zone of 640 by 640 blocks, with four fake runners spread out so most of it is loaded | A clear rise at first, then steady | Still climbing: chunks are not released. Note the numbers; they decide `wholeZoneMaxChunks` |
 | E9: Sodium | Restart the client with `-Pwith_sodium` and repeat E1 and E3 | Same as without | Holes or missing far chunks: Sodium limits what is drawn |
 
-Known: a jukebox started anywhere in the zone shows "Now playing" on your screen, however far it is from the camera.
-
 ## Audio without a microphone
 
 Use Audio Player: upload a sound file and apply it to a music disc or note-block head, then play it near a runner. That produces Simple Voice Chat audio without anyone talking.
