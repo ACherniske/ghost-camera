@@ -1,8 +1,10 @@
 package ghostcam.client.ui;
 
 import ghostcam.client.camera.CameraRig;
+import ghostcam.client.target.Targets;
 import ghostcam.client.view.GhostView;
 import ghostcam.core.zone.ZoneInfo;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import net.minecraft.client.Minecraft;
@@ -14,8 +16,9 @@ import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.input.KeyEvent;
 import net.minecraft.client.input.MouseButtonEvent;
 import net.minecraft.network.chat.Component;
+import net.minecraft.world.entity.Entity;
 
-/** Where to put the camera: a searchable list. */
+/** Whom to follow or where to put the camera: a searchable list. Mobs are as near as they were when it was last filled. */
 public class PickerScreen extends Screen {
 	private static final Component SEARCH = Component.translatable("ghostcam.picker.search");
 	private static final Component NO_ZONES = Component.translatable("ghostcam.picker.no_zones");
@@ -83,18 +86,23 @@ public class PickerScreen extends Screen {
 
 	private void showRows() {
 		String wanted = search.getValue().toLowerCase(Locale.ROOT);
-		var rows = zones.stream()
-				.map(z -> new Row(z.name(), () -> CameraRig.get().enterZone(z)))
-				.filter(r -> r.label().toLowerCase(Locale.ROOT).contains(wanted))
-				.toList();
+		var rows = new ArrayList<Row>();
+		Targets.players().forEach(p -> rows.add(follow(p)));
+		Targets.mobs(wanted).forEach(m -> rows.add(follow(m)));
+		zones.forEach(z -> rows.add(new Row(z.name(), () -> CameraRig.get().enterZone(z))));
+		rows.removeIf(r -> !r.label().toLowerCase(Locale.ROOT).contains(wanted));
 		list.replaceEntries(rows.stream().map(RowEntry::new).toList());
 		list.setScrollAmount(0);
 
-		Component text = zones.isEmpty() ? NO_ZONES : NO_MATCH;
+		Component text = wanted.isEmpty() ? NO_ZONES : NO_MATCH;
 		message.visible = rows.isEmpty();
 		message.setMessage(text);
 		message.setWidth(font.width(text));
 		message.setPosition((width - font.width(text)) / 2, LIST_Y + ROW_HEIGHT);
+	}
+
+	private static Row follow(Entity entity) {
+		return new Row(Targets.label(entity), () -> CameraRig.get().follow(entity));
 	}
 
 	private static final class RowList extends ObjectSelectionList<RowEntry> {

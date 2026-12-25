@@ -1,17 +1,25 @@
 package ghostcam.client.camera;
 
+import ghostcam.client.target.Targets;
 import ghostcam.client.view.GhostView;
 import ghostcam.core.camera.CameraPose;
 import ghostcam.core.camera.Flight;
+import ghostcam.core.camera.Follow;
+import ghostcam.core.camera.FollowMode;
 import ghostcam.core.geom.Box3i;
 import ghostcam.core.geom.Pos;
 import ghostcam.core.zone.ZoneInfo;
+import java.util.Objects;
+import java.util.Optional;
+import net.minecraft.client.DeltaTracker;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.SectionPos;
 import net.minecraft.world.entity.Entity;
+import net.minecraft.world.level.ClipContext;
 import net.minecraft.world.level.levelgen.Heightmap;
+import net.minecraft.world.phys.Vec3;
 import org.jspecify.annotations.Nullable;
 
 /** The player's own camera: while it is on, the picture is taken from {@link #pose()} and not from the body. */
@@ -20,6 +28,8 @@ public final class CameraRig {
 
 	/** Degrees per unit of mouse movement, as Minecraft turns a player. */
 	private static final double TURN = 0.15;
+	private static final double TICKS_PER_SECOND = 20;
+	private static final FollowMode[] MODES = FollowMode.values();
 
 	/** How high above the ground a zone is entered. */
 	private static final int ABOVE_GROUND = 3;
@@ -34,6 +44,14 @@ public final class CameraRig {
 	private CameraPose pose = new CameraPose(new Pos(0, 0, 0), 0, 0);
 
 	private @Nullable Arrival arrival;
+
+	private final Follow follow = new Follow();
+	private FollowMode mode = FollowMode.CHASE;
+	/** Null in freecam. */
+	private @Nullable Entity target;
+	private boolean targetLost;
+	/** Whether the movement keys are still held from before the current follow shot, and so do not end it. */
+	private boolean stillFlying;
 
 	private CameraRig() {
 	}
@@ -121,6 +139,7 @@ public final class CameraRig {
 	public void cameraGivenTo(@Nullable Entity next) {
 		if (entity != null && next != entity) {
 			entity = null;
+			unfollow();
 			BodyInput.releaseKeys(Minecraft.getInstance().options);
 		}
 	}
@@ -134,10 +153,54 @@ public final class CameraRig {
 		return BlockPos.containing(pose.pos().x(), pose.pos().y(), pose.pos().z());
 	}
 
-	/** A cut: the camera is there at once and keeps no motion. */
+	/** A cut to a freecam shot: the camera is there at once and keeps no motion. */
 	public void setPose(CameraPose pose) {
+		unfollow();
 		this.pose = pose;
 		flight.stop();
+	}
+
+	/** Films this entity from the next frame on, turning the camera on if needed. */
+	public void follow(Entity entity) {
+		turnOn();
+		if (!active()) {
+			return;
+		}
+		arrival = null;
+		flight.stop();
+		follow.reset();
+		target = entity;
+		targetLost = false;
+		stillFlying = true;
+	}
+
+	/** Back to freecam, from the current shot. */
+	public void unfollow() {
+		target = null;
+		targetLost = false;
+	}
+
+	/** What is followed. While it is lost, this is how it was last known. */
+	public Optional<Entity> target() {
+		return Optional.ofNullable(target);
+	}
+
+	/** Whether the target is dead, gone or outside the zone, so that the shot is held. */
+	public boolean targetLost() {
+		return targetLost;
+	}
+
+	/** How a target is followed. It stays the same from one target to the next. */
+	public FollowMode mode() {
+		return mode;
+	}
+
+	/** Goes to the next follow mode. Does nothing without a target, as nothing would show it. */
+	public void nextMode() {
+		if (target != null) {
+			mode = MODES[(mode.ordinal() + 1) % MODES.length];
+			stillFlying = true;
+		}
 	}
 
 	/** Normal flying speed in blocks a second. */
@@ -145,21 +208,65 @@ public final class CameraRig {
 		return flight.speed();
 	}
 
-	public void changeSpeed(int notches) {
-		flight.changeSpeed(notches);
+	/** Scroll-wheel notches, positive away from the user: closer to the target in a chase or orbit, else faster. */
+	public void wheel(int notches) {
+		if (target != null && (mode == FollowMode.CHASE || mode == FollowMode.ORBIT)) {
+			follow.zoom(notches);
+		} else {
+			flight.changeSpeed(notches);
+		}
 	}
 
-	/** Turns by a mouse movement, measured as Minecraft measures it for the player. */
+	/** Turns by a mouse movement, measured as Minecraft measures it for the player. A target decides where the camera looks, but not from where it is orbited. */
 	public void turn(double x, double y) {
-		pose = new CameraPose(pose.pos(), (float) (pose.yaw() + x * TURN), (float) (pose.pitch() + y * TURN));
+		if (target == null || targetLost && mode == FollowMode.LOOK_AT) {
+			pose = new CameraPose(pose.pos(), (float) (pose.yaw() + x * TURN), (float) (pose.pitch() + y * TURN));
+		} else if (!targetLost && mode == FollowMode.ORBIT) {
+			follow.orbit(x * TURN, y * TURN);
+		}
 	}
 
 	/** Once per rendered frame, before the picture is placed. */
-	public void frame(double seconds) {
-		if (entity != null) {
-			Pos to = flight.step(pose, CameraInput.read(Minecraft.getInstance().options), seconds);
-			pose = new CameraPose(GhostView.get().limit(pose.pos(), to), pose.yaw(), pose.pitch());
-			entity.moveTo(pose);
+	public void frame(DeltaTracker time) {
+		if (entity == null) {
+			return;
 		}
+		double seconds = time.getRealtimeDeltaTicks() / TICKS_PER_SECOND;
+		var input = CameraInput.read(Minecraft.getInstance().options);
+		boolean moving = input.forward() != 0 || input.left() != 0 || input.up() != 0;
+		stillFlying &= moving;
+		if (moving && !stillFlying && mode != FollowMode.LOOK_AT) {
+			unfollow();
+		}
+		if (target == null || mode == FollowMode.LOOK_AT) {
+			Pos to = flight.step(pose, input, seconds);
+			pose = new CameraPose(GhostView.get().limit(pose.pos(), to), pose.yaw(), pose.pitch());
+		}
+		if (target != null) {
+			followTarget(target, seconds, time);
+		}
+		entity.moveTo(pose);
+	}
+
+	private void followTarget(Entity known, double seconds, DeltaTracker time) {
+		var level = Minecraft.getInstance().level;
+		// After a respawn, or once its chunk is sent again, it is a new entity.
+		Entity now = Objects.requireNonNullElse(level.getEntity(known.getUUID()), known);
+		target = now;
+		targetLost = !Targets.canFollow(now);
+		if (targetLost) {
+			return;
+		}
+		// The same spot between two ticks as Minecraft draws it at.
+		float partialTick = time.getGameTimeDeltaPartialTick(!level.tickRateManager().isEntityFrozen(now));
+		var eyes = now.getEyePosition(partialTick);
+		pose = follow.frame(mode, pose, new Follow.Target(new Pos(eyes.x, eyes.y, eyes.z), now.getViewYRot(partialTick), now.getViewXRot(partialTick)),
+				seconds, (from, to) -> clearDistance(now, from, to));
+	}
+
+	private static double clearDistance(Entity target, Pos from, Pos to) {
+		Vec3 start = new Vec3(from.x(), from.y(), from.z());
+		var hit = target.level().clip(new ClipContext(start, new Vec3(to.x(), to.y(), to.z()), ClipContext.Block.VISUAL, ClipContext.Fluid.NONE, target));
+		return Math.min(hit.getLocation().distanceTo(start), GhostView.get().reach(from, to));
 	}
 }

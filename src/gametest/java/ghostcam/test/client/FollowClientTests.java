@@ -1,0 +1,642 @@
+package ghostcam.test.client;
+
+import static ghostcam.test.client.ClientTestKit.check;
+
+import com.mojang.authlib.GameProfile;
+import com.mojang.blaze3d.platform.InputConstants;
+import ghostcam.client.camera.CameraRig;
+import ghostcam.client.target.Targets;
+import ghostcam.client.ui.PickerScreen;
+import ghostcam.client.view.GhostView;
+import ghostcam.core.camera.CameraPose;
+import ghostcam.core.camera.FollowMode;
+import ghostcam.core.geom.Box3i;
+import ghostcam.core.geom.Pos;
+import ghostcam.core.rules.ServerConfig;
+import ghostcam.core.zone.ZoneEdits;
+import ghostcam.server.GhostSessions;
+import ghostcam.server.ZoneBroadcast;
+import ghostcam.server.ZoneStore;
+import io.netty.channel.embedded.EmbeddedChannel;
+import java.util.List;
+import java.util.Optional;
+import java.util.Set;
+import java.util.UUID;
+import java.util.function.Predicate;
+import net.fabricmc.fabric.api.client.gametest.v1.FabricClientGameTest;
+import net.fabricmc.fabric.api.client.gametest.v1.context.ClientGameTestContext;
+import net.fabricmc.fabric.api.client.gametest.v1.context.TestSingleplayerContext;
+import net.minecraft.client.KeyMapping;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.components.ObjectSelectionList;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.SectionPos;
+import net.minecraft.network.Connection;
+import net.minecraft.network.protocol.PacketFlow;
+import net.minecraft.network.protocol.game.ServerboundPlayerLoadedPacket;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.server.network.CommonListenerCookie;
+import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.Mob;
+import net.minecraft.world.level.GameType;
+import net.minecraft.world.level.Level;
+import net.minecraft.world.phys.Vec3;
+
+/** Following players and mobs that the real server sends. */
+public class FollowClientTests implements FabricClientGameTest {
+	private static final double SAME = 1e-3;
+	/** How far a chase is from the eyes: 5 back and 1.5 up. */
+	private static final double CHASE = Math.hypot(5, 1.5);
+
+	private ClientGameTestContext context;
+	private TestSingleplayerContext world;
+	/** Where every test starts: on the ground, in the middle of a chunk. */
+	private Vec3 start;
+	/** The middle of a loaded zone of 3x3 chunks, far from the body. */
+	private Vec3 far;
+
+	@Override
+	public void runTest(ClientGameTestContext context) {
+		this.context = context;
+		ClientTestKit kit = new ClientTestKit();
+		ClientTestKit.inWorld(context, world -> {
+			this.world = world;
+			Vec3 spawn = context.computeOnClient(mc -> mc.player.position());
+			start = new Vec3(SectionPos.blockToSectionCoord(spawn.x) * 16 + 8.5, spawn.y, SectionPos.blockToSectionCoord(spawn.z) * 16 + 8.5);
+			far = start.add(608, 0, 0);
+			int x = (int) Math.floor(far.x);
+			int z = (int) Math.floor(far.z);
+			command("gamerule spawn_mobs false");
+			command("forceload add %d %d %d %d".formatted(x - 40, z - 40, x + 40, z + 40));
+			world.getServer().runOnServer(s -> {
+				GhostSessions.get(s).setConfigForTest(ServerConfig::defaults);
+				var made = ZoneEdits.create(ZoneStore.get(s).registry(), ServerConfig.defaults(), UUID.randomUUID(), "far",
+						Level.OVERWORLD.identifier().toString(), Box3i.of(x - 24, -64, z - 24, x + 23, 100, z + 23));
+				check(made instanceof ZoneEdits.Result.Ok, "zone made, was " + made);
+				ZoneBroadcast.sendToAll(s);
+			});
+			context.waitTicks(20);
+			reset();
+			kit.test("followsAMovingMob", this::followsAMovingMob, this::reset);
+			kit.test("followsBetweenTicks", this::followsBetweenTicks, this::reset);
+			kit.test("nextGoesRoundThePlayers", this::nextGoesRoundThePlayers, this::reset);
+			kit.test("heldKeyGoesOneOn", this::heldKeyGoesOneOn, this::reset);
+			kit.test("mobIsFoundByNameTag", this::mobIsFoundByNameTag, this::reset);
+			kit.test("mobIsFoundByType", this::mobIsFoundByType, this::reset);
+			kit.test("listFollowsWhatIsChosen", this::listFollowsWhatIsChosen, this::reset);
+			kit.test("newTargetIsACut", this::newTargetIsACut, this::reset);
+			kit.test("movingReturnsToFreecam", this::movingReturnsToFreecam, this::reset);
+			kit.test("keyHeldFromBeforeKeepsTheTarget", this::keyHeldFromBeforeKeepsTheTarget, this::reset);
+			kit.test("movingInLookAtKeepsTheTarget", this::movingInLookAtKeepsTheTarget, this::reset);
+			kit.test("modeKeyGoesRound", this::modeKeyGoesRound, this::reset);
+			kit.test("mouseTurnsOnlyTheOrbit", this::mouseTurnsOnlyTheOrbit, this::reset);
+			kit.test("wheelChangesTheDistance", this::wheelChangesTheDistance, this::reset);
+			kit.test("wallBringsTheCameraCloser", this::wallBringsTheCameraCloser, this::reset);
+			kit.test("zoneEdgeBringsTheCameraCloser", this::zoneEdgeBringsTheCameraCloser, this::reset);
+			kit.test("lostTargetHoldsTheShot", this::lostTargetHoldsTheShot, this::reset);
+			kit.test("lostLookAtCanStillTurn", this::lostLookAtCanStillTurn, this::reset);
+			kit.test("targetOutsideTheZoneIsLost", this::targetOutsideTheZoneIsLost, this::reset);
+			kit.test("respawnedPlayerIsFollowedAgain", this::respawnedPlayerIsFollowedAgain, this::reset);
+			kit.test("followSendsTheTargetId", this::followSendsTheTargetId, this::reset);
+			kit.test("otherPlacesEndFollowing", this::otherPlacesEndFollowing, this::reset);
+		});
+		kit.finish();
+	}
+
+	private void reset() {
+		context.setScreen(() -> null);
+		context.runOnClient(mc -> {
+			CameraRig rig = CameraRig.get();
+			// The mode outlives the target.
+			for (int i = 0; i < 4 && rig.target().isPresent() && rig.mode() != FollowMode.CHASE; i++) {
+				rig.nextMode();
+			}
+			rig.turnOff();
+		});
+		world.getServer().runOnServer(s -> {
+			GhostSessions.get(s).exit(s.getPlayerList().getPlayers().getFirst(), "test over");
+			for (ServerPlayer player : List.copyOf(s.getPlayerList().getPlayers())) {
+				if (player != s.getPlayerList().getPlayers().getFirst()) {
+					s.getPlayerList().remove(player);
+				}
+			}
+		});
+		command("gamemode survival @a");
+		command("kill @e[type=!player]");
+		command("tp @a ~ ~ ~ 0 0");
+		context.waitFor(mc -> mc.player.position().distanceTo(start) < 0.1 && hasChunkAt(mc, start) && mc.player.onGround());
+		waitUntil(FollowClientTests::alone, "everyone else is gone, the dead too");
+		// The client does not know the dying in the far zone, but would meet them in the next test.
+		for (int i = 0; i < 100 && mobsOnServer() > 0; i++) {
+			context.waitTick();
+		}
+		check(mobsOnServer() == 0, "no mobs on the server");
+		context.waitTicks(5);
+	}
+
+	/** Runs at the start position, whatever happened to the body. */
+	private void command(String command) {
+		world.getServer().runCommand("execute positioned %.3f %.3f %.3f run %s".formatted(start.x, start.y, start.z, command));
+	}
+
+	private static boolean hasChunkAt(Minecraft mc, Vec3 pos) {
+		return mc.level.getChunkSource().hasChunk(SectionPos.blockToSectionCoord(pos.x), SectionPos.blockToSectionCoord(pos.z));
+	}
+
+	private void waitUntil(Predicate<Minecraft> what, String expected) {
+		for (int i = 0; i < 100; i++) {
+			if (context.computeOnClient(what::test)) {
+				return;
+			}
+			context.waitTick();
+		}
+		check(false, expected);
+	}
+
+	private int mobsOnServer() {
+		return world.getServer().computeOnServer(s -> {
+			int mobs = 0;
+			for (Entity entity : s.overworld().getAllEntities()) {
+				mobs += entity instanceof Mob ? 1 : 0;
+			}
+			return mobs;
+		});
+	}
+
+	private static boolean alone(Minecraft mc) {
+		for (Entity entity : mc.level.entitiesForRendering()) {
+			if (entity instanceof LivingEntity && entity != mc.player) {
+				return false;
+			}
+		}
+		return true;
+	}
+
+	private static Optional<Entity> entity(Minecraft mc, String name) {
+		for (Entity entity : mc.level.entitiesForRendering()) {
+			if (entity.getName().getString().equals(name)) {
+				return Optional.of(entity);
+			}
+		}
+		return Optional.empty();
+	}
+
+	/** A pig that stands still, looks along +z, and is known to the client. */
+	private void pig(String name, Vec3 at) {
+		summon("pig", name, at);
+	}
+
+	private void summon(String type, String name, Vec3 at) {
+		command("summon %s %.3f %.3f %.3f {NoAI:1b,Rotation:[0f,0f],CustomName:\"%s\"}".formatted(type, at.x, at.y, at.z, name));
+		waitUntil(mc -> entity(mc, name).isPresent(), name + " in sight");
+	}
+
+	private void movePig(String name, Vec3 to) {
+		command("tp @e[type=pig,name=\"%s\"] %.3f %.3f %.3f".formatted(name, to.x, to.y, to.z));
+	}
+
+	/** Another player, whose packets go nowhere. */
+	private void join(String name, Vec3 at) {
+		world.getServer().runOnServer(s -> {
+			var cookie = CommonListenerCookie.createInitial(new GameProfile(UUID.randomUUID(), name), false);
+			ServerPlayer player = new ServerPlayer(s, s.overworld(), cookie.gameProfile(), cookie.clientInformation());
+			Connection connection = new Connection(PacketFlow.SERVERBOUND);
+			new EmbeddedChannel(connection);
+			s.getPlayerList().placeNewPlayer(connection, player, cookie);
+			player.setGameMode(GameType.SURVIVAL);
+			player.connection.handleAcceptPlayerLoad(new ServerboundPlayerLoadedPacket());
+			player.teleportTo(s.overworld(), at.x, at.y, at.z, Set.of(), 0, 0, true);
+		});
+		waitUntil(mc -> entity(mc, name).filter(e -> e.position().distanceTo(at) < 0.1).isPresent(), name + " in sight");
+	}
+
+	private void follow(String name) {
+		context.runOnClient(mc -> CameraRig.get().follow(entity(mc, name).orElseThrow()));
+		context.waitTicks(2);
+		check(targetName().equals(name), "following " + name + ", was " + targetName());
+	}
+
+	private String targetName() {
+		return context.computeOnClient(mc -> CameraRig.get().target().map(e -> e.getName().getString()).orElse("nobody"));
+	}
+
+	private boolean lost() {
+		return context.computeOnClient(mc -> CameraRig.get().targetLost());
+	}
+
+	private void mode(FollowMode mode) {
+		context.runOnClient(mc -> {
+			for (int i = 0; i < 4 && CameraRig.get().mode() != mode; i++) {
+				CameraRig.get().nextMode();
+			}
+			check(CameraRig.get().mode() == mode, "mode " + mode);
+		});
+	}
+
+	private CameraPose camera() {
+		return context.computeOnClient(mc -> CameraRig.get().pose());
+	}
+
+	private static double distance(Pos a, Vec3 b) {
+		return new Vec3(a.x(), a.y(), a.z()).distanceTo(b);
+	}
+
+	private Vec3 eyes(String name) {
+		return context.computeOnClient(mc -> entity(mc, name).orElseThrow().getEyePosition());
+	}
+
+	/** Degrees between where the camera looks and the eyes of its target. */
+	private double offCentre(String name) {
+		CameraPose pose = camera();
+		Vec3 to = eyes(name).subtract(pose.pos().x(), pose.pos().y(), pose.pos().z()).normalize();
+		return Math.toDegrees(Math.acos(Math.min(1, to.dot(Vec3.directionFromRotation(pose.pitch(), pose.yaw())))));
+	}
+
+	private void viewFar() {
+		context.runOnClient(mc -> {
+			CameraRig.get().turnOn();
+			CameraRig.get().setPose(new CameraPose(new Pos(far.x, far.y + 5, far.z), 0, 0));
+		});
+		waitUntil(mc -> GhostView.get().state().viewing().isPresent() && hasChunkAt(mc, far), "viewing far");
+	}
+
+	private void press(int key) {
+		context.getInput().pressKey(key);
+		context.waitTicks(2);
+	}
+
+	private void followsAMovingMob() {
+		Vec3 at = start.add(0, 0, 12);
+		pig("Hamlet", at);
+		follow("Hamlet");
+		check(context.computeOnClient(mc -> CameraRig.get().active()), "following turns the camera on");
+		check(Math.abs(distance(camera().pos(), eyes("Hamlet")) - CHASE) < 0.01, "behind the pig at " + CHASE + ", was " + camera());
+		check(camera().pos().z() < at.z - 4 && offCentre("Hamlet") < 0.5, "looks at it from behind, was " + camera());
+		movePig("Hamlet", at.add(4, 0, 0));
+		context.waitTicks(40);
+		check(Math.abs(camera().pos().x() - at.x - 4) < 0.05, "went along by 4, was " + camera());
+		check(!lost(), "not lost");
+	}
+
+	/** Frames show a target between its last two ticks, and the camera must use the same spot. */
+	private void followsBetweenTicks() {
+		Vec3 at = start.add(0, 0, 12);
+		pig("Hamlet", at);
+		follow("Hamlet");
+		mode(FollowMode.FIRST_PERSON);
+		context.waitTicks(3);
+		movePig("Hamlet", at.add(4, 0, 0));
+		int moving = 0;
+		for (int i = 0; i < 20; i++) {
+			context.waitTick();
+			boolean between = context.computeOnClient(mc -> {
+				Entity pig = entity(mc, "Hamlet").orElseThrow();
+				return Math.abs(pig.getX() - pig.xo) > 0.05 && CameraRig.get().pose().pos().x() < pig.getX() - 0.01;
+			});
+			moving += between ? 1 : 0;
+		}
+		check(moving > 0, "a frame behind the last tick");
+	}
+
+	private void nextGoesRoundThePlayers() {
+		join("carol", start.add(4, 0, 6));
+		join("alice", start.add(0, 0, 6));
+		join("Bob", start.add(-4, 0, 6));
+		pig("Hamlet", start.add(0, 0, 12));
+		check(context.computeOnClient(mc -> Targets.players().stream().map(e -> e.getName().getString()).toList()).equals(List.of("alice", "Bob", "carol")),
+				"others by name");
+		for (String name : List.of("alice", "Bob", "carol", "alice")) {
+			press(InputConstants.KEY_RBRACKET);
+			check(targetName().equals(name), "next is " + name + ", was " + targetName());
+		}
+		for (String name : List.of("carol", "Bob")) {
+			press(InputConstants.KEY_LBRACKET);
+			check(targetName().equals(name), "previous is " + name + ", was " + targetName());
+		}
+		follow("Hamlet");
+		press(InputConstants.KEY_LBRACKET);
+		check(targetName().equals("carol"), "from a mob back to the last player, was " + targetName());
+	}
+
+	private void heldKeyGoesOneOn() {
+		join("alice", start.add(0, 0, 6));
+		join("bob", start.add(-4, 0, 6));
+		join("carol", start.add(4, 0, 6));
+		var key = InputConstants.Type.KEYBOARD.getOrCreate(InputConstants.KEY_RBRACKET);
+		// A held key repeats, and every repeat counts as a press.
+		for (int i = 0; i < 3; i++) {
+			context.runOnClient(mc -> {
+				KeyMapping.set(key, true);
+				KeyMapping.click(key);
+			});
+			context.waitTicks(2);
+		}
+		context.runOnClient(mc -> KeyMapping.set(key, false));
+		check(targetName().equals("alice"), "the first only, was " + targetName());
+	}
+
+	private List<String> mobs(String search) {
+		return context.computeOnClient(mc -> Targets.mobs(search).stream().map(e -> e.getName().getString()).toList());
+	}
+
+	private void mobIsFoundByNameTag() {
+		pig("Hamlet", start.add(0, 0, 12));
+		pig("Othello", start.add(3, 0, 12));
+		check(mobs("aMLe").equals(List.of("Hamlet")), "Hamlet only, were " + mobs("aMLe"));
+	}
+
+	private void mobIsFoundByType() {
+		pig("Hamlet", start.add(0, 0, 12));
+		pig("Othello", start.add(0, 0, 6));
+		summon("cow", "Daisy", start.add(0, 0, 3));
+		join("piggy", start.add(3, 0, 3));
+		check(mobs("PIG").equals(List.of("Othello", "Hamlet")), "both pigs, nearest first, were " + mobs("PIG"));
+		context.runOnClient(mc -> {
+			CameraRig.get().turnOn();
+			CameraRig.get().setPose(new CameraPose(new Pos(start.x, start.y + 3, start.z + 14), 0, 0));
+		});
+		check(mobs("pig").equals(List.of("Hamlet", "Othello")), "nearest to the camera, not to the body, were " + mobs("pig"));
+		check(mobs("").size() == 3, "all without a search, were " + mobs(""));
+	}
+
+	private static List<? extends ObjectSelectionList.Entry<?>> rows(Minecraft mc) {
+		for (var child : mc.gui.screen().children()) {
+			if (child instanceof ObjectSelectionList<?> list) {
+				return list.children();
+			}
+		}
+		return List.of();
+	}
+
+	private List<String> labels() {
+		return context.computeOnClient(mc -> rows(mc).stream().map(r -> r.getNarration().getString().replace("Selected: ", "")).toList());
+	}
+
+	private void listFollowsWhatIsChosen() {
+		pig("Hamlet", start.add(0, 0, 12));
+		command("summon cow ~ ~ ~6 {NoAI:1b}");
+		join("alice", start.add(3, 0, 3));
+		waitUntil(mc -> Targets.mobs("cow").size() == 1, "cow in sight");
+		press(InputConstants.KEY_J);
+		check(context.computeOnClient(mc -> mc.gui.screen() instanceof PickerScreen), "the list is open");
+		check(labels().equals(List.of("alice", "Cow", "Hamlet (Pig)", "far")), "players, mobs, zones, were " + labels());
+		context.getInput().typeChars("pig");
+		context.waitTick();
+		check(labels().equals(List.of("Hamlet (Pig)")), "the pig only, were " + labels());
+		press(InputConstants.KEY_TAB);
+		press(InputConstants.KEY_RETURN);
+		check(targetName().equals("Hamlet"), "following Hamlet, was " + targetName());
+	}
+
+	private void newTargetIsACut() {
+		pig("Hamlet", start.add(0, 0, 12));
+		pig("Othello", start.add(5, 0, 12));
+		follow("Hamlet");
+		context.runOnClient(mc -> CameraRig.get().follow(entity(mc, "Othello").orElseThrow()));
+		context.waitTick();
+		check(Math.abs(camera().pos().x() - start.x - 5) < SAME, "behind Othello at once, was " + camera());
+	}
+
+	private void movingReturnsToFreecam() {
+		pig("Hamlet", start.add(0, 0, 12));
+		// Following starts in full flight, and that motion must not come back.
+		context.runOnClient(mc -> CameraRig.get().turnOn());
+		context.getInput().holdKey(o -> o.keyLeft);
+		context.waitTicks(5);
+		context.runOnClient(mc -> {
+			mc.options.keyLeft.setDown(false);
+			CameraRig.get().follow(entity(mc, "Hamlet").orElseThrow());
+		});
+		context.getInput().releaseKey(o -> o.keyLeft);
+		context.waitTicks(2);
+		context.waitTicks(3);
+		CameraPose shot = camera();
+		context.getInput().holdKeyFor(o -> o.keyJump, 5);
+		check(targetName().equals("nobody"), "freecam, was following " + targetName());
+		check(camera().pos().y() > shot.pos().y() + 0.5, "flies up from the shot, was " + camera());
+		check(Math.abs(camera().pos().x() - shot.pos().x()) < 0.1 && Math.abs(camera().pos().z() - shot.pos().z()) < 0.1, "from " + shot + ", was " + camera());
+	}
+
+	/** Else choosing a target in full flight would be undone at once. */
+	private void keyHeldFromBeforeKeepsTheTarget() {
+		pig("Hamlet", start.add(0, 0, 12));
+		context.runOnClient(mc -> CameraRig.get().turnOn());
+		context.getInput().holdKey(o -> o.keyUp);
+		context.waitTicks(3);
+		follow("Hamlet");
+		context.waitTicks(3);
+		check(targetName().equals("Hamlet"), "chosen in flight, was " + targetName());
+		context.getInput().releaseKey(o -> o.keyUp);
+		context.waitTicks(3);
+		mode(FollowMode.LOOK_AT);
+		context.getInput().holdKey(o -> o.keyUp);
+		context.waitTicks(3);
+		context.runOnClient(mc -> CameraRig.get().nextMode());
+		context.waitTicks(3);
+		String afterMode = targetName();
+		mode(FollowMode.CHASE);
+		context.getInput().releaseKey(o -> o.keyUp);
+		context.waitTicks(3);
+		check(afterMode.equals("Hamlet"), "mode changed in flight, was " + afterMode);
+		context.getInput().holdKeyFor(o -> o.keyUp, 3);
+		check(targetName().equals("nobody"), "a new press returns to freecam, was " + targetName());
+	}
+
+	private void movingInLookAtKeepsTheTarget() {
+		pig("Hamlet", start.add(0, 0, 12));
+		follow("Hamlet");
+		mode(FollowMode.LOOK_AT);
+		context.waitTicks(3);
+		CameraPose shot = camera();
+		context.getInput().holdKeyFor(o -> o.keyLeft, 10);
+		context.waitTicks(30);
+		check(targetName().equals("Hamlet"), "still following, was " + targetName());
+		check(distance(shot.pos(), new Vec3(camera().pos().x(), camera().pos().y(), camera().pos().z())) > 2, "flew from " + shot + ", was " + camera());
+		check(offCentre("Hamlet") < 0.5, "looks at it, off by " + offCentre("Hamlet"));
+	}
+
+	private void modeKeyGoesRound() {
+		press(InputConstants.KEY_B);
+		check(context.computeOnClient(mc -> CameraRig.get().mode()) == FollowMode.CHASE, "nothing without a target");
+		pig("Hamlet", start.add(0, 0, 12));
+		follow("Hamlet");
+		for (FollowMode mode : List.of(FollowMode.ORBIT, FollowMode.LOOK_AT, FollowMode.FIRST_PERSON, FollowMode.CHASE)) {
+			press(InputConstants.KEY_B);
+			FollowMode now = context.computeOnClient(mc -> CameraRig.get().mode());
+			check(now == mode, "mode " + mode + ", was " + now);
+		}
+	}
+
+	private void turnMouse() {
+		// Minecraft ignores the first move after grabbing the mouse.
+		context.getInput().moveCursor(1, 1);
+		context.waitTicks(2);
+		context.getInput().moveCursor(200, 0);
+		context.waitTicks(20);
+	}
+
+	private void mouseTurnsOnlyTheOrbit() {
+		pig("Hamlet", start.add(0, 0, 12));
+		follow("Hamlet");
+		context.waitTicks(3);
+		CameraPose chase = camera();
+		turnMouse();
+		check(Math.abs(camera().yaw() - chase.yaw()) < 0.01, "a chase keeps its angle " + chase + ", was " + camera());
+		mode(FollowMode.ORBIT);
+		context.waitTicks(3);
+		turnMouse();
+		check(Math.abs(camera().yaw() - chase.yaw()) > 5, "an orbit turns from " + chase + ", was " + camera());
+		check(offCentre("Hamlet") < 0.5, "around the pig, off by " + offCentre("Hamlet"));
+	}
+
+	private void wheelChangesTheDistance() {
+		pig("Hamlet", start.add(0, 0, 12));
+		follow("Hamlet");
+		double speed = context.computeOnClient(mc -> CameraRig.get().speed());
+		context.getInput().scroll(1);
+		context.waitTicks(40);
+		double closer = distance(camera().pos(), eyes("Hamlet"));
+		context.getInput().scroll(-1);
+		context.waitTicks(40);
+		double back = distance(camera().pos(), eyes("Hamlet"));
+		check(closer < CHASE - 0.3, "closer than " + CHASE + ", was " + closer);
+		check(Math.abs(back - CHASE) < 0.05, "back at " + CHASE + ", was " + back);
+		check(context.computeOnClient(mc -> CameraRig.get().speed()) == speed, "flying speed unchanged");
+		mode(FollowMode.LOOK_AT);
+		context.waitTicks(2);
+		context.getInput().scroll(1);
+		context.waitTicks(2);
+		double faster = context.computeOnClient(mc -> CameraRig.get().speed());
+		context.getInput().scroll(-1);
+		context.waitTicks(2);
+		check(faster > speed, "in look-at the wheel sets the flying speed, was " + faster);
+	}
+
+	private void wallBringsTheCameraCloser() {
+		Vec3 at = start.add(0, 0, 12);
+		pig("Hamlet", at);
+		command("fill ~-3 ~ ~9 ~3 ~5 ~9 stone");
+		waitUntil(mc -> !mc.level.getBlockState(BlockPos.containing(start.add(0, 0, 9))).isAir(), "the wall");
+		follow("Hamlet");
+		CameraPose pose = camera();
+		double off = offCentre("Hamlet");
+		command("fill ~-3 ~ ~9 ~3 ~5 ~9 air");
+		double wall = Math.floor(start.z) + 10;
+		check(pose.pos().z() > wall, "in front of the wall at " + wall + ", was " + pose);
+		check(off < 0.5, "still in the middle, off by " + off);
+	}
+
+	private void zoneEdgeBringsTheCameraCloser() {
+		viewFar();
+		double edge = Math.floor(far.z) - 24;
+		pig("Hamlet", new Vec3(far.x, far.y, edge + 2));
+		follow("Hamlet");
+		context.waitTicks(10);
+		check(camera().pos().z() >= edge, "inside the edge " + edge + ", was " + camera());
+		check(offCentre("Hamlet") < 0.5, "still in the middle, off by " + offCentre("Hamlet"));
+		check(context.computeOnClient(mc -> GhostView.get().state().viewing().isPresent()), "still viewing");
+	}
+
+	private void lostTargetHoldsTheShot() {
+		pig("Hamlet", start.add(0, 0, 12));
+		follow("Hamlet");
+		context.waitTicks(5);
+		command("kill @e[type=pig]");
+		waitUntil(mc -> CameraRig.get().targetLost(), "lost when dead");
+		CameraPose shot = camera();
+		check(context.computeOnClient(mc -> entity(mc, "Hamlet").isPresent()), "before it is gone");
+		context.waitTicks(40);
+		check(context.computeOnClient(mc -> entity(mc, "Hamlet").isEmpty()), "the pig is gone");
+		turnMouse();
+		check(lost(), "still lost");
+		check(camera().equals(shot), "held at " + shot + ", was " + camera());
+		check(targetName().equals("Hamlet"), "still known, was " + targetName());
+		context.getInput().holdKeyFor(o -> o.keyUp, 3);
+		check(targetName().equals("nobody") && !lost(), "moving returns to freecam");
+	}
+
+	private void lostLookAtCanStillTurn() {
+		pig("Hamlet", start.add(0, 0, 12));
+		follow("Hamlet");
+		mode(FollowMode.LOOK_AT);
+		context.waitTicks(20);
+		command("kill @e[type=pig]");
+		waitUntil(mc -> CameraRig.get().targetLost(), "lost");
+		CameraPose shot = camera();
+		turnMouse();
+		context.getInput().holdKeyFor(o -> o.keyJump, 5);
+		check(Math.abs(camera().yaw() - shot.yaw()) > 5, "turned from " + shot + ", was " + camera());
+		check(camera().pos().y() > shot.pos().y() + 0.5, "flew up from " + shot + ", was " + camera());
+		check(targetName().equals("Hamlet"), "still waiting for it, was " + targetName());
+	}
+
+	private void targetOutsideTheZoneIsLost() {
+		viewFar();
+		double edge = Math.floor(far.z) + 24;
+		Vec3 inside = new Vec3(far.x, far.y, edge - 1);
+		pig("Hamlet", inside);
+		follow("Hamlet");
+		context.waitTicks(10);
+		check(!lost(), "in the zone");
+		movePig("Hamlet", inside.add(0, 0, 2));
+		waitUntil(mc -> CameraRig.get().targetLost(), "lost outside");
+		check(context.computeOnClient(mc -> Targets.mobs("").isEmpty()), "not offered either");
+		context.waitTicks(3);
+		CameraPose shot = camera();
+		context.waitTicks(10);
+		check(camera().equals(shot), "held at " + shot + ", was " + camera());
+		movePig("Hamlet", inside);
+		waitUntil(mc -> !CameraRig.get().targetLost(), "found again");
+		// The server still sends what is above the zone.
+		movePig("Hamlet", new Vec3(inside.x, 102, inside.z));
+		waitUntil(mc -> CameraRig.get().targetLost(), "lost above");
+		check(context.computeOnClient(mc -> entity(mc, "Hamlet").isPresent()), "though the client knows it");
+	}
+
+	private void respawnedPlayerIsFollowedAgain() {
+		join("alice", start.add(0, 0, 6));
+		follow("alice");
+		context.waitTicks(3);
+		command("kill alice");
+		waitUntil(mc -> CameraRig.get().targetLost(), "lost when dead");
+		Entity old = context.computeOnClient(mc -> CameraRig.get().target().orElseThrow());
+		world.getServer().runOnServer(s -> {
+			ServerPlayer dead = s.getPlayerList().getPlayerByName("alice");
+			dead.connection.player = s.getPlayerList().respawn(dead, false, Entity.RemovalReason.KILLED);
+		});
+		waitUntil(mc -> !CameraRig.get().targetLost(), "found again");
+		context.waitTicks(40);
+		check(context.computeOnClient(mc -> CameraRig.get().target().orElseThrow() != old), "the new entity");
+		check(targetName().equals("alice"), "alice, was " + targetName());
+		double distance = distance(camera().pos(), eyes("alice"));
+		check(distance < CHASE + 0.05, "at her, was " + distance + " away");
+	}
+
+	private void followSendsTheTargetId() {
+		viewFar();
+		pig("Hamlet", far);
+		int id = context.computeOnClient(mc -> entity(mc, "Hamlet").orElseThrow().getId());
+		context.runOnClient(mc -> PacketProbe.clear());
+		follow("Hamlet");
+		context.waitTicks(5);
+		var sent = PacketProbe.lastCameraUpdate().orElseThrow().followEntityId();
+		check(sent.isPresent() && sent.getAsInt() == id, "id " + id + ", was " + sent);
+		context.getInput().holdKeyFor(o -> o.keyJump, 5);
+		context.waitTicks(3);
+		check(PacketProbe.lastCameraUpdate().orElseThrow().followEntityId().isEmpty(), "none in freecam");
+	}
+
+	private void otherPlacesEndFollowing() {
+		pig("Hamlet", start.add(0, 0, 12));
+		follow("Hamlet");
+		context.runOnClient(mc -> CameraRig.get().enterZone(GhostView.get().state().zones().getFirst()));
+		check(targetName().equals("nobody"), "entering a zone ends following, was " + targetName());
+		waitUntil(mc -> GhostView.get().state().viewing().isPresent(), "viewing far");
+		context.runOnClient(mc -> CameraRig.get().turnOff());
+		waitUntil(mc -> entity(mc, "Hamlet").isPresent(), "Hamlet back in sight");
+		follow("Hamlet");
+		context.runOnClient(mc -> CameraRig.get().turnOff());
+		check(targetName().equals("nobody"), "the camera off ends following, was " + targetName());
+	}
+}

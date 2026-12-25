@@ -12,6 +12,7 @@ import ghostcam.net.CameraUpdatePayload;
 import ghostcam.net.ViewGrantedPayload;
 import ghostcam.net.ViewRevokedPayload;
 import ghostcam.net.ZoneListPayload;
+import java.util.Optional;
 import java.util.OptionalInt;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayConnectionEvents;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking;
@@ -80,19 +81,38 @@ public final class GhostView {
 		update.ifPresent(u -> {
 			CameraPose pose = u instanceof ViewState.Update.Active(CameraPose p) ? p : rig.pose();
 			ClientPlayNetworking.send(new CameraUpdatePayload(u instanceof ViewState.Update.Active, pose.pos().x(), pose.pos().y(), pose.pos().z(),
-					pose.yaw(), pose.pitch(), dimension, OptionalInt.empty(), AudioMode.CAMERA));
+					pose.yaw(), pose.pitch(), dimension, followed(rig), AudioMode.CAMERA));
 		});
+	}
+
+	private static OptionalInt followed(CameraRig rig) {
+		return rig.targetLost() ? OptionalInt.empty() : rig.target().map(t -> OptionalInt.of(t.getId())).orElse(OptionalInt.empty());
 	}
 
 	/** Where a camera move ends: a view shows nothing outside its zone, except what the body's own surroundings cover. */
 	public Pos limit(Pos from, Pos to) {
-		var zone = state.viewing();
-		LocalPlayer body = Minecraft.getInstance().player;
+		return edge(from, to).map(zone -> ZoneBounds.slide(zone.boxes(), from, to)).orElse(to);
+	}
+
+	/** How far a straight line gets before it would end a camera move. */
+	public double reach(Pos from, Pos to) {
+		return edge(from, to).map(zone -> ZoneBounds.reach(zone.boxes(), from, to)).orElse(Double.POSITIVE_INFINITY);
+	}
+
+	/** Whether there is something to see at a place: everywhere the client knows, unless a zone is viewed. */
+	public boolean covers(Pos pos) {
+		return state.viewing().map(zone -> zone.contains(pos) || nearBody(pos)).orElse(true);
+	}
+
+	/** The zone that a camera move must stay in, if any. */
+	private Optional<ZoneInfo> edge(Pos from, Pos to) {
 		// From outside, it has just jumped elsewhere and the server does not know yet.
-		if (zone.isEmpty() || !zone.get().contains(from) || body == null || near(body.getX(), body.getZ(), to.x(), to.z())) {
-			return to;
-		}
-		return ZoneBounds.slide(zone.get().boxes(), from, to);
+		return state.viewing().filter(zone -> zone.contains(from) && !nearBody(to));
+	}
+
+	private boolean nearBody(Pos pos) {
+		LocalPlayer body = Minecraft.getInstance().player;
+		return body == null || near(body.getX(), body.getZ(), pos.x(), pos.z());
 	}
 
 	private boolean safeFor(LocalPlayer body, ZoneInfo zone, Pos camera) {

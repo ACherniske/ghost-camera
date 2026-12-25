@@ -1,7 +1,10 @@
 package ghostcam.client.camera;
 
 import com.mojang.blaze3d.platform.InputConstants;
+import ghostcam.client.target.Targets;
 import ghostcam.client.ui.PickerScreen;
+import java.util.HashSet;
+import java.util.Set;
 import net.fabricmc.fabric.api.client.keymapping.v1.KeyMappingHelper;
 import net.minecraft.client.KeyMapping;
 import net.minecraft.client.Minecraft;
@@ -17,7 +20,17 @@ public final class Keys {
 	public static final KeyMapping PICKER = KeyMappingHelper.registerKeyMapping(
 			new KeyMapping("key.ghostcam.picker", InputConstants.KEY_J, CATEGORY));
 
-	private static boolean toggleWasDown;
+	public static final KeyMapping NEXT_TARGET = KeyMappingHelper.registerKeyMapping(
+			new KeyMapping("key.ghostcam.next_target", InputConstants.KEY_RBRACKET, CATEGORY));
+
+	public static final KeyMapping PREVIOUS_TARGET = KeyMappingHelper.registerKeyMapping(
+			new KeyMapping("key.ghostcam.previous_target", InputConstants.KEY_LBRACKET, CATEGORY));
+
+	public static final KeyMapping FOLLOW_MODE = KeyMappingHelper.registerKeyMapping(
+			new KeyMapping("key.ghostcam.follow_mode", InputConstants.KEY_B, CATEGORY));
+
+	/** The keys that were down at the last tick. */
+	private static final Set<KeyMapping> HELD = new HashSet<>();
 
 	private Keys() {
 	}
@@ -28,28 +41,35 @@ public final class Keys {
 
 	/** Once per client tick, after Minecraft handled its own keys. */
 	public static void tick() {
-		boolean pressed = false;
-		while (TOGGLE.consumeClick()) {
-			pressed = true;
-		}
-		// A held key repeats, and every repeat counts as a press.
-		boolean newPress = pressed && !toggleWasDown;
-		toggleWasDown = TOGGLE.isDown();
-		if (newPress) {
-			CameraRig rig = CameraRig.get();
+		CameraRig rig = CameraRig.get();
+		if (pressed(TOGGLE)) {
 			if (rig.active()) {
 				rig.turnOff();
 			} else {
 				rig.turnOn();
 			}
 		}
-		boolean picker = false;
-		while (PICKER.consumeClick()) {
-			picker = true;
+		if (pressed(PICKER)) {
+			Minecraft.getInstance().gui.setScreen(new PickerScreen());
 		}
-		Minecraft minecraft = Minecraft.getInstance();
-		if (picker) {
-			minecraft.gui.setScreen(new PickerScreen());
+		if (pressed(NEXT_TARGET)) {
+			Targets.next();
 		}
+		if (pressed(PREVIOUS_TARGET)) {
+			Targets.previous();
+		}
+		if (pressed(FOLLOW_MODE)) {
+			rig.nextMode();
+		}
+	}
+
+	/** Whether the key went down since the last tick. A held key repeats, and every repeat counts as a press. */
+	private static boolean pressed(KeyMapping key) {
+		boolean clicked = false;
+		while (key.consumeClick()) {
+			clicked = true;
+		}
+		boolean wasDown = key.isDown() ? !HELD.add(key) : HELD.remove(key);
+		return clicked && !wasDown;
 	}
 }

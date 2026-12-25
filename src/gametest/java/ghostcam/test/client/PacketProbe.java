@@ -2,6 +2,7 @@ package ghostcam.test.client;
 
 import ghostcam.net.CameraUpdatePayload;
 import java.util.List;
+import java.util.Optional;
 import java.util.concurrent.CopyOnWriteArrayList;
 import net.minecraft.network.protocol.Packet;
 import net.minecraft.network.protocol.common.ServerboundCustomPayloadPacket;
@@ -33,6 +34,12 @@ public final class PacketProbe {
 
 	static long cameraUpdates() {
 		return SENT.stream().filter(p -> p instanceof ServerboundCustomPayloadPacket c && c.payload() instanceof CameraUpdatePayload).count();
+	}
+
+	/** The last camera update sent, if any. */
+	static Optional<CameraUpdatePayload> lastCameraUpdate() {
+		return SENT.stream().filter(p -> p instanceof ServerboundCustomPayloadPacket c && c.payload() instanceof CameraUpdatePayload)
+				.map(p -> (CameraUpdatePayload) ((ServerboundCustomPayloadPacket) p).payload()).reduce((first, second) -> second);
 	}
 
 	/** The sent starts and stops of sprinting, in order. */

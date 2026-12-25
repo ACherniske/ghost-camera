@@ -7,7 +7,7 @@
 	"entrypoints": {
 		"main": ["ghostcam.test.TestServerSetup"],
 		"fabric-gametest": ["ghostcam.test.HarnessGameTests", "ghostcam.test.ChunkViewGameTests", "ghostcam.test.EntityGameTests", "ghostcam.test.BroadcastGameTests", "ghostcam.test.SafetyGameTests", "ghostcam.test.LifecycleGameTests", "ghostcam.test.CommandGameTests", "ghostcam.test.ZoneInfoGameTests"],
-		"fabric-client-gametest": ["ghostcam.test.client.CameraClientTests", "ghostcam.test.client.InputClientTests", "ghostcam.test.client.BodyClientTests", "ghostcam.test.client.ViewClientTests", "ghostcam.test.client.PickerClientTests", "ghostcam.test.client.JukeboxClientTests"]
+		"fabric-client-gametest": ["ghostcam.test.client.CameraClientTests", "ghostcam.test.client.InputClientTests", "ghostcam.test.client.BodyClientTests", "ghostcam.test.client.ViewClientTests", "ghostcam.test.client.PickerClientTests", "ghostcam.test.client.JukeboxClientTests", "ghostcam.test.client.FollowClientTests"]
 	},
 	"mixins": [
 		"ghostcam-test.mixins.json",

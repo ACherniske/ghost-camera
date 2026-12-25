@@ -10,7 +10,7 @@ import org.joml.Vector2i;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
 
-/** The mouse turns the camera while it is on, and the wheel sets its speed. */
+/** The mouse turns the camera while it is on, and the wheel sets its speed or distance. */
 @Mixin(MouseHandler.class)
 abstract class MouseHandlerMixin {
 	@WrapOperation(method = "turnPlayer", at = @At(value = "INVOKE", target = "Lnet/minecraft/client/player/LocalPlayer;turn(DD)V"))
@@ -25,13 +25,13 @@ abstract class MouseHandlerMixin {
 
 	/** Minecraft does nothing more with a wheel that has not moved a full notch. */
 	@WrapOperation(method = "onScroll", at = @At(value = "INVOKE", target = "Lnet/minecraft/client/ScrollWheelHandler;onMouseScroll(DD)Lorg/joml/Vector2i;"))
-	private Vector2i ghostcam$changeSpeed(ScrollWheelHandler handler, double x, double y, Operation<Vector2i> original) {
+	private Vector2i ghostcam$wheel(ScrollWheelHandler handler, double x, double y, Operation<Vector2i> original) {
 		Vector2i notches = original.call(handler, x, y);
 		CameraRig rig = CameraRig.get();
 		if (!rig.active()) {
 			return notches;
 		}
-		rig.changeSpeed(notches.y == 0 ? -notches.x : notches.y);
+		rig.wheel(notches.y == 0 ? -notches.x : notches.y);
 		return new Vector2i();
 	}
 }

@@ -14,8 +14,6 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 /** Takes the picture from the rig while it is on. */
 @Mixin(Camera.class)
 abstract class CameraMixin {
-	private static final double TICKS_PER_SECOND = 20;
-
 	@Shadow
 	private boolean detached;
 
@@ -27,7 +25,7 @@ abstract class CameraMixin {
 
 	@Inject(method = "update", at = @At("HEAD"))
 	private void ghostcam$frame(DeltaTracker deltaTracker, CallbackInfo ci) {
-		CameraRig.get().frame(deltaTracker.getRealtimeDeltaTicks() / TICKS_PER_SECOND);
+		CameraRig.get().frame(deltaTracker);
 	}
 
 	/** Minecraft eases towards the camera entity's eye height. Kept at the body's, so the view does not rise from the feet afterwards. */

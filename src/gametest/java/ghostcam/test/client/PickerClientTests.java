@@ -61,6 +61,9 @@ public class PickerClientTests implements FabricClientGameTest {
 			int z = block(far.z);
 			command("forceload add %d %d %d %d".formatted(x - 40, z - 40, x + 40, z + 40));
 			command("fill %1$d -64 %2$d %1$d %3$d %2$d air".formatted(block(pit.x), block(pit.z), block(start.y) - 1));
+			// Mobs are rows too.
+			command("gamerule spawn_mobs false");
+			command("kill @e[type=!player]");
 			config(ServerConfig.defaults());
 			makeZone("far", Level.OVERWORLD, far, 24, -64, 100);
 			makeZone("near", Level.OVERWORLD, start, 8, -64, 100);

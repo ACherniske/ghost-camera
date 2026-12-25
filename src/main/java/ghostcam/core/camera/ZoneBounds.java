@@ -34,6 +34,33 @@ public final class ZoneBounds {
 		return at;
 	}
 
+	/** How far one gets from {@code from} straight towards {@code to} without leaving the zone: 0 from outside. */
+	public static double reach(List<Box3i> boxes, Pos from, Pos to) {
+		double dx = to.x() - from.x();
+		double dy = to.y() - from.y();
+		double dz = to.z() - from.z();
+		double length = Math.sqrt(dx * dx + dy * dy + dz * dz);
+		double reached = 0;
+		// Looks just past each face for a touching box.
+		for (double at = 0; at < length; at = reached + INSET) {
+			double part = at / length;
+			var box = holding(boxes, new Pos(from.x() + dx * part, from.y() + dy * part, from.z() + dz * part));
+			if (box == null) {
+				return reached;
+			}
+			double exit = Math.min(exit(from.x(), dx, box.minX(), box.maxX()), Math.min(
+					exit(from.y(), dy, box.minY(), box.maxY()), exit(from.z(), dz, box.minZ(), box.maxZ())));
+			// Rounding must not keep it at the same face.
+			reached = Math.max(at, exit * length);
+		}
+		return length;
+	}
+
+	/** The part of the way after which a coordinate leaves its side of the box. */
+	private static double exit(double from, double d, int min, int max) {
+		return d == 0 ? Double.POSITIVE_INFINITY : ((d > 0 ? max + 1 : min) - from) / d;
+	}
+
 	private static Pos walk(List<Box3i> boxes, Pos at, double dx, double dy, double dz) {
 		var whole = new Pos(at.x() + dx, at.y() + dy, at.z() + dz);
 		if (holding(boxes, whole) != null) {

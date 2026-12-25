@@ -82,4 +82,33 @@ class ZoneBoundsTest {
 			assertTrue(end.x() < 20, () -> "jumped the gap from " + from + " to " + to);
 		}
 	}
+
+	@Test
+	void reachIsTheWholeWayInside() {
+		assertEquals(5, ZoneBounds.reach(List.of(BOX), new Pos(1, 1, 1), new Pos(4, 1, 5)), 1e-9);
+	}
+
+	@Test
+	void reachEndsAtTheFace() {
+		assertEquals(5, ZoneBounds.reach(List.of(BOX), new Pos(5, 5, 5), new Pos(20, 5, 5)), 1e-9);
+		assertEquals(5, ZoneBounds.reach(List.of(BOX), new Pos(5, 5, 5), new Pos(5, -20, 5)), 1e-9);
+		assertEquals(5 * Math.sqrt(2), ZoneBounds.reach(List.of(BOX), new Pos(5, 5, 5), new Pos(15, 5, 15)), 1e-9);
+	}
+
+	@Test
+	void reachCrossesIntoATouchingBox() {
+		var boxes = List.of(BOX, Box3i.of(10, 0, 0, 14, 9, 9), Box3i.of(17, 0, 0, 30, 9, 9));
+		assertEquals(8, ZoneBounds.reach(boxes, new Pos(2, 5, 5), new Pos(10, 5, 5)), 1e-9);
+		assertEquals(13, ZoneBounds.reach(boxes, new Pos(2, 5, 5), new Pos(25, 5, 5)), 1e-9, "stops at the gap");
+	}
+
+	@Test
+	void reachFromOutsideIsNothing() {
+		assertEquals(0, ZoneBounds.reach(List.of(BOX), new Pos(-1, 5, 5), new Pos(5, 5, 5)));
+	}
+
+	@Test
+	void reachWithoutDistanceIsNothing() {
+		assertEquals(0, ZoneBounds.reach(List.of(BOX), new Pos(5, 5, 5), new Pos(5, 5, 5)));
+	}
 }
