@@ -1,7 +1,15 @@
 package ghostcam.test.client;
 
+import java.util.List;
+import net.minecraft.world.entity.EntityType;
+import net.minecraft.world.phys.Vec3;
+
 /** What the last drawn frame held. Minecraft empties its lists after drawing, so the probe mixins copy them here. */
 public final class FrameProbe {
+	public record Drawn(EntityType<?> type, Vec3 at) {
+	}
+
+	public static List<Drawn> entities = List.of();
 	public static boolean ownBodyDrawn;
 	public static boolean handsReady;
 	public static boolean outlinesOn;

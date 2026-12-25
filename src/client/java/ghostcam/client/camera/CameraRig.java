@@ -29,6 +29,8 @@ public final class CameraRig {
 	/** Degrees per unit of mouse movement, as Minecraft turns a player. */
 	private static final double TURN = 0.15;
 	private static final double TICKS_PER_SECOND = 20;
+	/** Seconds in which the eyes of a sneaking target cover about 63% of the way: Minecraft halves the rest every tick. */
+	private static final double SNEAK_EASE = 0.07;
 	private static final FollowMode[] MODES = FollowMode.values();
 
 	/** How high above the ground a zone is entered. */
@@ -52,6 +54,8 @@ public final class CameraRig {
 	private boolean targetLost;
 	/** Whether the movement keys are still held from before the current follow shot, and so do not end it. */
 	private boolean stillFlying;
+	/** The target's eye height, eased in first person. Negative before the first frame of a target. */
+	private double eyeHeight;
 
 	private CameraRig() {
 	}
@@ -171,6 +175,7 @@ public final class CameraRig {
 		follow.reset();
 		target = entity;
 		targetLost = false;
+		eyeHeight = -1;
 		stillFlying = true;
 	}
 
@@ -188,6 +193,12 @@ public final class CameraRig {
 	/** Whether the target is dead, gone or outside the zone, so that the shot is held. */
 	public boolean targetLost() {
 		return targetLost;
+	}
+
+	/** Whether the camera sits in this entity's head, so that drawing it would fill the picture. */
+	public boolean inHeadOf(Entity entity) {
+		// One that left the zone alive has left the camera behind.
+		return entity == target && mode == FollowMode.FIRST_PERSON && !(targetLost && entity.isAlive());
 	}
 
 	/** How a target is followed. It stays the same from one target to the next. */
@@ -259,7 +270,9 @@ public final class CameraRig {
 		}
 		// The same spot between two ticks as Minecraft draws it at.
 		float partialTick = time.getGameTimeDeltaPartialTick(!level.tickRateManager().isEntityFrozen(now));
-		var eyes = now.getEyePosition(partialTick);
+		double height = now.getEyeHeight();
+		eyeHeight = mode == FollowMode.FIRST_PERSON && eyeHeight >= 0 ? height + (eyeHeight - height) * Math.exp(-seconds / SNEAK_EASE) : height;
+		var eyes = now.getEyePosition(partialTick).add(0, eyeHeight - height, 0);
 		pose = follow.frame(mode, pose, new Follow.Target(new Pos(eyes.x, eyes.y, eyes.z), now.getViewYRot(partialTick), now.getViewXRot(partialTick)),
 				seconds, (from, to) -> clearDistance(now, from, to));
 	}

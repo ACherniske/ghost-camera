@@ -39,6 +39,7 @@ import net.minecraft.server.network.CommonListenerCookie;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.Mob;
+import net.minecraft.world.entity.Pose;
 import net.minecraft.world.level.GameType;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.phys.Vec3;
@@ -100,6 +101,11 @@ public class FollowClientTests implements FabricClientGameTest {
 			kit.test("respawnedPlayerIsFollowedAgain", this::respawnedPlayerIsFollowedAgain, this::reset);
 			kit.test("followSendsTheTargetId", this::followSendsTheTargetId, this::reset);
 			kit.test("otherPlacesEndFollowing", this::otherPlacesEndFollowing, this::reset);
+			kit.test("targetIsNotDrawnInFirstPerson", this::targetIsNotDrawnInFirstPerson, this::reset);
+			kit.test("otherModesDrawTheTarget", this::otherModesDrawTheTarget, this::reset);
+			kit.test("targetThatLeftTheZoneIsDrawn", this::targetThatLeftTheZoneIsDrawn, this::reset);
+			kit.test("newTargetInFirstPersonIsAtItsEyes", this::newTargetInFirstPersonIsAtItsEyes, this::reset);
+			kit.test("sneakingTargetLowersTheCamera", this::sneakingTargetLowersTheCamera, this::reset);
 		});
 		kit.finish();
 	}
@@ -638,5 +644,88 @@ public class FollowClientTests implements FabricClientGameTest {
 		follow("Hamlet");
 		context.runOnClient(mc -> CameraRig.get().turnOff());
 		check(targetName().equals("nobody"), "the camera off ends following, was " + targetName());
+	}
+
+	/** Whether the last frame held it. */
+	private boolean drawn(String name) {
+		return context.computeOnClient(mc -> {
+			Entity entity = entity(mc, name).orElseThrow();
+			return FrameProbe.entities.stream().anyMatch(d -> d.type() == entity.getType() && d.at().distanceTo(entity.position()) < 0.5);
+		});
+	}
+
+	private void targetIsNotDrawnInFirstPerson() {
+		pig("Hamlet", start.add(0, 0, 12));
+		pig("Othello", start.add(0, 0, 18));
+		follow("Hamlet");
+		mode(FollowMode.FIRST_PERSON);
+		context.waitTicks(3);
+		check(!drawn("Hamlet"), "no pig around the camera");
+		check(drawn("Othello"), "the other pig is drawn");
+		command("kill @e[type=pig,name=Hamlet]");
+		waitUntil(mc -> CameraRig.get().targetLost(), "lost when dead");
+		context.waitTick();
+		check(!drawn("Hamlet"), "nor a dead one");
+		join("alice", start.add(0, 0, 6));
+		follow("alice");
+		check(!drawn("alice"), "no player around the camera");
+	}
+
+	private void otherModesDrawTheTarget() {
+		pig("Hamlet", start.add(0, 0, 12));
+		follow("Hamlet");
+		for (FollowMode mode : List.of(FollowMode.CHASE, FollowMode.ORBIT, FollowMode.LOOK_AT)) {
+			mode(mode);
+			context.waitTicks(3);
+			check(drawn("Hamlet"), "drawn in " + mode);
+		}
+		mode(FollowMode.FIRST_PERSON);
+		context.waitTicks(3);
+		context.getInput().holdKeyFor(o -> o.keyDown, 10);
+		context.waitTicks(3);
+		check(targetName().equals("nobody") && drawn("Hamlet"), "drawn in freecam again");
+	}
+
+	/** The camera stays behind at the edge, so the target is no longer around it. */
+	private void targetThatLeftTheZoneIsDrawn() {
+		viewFar();
+		Vec3 top = new Vec3(far.x, 99, far.z);
+		pig("Hamlet", top);
+		follow("Hamlet");
+		mode(FollowMode.FIRST_PERSON);
+		context.waitTicks(3);
+		check(!drawn("Hamlet"), "not drawn in the zone");
+		movePig("Hamlet", top.add(0, 3, 10));
+		waitUntil(mc -> CameraRig.get().targetLost(), "lost above");
+		context.waitTicks(10);
+		check(drawn("Hamlet"), "seen from the edge, camera " + camera());
+	}
+
+	/** The eased eye height belongs to one target. */
+	private void newTargetInFirstPersonIsAtItsEyes() {
+		join("alice", start.add(0, 0, 6));
+		pig("Hamlet", start.add(0, 0, 12));
+		follow("alice");
+		mode(FollowMode.FIRST_PERSON);
+		context.waitTicks(3);
+		context.runOnClient(mc -> CameraRig.get().follow(entity(mc, "Hamlet").orElseThrow()));
+		context.waitTick();
+		check(Math.abs(camera().pos().y() - eyes("Hamlet").y) < SAME, "at the pig's eyes " + eyes("Hamlet") + " at once, was " + camera());
+	}
+
+	private void sneakingTargetLowersTheCamera() {
+		join("alice", start.add(0, 0, 6));
+		follow("alice");
+		mode(FollowMode.FIRST_PERSON);
+		context.waitTicks(3);
+		double standing = camera().pos().y();
+		check(Math.abs(standing - eyes("alice").y) < SAME, "at her eyes, was " + camera());
+		world.getServer().runOnServer(s -> s.getPlayerList().getPlayerByName("alice").setPose(Pose.CROUCHING));
+		waitUntil(mc -> CameraRig.get().pose().pos().y() < standing - SAME, "lower");
+		double sinking = camera().pos().y();
+		context.waitTicks(20);
+		double sneaking = camera().pos().y();
+		check(Math.abs(sneaking - eyes("alice").y) < 0.01 && sneaking < standing - 0.3, "at her sneaking eyes, was " + sneaking + " from " + standing);
+		check(sinking > sneaking + 0.02, "sinks and does not jump, was at " + sinking + " between " + standing + " and " + sneaking);
 	}
 }
