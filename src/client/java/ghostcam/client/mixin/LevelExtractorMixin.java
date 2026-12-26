@@ -38,7 +38,7 @@ abstract class LevelExtractorMixin {
 			// reset() keeps these from the last frame.
 			state.nauseaEffectIntensity = 0;
 			state.portalEffectIntensity = 0;
-			state.isOnFire = false;
+			state.isOnFire = CameraRig.get().inBurningHead();
 			state.isEyeInWater = false;
 			state.isUnderWater = false;
 			CameraRig.get().extractHands(deltaTracker, state);

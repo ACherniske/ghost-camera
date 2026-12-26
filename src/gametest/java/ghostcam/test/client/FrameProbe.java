@@ -27,6 +27,8 @@ public final class FrameProbe {
 	public static boolean mapKnown;
 	/** Fire or water over the whole picture. */
 	public static boolean bodyOverlay;
+	/** Whether flames were drawn over the picture. */
+	public static boolean fireDrawn;
 	public static List<Drawn> entities = List.of();
 	public static boolean ownBodyDrawn;
 	public static boolean handsReady;

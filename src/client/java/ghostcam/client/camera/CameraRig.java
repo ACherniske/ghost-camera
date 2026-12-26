@@ -460,6 +460,11 @@ public final class CameraRig {
 		return entity == target && mode == FollowMode.FIRST_PERSON && !(targetLost && entity.isAlive());
 	}
 
+	/** Whether the camera looks out through flames. */
+	public boolean inBurningHead() {
+		return target != null && inHeadOf(target) && target.isAlive() && target.isOnFire();
+	}
+
 	/** Whether the camera is inside the player's own body, as when it was just turned on. Drawing it would fill the picture. */
 	public boolean inOwnBody() {
 		LocalPlayer body = Minecraft.getInstance().player;

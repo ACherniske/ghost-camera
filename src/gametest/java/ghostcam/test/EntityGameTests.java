@@ -1,5 +1,10 @@
 package ghostcam.test;
 
+import net.minecraft.core.component.DataComponents;
+import net.minecraft.network.protocol.game.ClientboundMapItemDataPacket;
+import net.minecraft.world.InteractionHand;
+import net.minecraft.world.level.saveddata.maps.MapId;
+import net.minecraft.world.level.saveddata.maps.MapItemSavedData;
 import static ghostcam.test.GhostTestKit.centerX;
 import static ghostcam.test.GhostTestKit.centerY;
 import static ghostcam.test.GhostTestKit.centerZ;
@@ -512,6 +517,46 @@ public class EntityGameTests {
 
 	private static List<TargetInfoPayload> infos(ServerPlayer player) {
 		return GhostTestKit.RecordingSink.INSTANCE.sentTo(player, TargetInfoPayload.class);
+	}
+
+	/** Minecraft sends the picture of a map only to who holds it. */
+	@GameTest(maxTicks = LOAD_TICKS)
+	public void mapOfTheFollowedPlayerIsSent(GameTestHelper helper) {
+		GhostSessions sessions = GhostTestKit.sessions(helper);
+		Zone zone = GhostTestKit.zoneOverTest(helper, new Access.Everyone());
+		ServerPlayer player = TestPlayers.survivalAt(helper, cameraOf(zone).add(BODY_OFFSET, 0, 0));
+		ServerPlayer runner = TestPlayers.survivalAt(helper, cameraOf(zone));
+		PacketCapture capture = PacketCapture.of(player);
+		ServerLevel level = helper.getLevel();
+		MapId id = level.getFreeMapId();
+		// A locked one, which does not change by itself.
+		MapItemSavedData map = MapItemSavedData.createFresh(0, 0, (byte) 0, false, false, level.dimension()).locked();
+		level.setMapData(id, map);
+		ItemStack stack = new ItemStack(Items.FILLED_MAP);
+		stack.set(DataComponents.MAP_ID, id);
+		runner.setItemInHand(InteractionHand.OFF_HAND, stack);
+		helper.startSequence()
+				.thenExecute(() -> follow(sessions, player, zone, OptionalInt.of(runner.getId())))
+				.thenIdle(12)
+				.thenExecute(() -> helper.assertValueEqual(pictures(capture, id), 1L, "sent once"))
+				.thenIdle(20)
+				.thenExecute(() -> {
+					helper.assertValueEqual(pictures(capture, id), 0L, "not again while it is the same");
+					map.setColor(5, 6, (byte) 34);
+				})
+				.thenIdle(12)
+				.thenExecute(() -> {
+					helper.assertValueEqual(pictures(capture, id), 1L, "sent when it has changed");
+					follow(sessions, player, zone, OptionalInt.empty());
+					map.setColor(7, 6, (byte) 34);
+				})
+				.thenIdle(12)
+				.thenExecute(() -> helper.assertValueEqual(pictures(capture, id), 0L, "nothing once nobody is followed"))
+				.thenSucceed();
+	}
+
+	private static long pictures(PacketCapture capture, MapId id) {
+		return capture.ofType(ClientboundMapItemDataPacket.class).stream().filter(p -> p.mapId().equals(id) && p.colorPatch().isPresent()).count();
 	}
 
 	/** A caption for a big kill and an advancement of the followed player, and of nobody else. */

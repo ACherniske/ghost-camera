@@ -7,6 +7,7 @@ import java.util.List;
 import net.minecraft.client.DeltaTracker;
 import net.minecraft.client.renderer.GameRenderer;
 import net.minecraft.resources.Identifier;
+import net.minecraft.world.level.GameType;
 import org.spongepowered.asm.mixin.Final;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
@@ -30,5 +31,11 @@ abstract class GameRendererMixin {
 	@ModifyExpressionValue(method = "renderItemInHand", at = @At(value = "INVOKE", target = "Lnet/minecraft/client/CameraType;isFirstPerson()Z"))
 	private boolean ghostcam$drawTargetHands(boolean firstPerson) {
 		return firstPerson || CameraRig.get().active();
+	}
+
+	/** Nor does the body's game mode: Minecraft draws no hands for a spectator. */
+	@ModifyExpressionValue(method = "renderItemInHand", at = @At(value = "INVOKE", target = "Lnet/minecraft/client/multiplayer/MultiPlayerGameMode;getPlayerMode()Lnet/minecraft/world/level/GameType;"))
+	private GameType ghostcam$drawForSpectators(GameType mode) {
+		return CameraRig.get().active() ? GameType.SURVIVAL : mode;
 	}
 }
