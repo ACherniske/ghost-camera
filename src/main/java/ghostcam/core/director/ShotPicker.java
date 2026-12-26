@@ -18,29 +18,31 @@ import org.jspecify.annotations.Nullable;
 /** Decides when the automatic camera cuts, and to what. */
 public final class ShotPicker {
 	/** No shot is shorter, unless it is spoiled. */
-	static final double SHORTEST = 2;
+	static final double SHORTEST = 3;
 	/** How long a spoiled shot is kept: a pillar that passes by is no reason to cut. */
-	static final double SPOILED = 0.7;
-	/** The same for a ruined one: just not for a single frame. */
-	static final double RUINED = 0.2;
+	static final double SPOILED = 1;
+	/** Seconds until something else is tried again where only the eyes have room. */
+	static final double RETRY = 1;
 	/** Seconds between two hunter shots. */
 	static final double HUNTER_PAUSE = 25;
 	/** Seconds between two first person shots: in and out of the eyes again and again, nobody knows where they are. */
-	static final double EYES_PAUSE = 12;
+	static final double EYES_PAUSE = 20;
 	/** A surprise is over soon, so it need not wait as long; and it is one only if it is rare. */
 	static final double SURPRISE_WAIT = 1;
 	static final double SURPRISE_PAUSE = 20;
+	/** Seconds in the eyes after which the mob's are a change. */
+	static final double LONG_IN_THE_EYES = 8;
 	/** Seconds between two shots that draw attention to the camera. */
-	static final double SHOWY_PAUSE = 25;
+	static final double SHOWY_PAUSE = 45;
 	static final double CRANE_PAUSE = 30;
 	/** Seconds of loose shots between two sequences. */
 	private static final double LOOSE = 12;
 	private static final double SURPRISE_MIN = 2.5;
 	private static final double SURPRISE_MAX = 4;
-	private static final double CALM_MIN = 5;
-	private static final double CALM_MAX = 9;
-	private static final double DANGER_MIN = 2.5;
-	private static final double DANGER_MAX = 4.5;
+	private static final double CALM_MIN = 7;
+	private static final double CALM_MAX = 11;
+	private static final double DANGER_MIN = 4;
+	private static final double DANGER_MAX = 7;
 	/** Slower than this, a target stands about; faster, a shot from the side moves along with it. */
 	private static final double MOVING = 1;
 	private static final double WALKING = 3;
@@ -66,9 +68,10 @@ public final class ShotPicker {
 	private final boolean sequences;
 	private @Nullable Shot shot;
 	private double since;
+	/** When it was cut to; {@link #since} is later if it was shown again. */
+	private double began;
 	private boolean inDanger;
 	private double fineAt;
-	private double bearableAt;
 	/** When the last shot of each kind was over. */
 	private final Map<Kind, Double> ended = new EnumMap<>(Kind.class);
 	/** What is left of the current sequence. */
@@ -103,29 +106,40 @@ public final class ShotPicker {
 		return step(now, seconds, s -> true);
 	}
 
-	/** The shot to show at this time. A new object is a cut. {@code good} tells whether a shot would show the target well now. */
+	/** As the other, when a good shot also lasts. */
 	public Shot step(Situation now, double seconds, Predicate<Shot> good) {
+		return step(now, seconds, good, s -> true);
+	}
+
+	/**
+	 * The shot to show at this time. A new object is a cut.
+	 *
+	 * @param good whether a shot would show the target well now
+	 * @param lasts whether a good shot will still do so in a while
+	 */
+	public Shot step(Situation now, double seconds, Predicate<Shot> good, Predicate<Shot> lasts) {
 		if (!now.spoiled()) {
 			fineAt = seconds;
 		}
-		if (!now.ruined()) {
-			bearableAt = seconds;
-		}
 		boolean surprise = surprises(now, seconds);
-		Shot entrance = surprise ? null : entrance(now, seconds, good);
+		Shot entrance = surprise ? null : entrance(now, seconds, good.and(lasts));
 		if (shot != null && !surprise && entrance == null && !over(now, seconds)) {
 			return shot;
 		}
+		Shot before = shot;
 		if (shot != null) {
 			ended.put(shot.kind(), seconds);
 		}
-		shot = surprise ? surprised(now.surprise()) : entrance != null ? entrance : pick(now, seconds, good);
+		shot = surprise ? surprised(now.surprise()) : entrance != null ? entrance : pick(now, seconds, good, good.and(lasts));
 		if (surprise) {
 			lastSurprise = seconds;
 		}
-		since = seconds;
+		if (shot != before) {
+			began = seconds;
+		}
+		// The same shot again is no cut.
+		since = shot == before ? seconds - shot.seconds() + RETRY : seconds;
 		fineAt = seconds;
-		bearableAt = seconds;
 		inDanger = now.danger();
 		return shot;
 	}
@@ -143,7 +157,7 @@ public final class ShotPicker {
 
 	/** A big mob is shown as soon as it comes, unless a shot of it is on already. */
 	private @Nullable Shot entrance(Situation now, double seconds, Predicate<Shot> good) {
-		if (now.entrance() == null || shot != null && (seconds - since < SURPRISE_WAIT || switch (shot.kind()) {
+		if (now.entrance() == null || shot != null && (seconds - began < SHORTEST || switch (shot.kind()) {
 			case HUNTER, PURSUIT, SURPRISE, MONSTER -> true;
 			case CHASE, SIDE, ORBIT, CAMERA, FIRST_PERSON, HERO, HIGH, TOP, CRANE, REVEAL -> false;
 		})) {
@@ -165,15 +179,15 @@ public final class ShotPicker {
 
 	private boolean over(Situation now, double seconds) {
 		double shown = seconds - since;
-		if (seconds - fineAt >= SPOILED || seconds - bearableAt >= RUINED) {
+		if (seconds - fineAt >= SPOILED || now.ruined()) {
 			return true;
 		}
 		boolean newDanger = now.danger() && !inDanger;
 		return shown >= (newDanger ? SHORTEST : shot.seconds());
 	}
 
-	private Shot pick(Situation now, double seconds, Predicate<Shot> good) {
-		Shot planned = planned(now, seconds, good);
+	private Shot pick(Situation now, double seconds, Predicate<Shot> good, Predicate<Shot> best) {
+		Shot planned = planned(now, seconds, best);
 		if (planned != null) {
 			return planned;
 		}
@@ -182,21 +196,33 @@ public final class ShotPicker {
 			// There is always a chase, even twice.
 			from = List.of(new Choice(Kind.CHASE, 0, 1));
 		}
-		for (int i = 0; i < TRIES; i++) {
-			Shot next = shape(choose(from), now, null, random.nextBoolean() ? 1 : -1, length(now));
-			if (good.test(next)) {
-				return next;
+		double length = length(now);
+		// One that lasts, or else one that is good now.
+		for (Predicate<Shot> wanted : List.of(best, good)) {
+			if (wanted == good && (shot == null || shot.kind() != Kind.FIRST_PERSON)) {
+				// One that is over in a moment is worse than the eyes, which are never in a wall.
+				return new Shot(Kind.FIRST_PERSON, 0, 0, 0, 0, 0, length);
+			}
+			for (int i = 0; i < TRIES; i++) {
+				Shot next = shape(choose(from), now, null, random.nextBoolean() ? 1 : -1, length);
+				if (wanted.test(next)) {
+					return next;
+				}
+			}
+			// In a narrow passage only the middle of it is free, and under a low ceiling only the lower part.
+			for (double height : new double[] {1.2, 0.3}) {
+				Shot straight = new Shot(Kind.CHASE, 0, 0, 4, height, 0, length);
+				if ((shot == null || shot.kind() != Kind.CHASE) && wanted.test(straight)) {
+					return straight;
+				}
 			}
 		}
-		double length = length(now);
-		// In a narrow passage only the middle of it is free.
-		Shot straight = new Shot(Kind.CHASE, 0, 0, 4, 1.2, 0, length);
-		if ((shot == null || shot.kind() != Kind.CHASE) && good.test(straight)) {
-			return straight;
+		Shot hunter = new Shot(Kind.HUNTER, 0, 0, 0, 0, 0, length);
+		if (now.hunted() && now.entrance() == null && seconds - began >= LONG_IN_THE_EYES && seconds - ended.getOrDefault(Kind.HUNTER, Double.NEGATIVE_INFINITY) >= HUNTER_PAUSE && good.test(hunter)) {
+			return hunter;
 		}
-		// The eyes are never in a wall, and right behind the target there is nearly always room.
-		return shot == null || shot.kind() != Kind.FIRST_PERSON ? new Shot(Kind.FIRST_PERSON, 0, 0, 0, 0, 0, length)
-				: new Shot(Kind.CHASE, 0, 0, CLOSE, 1, 0, length);
+		Shot behind = new Shot(Kind.CHASE, 0, 0, CLOSE, 1, 0, length);
+		return good.test(behind) ? behind : shot;
 	}
 
 	/** The next shot of a sequence, or null. A step that would look bad is skipped. */
@@ -257,6 +283,10 @@ public final class ShotPicker {
 				choices.add(new Choice(kind, 0, weight(kind, now)));
 			}
 		}
+		// At the beginning nobody knows yet whether the target stays where it is.
+		choices.removeIf(c -> c.kind() == Kind.REVEAL && shot == null && sequences);
+		// Whose eyes were those? And a film does not begin with a stranger's, nor does it show those of a mob that nobody has seen yet.
+		choices.removeIf(c -> c.kind() == Kind.HUNTER && (shot == null || now.entrance() != null || shot.kind() == Kind.FIRST_PERSON) || c.kind() == Kind.FIRST_PERSON && shot != null && shot.kind() == Kind.HUNTER);
 		choices.removeIf(c -> c.weight() == 0 || shot != null && c.kind() == shot.kind() && c.camera() == shot.camera());
 		return choices;
 	}
@@ -273,10 +303,10 @@ public final class ShotPicker {
 			case HIGH -> !danger && now.newPlace() ? 4 : 0;
 			case CRANE -> danger ? 0 : now.newPlace() ? 4 : speed < WALKING ? 1 : 0;
 			case REVEAL -> !danger && speed < WALKING ? 3 : 0;
-			case TOP -> danger ? now.hunted() ? 2 : 0 : 0.7;
-			case FIRST_PERSON -> danger ? 4 : 1;
+			case TOP -> danger ? now.hunted() ? 1 : 0 : 0.5;
+			case FIRST_PERSON -> danger ? 3 : 1;
 			case PURSUIT -> danger && now.hunted() && speed > MOVING ? 6 : 0;
-			case HUNTER -> danger && now.hunted() ? 4 : 0;
+			case HUNTER -> danger && now.hunted() ? 2 : 0;
 			case CAMERA, SURPRISE, MONSTER -> 0;
 		};
 	}

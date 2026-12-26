@@ -367,6 +367,13 @@ public final class CameraRig {
 		}
 	}
 
+	/** Has the camera of a directed chase go at this height above the eyes from now on. It gets there gently. */
+	public void chaseAt(double height) {
+		if (directed != null && directed.kind() == Shot.Kind.CHASE) {
+			follow.setStyle(new Follow.Style(directed.yawOffset(), directed.distance(), height));
+		}
+	}
+
 	/** Seconds since the director's last cut. */
 	public double shown() {
 		return shown;

@@ -125,6 +125,19 @@ public class DirectorClientTests implements FabricClientGameTest {
 			kit.test("entranceKeepsOutOfTheGrass", this::entranceKeepsOutOfTheGrass, this::reset);
 			kit.test("entranceKeepsOutOfTheGrassOnItsWay", this::entranceKeepsOutOfTheGrassOnItsWay, this::reset);
 			kit.test("roofLeavesNoShotFromTheTop", this::roofLeavesNoShotFromTheTop, this::reset);
+			kit.test("lowRoofPressesNoCameraOntoHer", this::lowRoofPressesNoCameraOntoHer, this::reset);
+			kit.test("noShotFromTheTopBesideATower", this::noShotFromTheTopBesideATower, this::reset);
+			kit.test("surpriseIsLeftWhenAWallPressesIt", this::surpriseIsLeftWhenAWallPressesIt, this::reset);
+			kit.test("chestLidHidesNoHero", this::chestLidHidesNoHero, this::reset);
+			kit.test("noShotFromTheTopUnderAHighCeiling", this::noShotFromTheTopUnderAHighCeiling, this::reset);
+			kit.test("wanderingMobIsNoHunter", this::wanderingMobIsNoHunter, this::reset);
+			kit.test("revealIsLeftIfOnlyHerEyesShow", this::revealIsLeftIfOnlyHerEyesShow, this::reset);
+			kit.test("chaseGoesOnThoughSheIsHalfHidden", this::chaseGoesOnThoughSheIsHalfHidden, this::reset);
+			kit.test("wholeBodyIsInSight", this::wholeBodyIsInSight, this::reset);
+			kit.test("chaseKeepsOffLanterns", this::chaseKeepsOffLanterns, this::reset);
+			kit.test("openChestIsShown", this::openChestIsShown, this::reset);
+			kit.test("nookIsFilmedThroughHerEyes", this::nookIsFilmedThroughHerEyes, this::reset);
+			kit.test("hunterThatLooksAwayIsLeft", this::hunterThatLooksAwayIsLeft, this::reset);
 			kit.test("lostTargetIsHeldThenTheNextPlayer", this::lostTargetIsHeldThenTheNextPlayer, this::reset);
 		});
 		kit.finish();
@@ -176,7 +189,7 @@ public class DirectorClientTests implements FabricClientGameTest {
 			}
 			context.waitTick();
 		}
-		check(false, expected);
+		check(false, expected + ", was " + context.computeOnClient(mc -> AutoDirector.get().shot()));
 	}
 
 	private static Optional<Entity> entity(Minecraft mc, String name) {
@@ -386,13 +399,21 @@ public class DirectorClientTests implements FabricClientGameTest {
 				}
 			}
 		});
-		waitUntil(mc -> AutoDirector.get().shot().filter(s -> s.kind() == Shot.Kind.HUNTER).isPresent(), "a shot of the hunter");
+		waitForTheHunter();
 		context.waitTicks(3);
 		check(followed().equals("Beast") && subject().equals("alice"), "the beast's view of alice, was " + followed() + " of " + subject());
 		check(context.computeOnClient(mc -> CameraRig.get().mode()) == FollowMode.FIRST_PERSON, "through its eyes");
 		context.takeScreenshot("director-hunter");
 		waitUntil(mc -> CameraRig.get().target().filter(e -> e.getName().getString().equals("alice")).isPresent(), "back to alice");
 		check(on(), "still on");
+	}
+
+	/** Its view is never the first shot of the danger here. */
+	private void waitForTheHunter() {
+		for (int i = 0; i < 400 && kind() != Shot.Kind.HUNTER; i++) {
+			context.waitTick();
+		}
+		check(kind() == Shot.Kind.HUNTER, "a shot of the hunter, was " + shot());
 	}
 
 	private void attack(String name) {
@@ -1059,8 +1080,8 @@ public class DirectorClientTests implements FabricClientGameTest {
 		summon("ravager", "Beast", start.add(0, 0, z - 6), 0);
 		attack("Beast");
 		var shots = new java.util.ArrayList<Shot>();
-		for (int i = 0; i < 260 && shots.size() < 4; i++) {
-			run(z += 0.25, true);
+		for (int i = 0; i < 520 && shots.size() < 4; i++) {
+			run(z += 0.18, true);
 			// It may surprise her; then the sequence goes on.
 			if (shot() != calm && kind() != Shot.Kind.SURPRISE && (shots.isEmpty() || shots.getLast() != shot())) {
 				shots.add(shot());
@@ -1088,7 +1109,7 @@ public class DirectorClientTests implements FabricClientGameTest {
 		command(grass + "short_grass");
 		try {
 			film("alice");
-			context.waitTicks(30);
+			context.waitTicks(60);
 			summon("ravager", "Beast", start.add(0, 0, 4), 0);
 			attack("Beast");
 			waitForKind(Shot.Kind.MONSTER);
@@ -1115,6 +1136,328 @@ public class DirectorClientTests implements FabricClientGameTest {
 		} finally {
 			command("fill ~-12 ~4 ~-4 ~12 ~4 ~20 air");
 		}
+	}
+
+	private void notInHerFace(String when) {
+		check(kind() == Shot.Kind.FIRST_PERSON || cameraDistance("alice") >= 1.4, "off her face " + when + ", was " + cameraDistance("alice") + " in " + shot());
+	}
+
+	private void lowRoofPressesNoCameraOntoHer() {
+		join("alice", start.add(0, 0, 8));
+		film("alice");
+		check(picks(Shot.Kind.TOP, 300), "a shot from above in the open");
+		command("fill ~-6 ~2 ~14 ~6 ~3 ~30 stone");
+		try {
+			waitUntil(mc -> !mc.level.getBlockState(BlockPos.containing(start.add(0, 2, 20))).isAir(), "the roof is there");
+			for (double z = 8; z < 24; z += 0.28) {
+				check(z > 12 || kind() == Shot.Kind.TOP, "from above up to the roof, was " + kind());
+				run(z, false);
+				notInHerFace("at " + z);
+			}
+		} finally {
+			command("fill ~-6 ~2 ~14 ~6 ~3 ~30 air");
+		}
+	}
+
+	/** It leaves room above her, but would fill half of the picture. */
+	private void noShotFromTheTopBesideATower() {
+		join("alice", start.add(0, 0, 8));
+		film("alice");
+		check(picks(Shot.Kind.TOP, 300), "a shot from above in the open");
+		String tower = "fill ~2 ~ ~2 ~4 ~14 ~14 ";
+		command(tower + "stone");
+		try {
+			waitUntil(mc -> !mc.level.getBlockState(BlockPos.containing(start.add(2, 10, 8))).isAir(), "the tower is there");
+			context.waitTicks(20);
+			check(kind() != Shot.Kind.TOP, "left soon, was " + shot());
+			check(!picks(Shot.Kind.TOP, 300), "none beside the tower, was " + shot());
+		} finally {
+			command(tower + "air");
+		}
+	}
+
+	/** The camera goes along with her until a wall behind it stops it. */
+	private void surpriseIsLeftWhenAWallPressesIt() {
+		String wall = "fill ~-6 ~ ~22 ~6 ~5 ~23 ";
+		command(wall + "stone");
+		try {
+			filmAlice(start.add(0, 0, 14));
+			summon("ravager", "Beast", start.add(0, 0, 5), 0);
+			attack("Beast");
+			waitForKind(Shot.Kind.SURPRISE);
+			for (double z = 14; z < 21.4; z += 0.28) {
+				check(z > 16 || kind() == Shot.Kind.SURPRISE, "still on far from the wall, was " + kind());
+				run(z, false);
+				notInHerFace("at " + z);
+			}
+		} finally {
+			command(wall + "air");
+		}
+	}
+
+	/** The hero's camera is where the open lid is. */
+	private void chestLidHidesNoHero() {
+		join("alice", start.add(0, 0, 2));
+		film("alice");
+		check(picks(Shot.Kind.HERO, 300), "a hero in the open");
+		command("setblock ~ ~ ~4 chest[facing=north]");
+		try {
+			world.getServer().runOnServer(s -> {
+				s.getPlayerList().getPlayers().getLast().setXRot(35);
+				var chest = BlockPos.containing(start.add(0, 0, 4));
+				s.overworld().blockEvent(chest, s.overworld().getBlockState(chest).getBlock(), 1, 1);
+			});
+			context.waitTicks(10);
+			check(!picks(Shot.Kind.HERO, 300), "none behind the lid, was " + shot());
+		} finally {
+			command("setblock ~ ~ ~4 air");
+		}
+	}
+
+	private void noShotFromTheTopUnderAHighCeiling() {
+		join("alice", start.add(0, 0, 8));
+		film("alice");
+		check(picks(Shot.Kind.TOP, 300), "a shot from above in the open");
+		String ceiling = "fill ~-12 ~14 ~-4 ~12 ~14 ~20 ";
+		command(ceiling + "stone");
+		try {
+			waitUntil(mc -> !mc.level.getBlockState(BlockPos.containing(start.add(0, 14, 8))).isAir(), "the ceiling is there");
+			check(!picks(Shot.Kind.TOP, 300), "none indoors, was " + shot());
+		} finally {
+			command(ceiling + "air");
+		}
+	}
+
+	/** It comes her way and looks at her, but only by chance. */
+	private void wanderingMobIsNoHunter() {
+		join("alice", start.add(0, 0, 14));
+		context.runOnClient(mc -> AutoDirector.get().setLooseForTest(LAST));
+		film("alice");
+		context.waitTicks(20);
+		summon("ravager", "Beast", start.add(0, 0, 7.5), 0);
+		for (int i = 0; i < 160; i++) {
+			double z = 7.5 + i * 0.02;
+			world.getServer().runOnServer(s -> {
+				for (Entity entity : s.overworld().getAllEntities()) {
+					if (entity.getName().getString().equals("Beast")) {
+						entity.setPos(start.x, start.y, start.z + z);
+					}
+				}
+			});
+			context.waitTick();
+			check(kind() != Shot.Kind.HUNTER, "not its view after " + i + " ticks");
+		}
+	}
+
+	/** Pillars all round leave her eyes in sight, but often not all of her. */
+	private void wholeBodyIsInSight() {
+		join("alice", start.add(0, 0, 8));
+		film("alice");
+		for (int i = 0; i < 12; i++) {
+			command(pillar(i, "stone"));
+		}
+		try {
+			context.waitTicks(10);
+			int[] outside = {0};
+			eachShot(150, shot -> {
+				if (fromOutside(shot) && shot.kind() != Shot.Kind.REVEAL) {
+					outside[0]++;
+					check(inSight("alice", 0.2) && inSight("alice", -0.2), "both sides of her in sight in " + shot);
+				}
+			});
+			check(outside[0] > 30, "shots from outside, was " + outside[0]);
+		} finally {
+			for (int i = 0; i < 12; i++) {
+				command(pillar(i, "air"));
+			}
+		}
+	}
+
+	/** Her eyes are over the wall, but nobody would know her by them. */
+	private void revealIsLeftIfOnlyHerEyesShow() {
+		join("alice", start.add(0, 0, 8));
+		film("alice");
+		command("fill ~ ~ ~12 ~ ~3 ~12 stone");
+		String[] ring = {"~-1 ~ ~7 ~1 ~ ~7", "~-1 ~ ~9 ~1 ~ ~9", "~-1 ~ ~8 ~-1 ~ ~8", "~1 ~ ~8 ~1 ~ ~8"};
+		try {
+			waitUntil(mc -> !mc.level.getBlockState(BlockPos.containing(start.add(0, 1, 12))).isAir(), "the pillar is there");
+			check(picks(Shot.Kind.REVEAL, 200), "a reveal");
+			context.waitTicks(45);
+			check(kind() == Shot.Kind.REVEAL && inSight("alice", 0.2), "she has come out");
+			for (String side : ring) {
+				command("fill " + side + " stone");
+				command("fill " + side.replace(" ~ ", " ~1 ") + " stone_slab");
+			}
+			context.waitTicks(5);
+			check(kind() == Shot.Kind.REVEAL && !inSight("alice", 0.2), "only her eyes are over it");
+			context.waitTicks(30);
+			check(kind() != Shot.Kind.REVEAL, "no shot of a wall, was " + shot());
+		} finally {
+			for (String side : ring) {
+				command("fill " + side + " air");
+				command("fill " + side.replace(" ~ ", " ~1 ") + " air");
+			}
+			command("fill ~ ~ ~12 ~ ~3 ~12 air");
+		}
+	}
+
+	private static String pillar(int number, String block) {
+		double turn = number * Math.PI / 6;
+		int x = (int) Math.round(3 * Math.sin(turn));
+		int z = 8 + (int) Math.round(3 * Math.cos(turn));
+		return number % 2 == 0 ? "setblock ~" + x + " ~ ~" + z + " air" : "fill ~%d ~ ~%d ~%d ~4 ~%d %s".formatted(x, z, x, z, block);
+	}
+
+	/** Whether a point this far to the right of the middle of her chest is in sight. */
+	private boolean inSight(String name, double right) {
+		return context.computeOnClient(mc -> {
+			Pos at = CameraRig.get().pose().pos();
+			Vec3 from = new Vec3(at.x(), at.y(), at.z());
+			Vec3 chest = entity(mc, name).orElseThrow().getEyePosition().add(0, -0.4, 0);
+			Vec3 side = chest.subtract(from).multiply(1, 0, 1).normalize().yRot((float) -Math.PI / 2).scale(right);
+			return mc.level.clip(new ClipContext(from, chest.add(side), ClipContext.Block.VISUAL, ClipContext.Fluid.NONE, mc.player)).getType() == HitResult.Type.MISS;
+		});
+	}
+
+	/** Whoever runs is half behind something again and again, but never for long: a cut would be worse. */
+	private void chaseGoesOnThoughSheIsHalfHidden() {
+		join("alice", start.add(0, 0, 8));
+		film("alice");
+		double z = 8;
+		boolean low = false;
+		for (int seed = 0; seed < 400 && !low; seed++) {
+			int s = seed;
+			context.runOnClient(mc -> {
+				AutoDirector.get().toggle();
+				AutoDirector.get().setLooseForTest(random(s));
+				AutoDirector.get().toggle();
+			});
+			context.waitTick();
+			low = kind() == Shot.Kind.CHASE && shot().height() < 0.5 && shot().distance() > 3.4;
+		}
+		check(low, "a low chase, was " + shot());
+		Shot chase = shot();
+		int hidden = 0;
+		for (int i = 0; i < 55; i++) {
+			run(z += 0.25, false);
+			if (i > 10 && i < 45) {
+				wallBehind(z - 1.2, "stone", "stone_slab");
+				wallBehind(z - 2.2, "air", "air");
+				hidden += inSight("alice", 0.2) ? 0 : 1;
+			} else if (i == 45) {
+				wallBehind(z - 1.2, "air", "air");
+				wallBehind(z - 1.45, "air", "air");
+				wallBehind(z - 2.45, "air", "air");
+			}
+		}
+		check(shot().equals(chase), "the same chase, was " + shot() + " after " + chase);
+		check(hidden > 25, "her body behind a wall for a while, was " + hidden);
+	}
+
+	private void wallBehind(double z, String block, String slab) {
+		int row = (int) Math.floor(start.z + z);
+		int x = (int) Math.floor(start.x);
+		command("fill %d %d %d %d %d %d %s".formatted(x - 1, (int) start.y, row, x + 1, (int) start.y, row, block));
+		command("fill %d %d %d %d %d %d %s".formatted(x - 1, (int) start.y + 1, row, x + 1, (int) start.y + 1, row, slab));
+	}
+
+	/** Lanterns hang from the ceiling of a corridor, where a high camera would hit each of them. */
+	private void chaseKeepsOffLanterns() {
+		join("alice", start.add(0, 0, 8));
+		String at = "%d %d %d %d %d %d".formatted((int) Math.floor(start.x) - 2, (int) start.y - 1, (int) start.z, (int) Math.floor(start.x) + 2, (int) start.y + 4, (int) start.z + 110);
+		command("fill " + at + " stone hollow");
+		for (int z = 4; z < 110; z += 5) {
+			command("setblock %d %d %d lantern[hanging=true]".formatted((int) Math.floor(start.x), (int) start.y + 3, (int) start.z + z));
+		}
+		try {
+			film("alice");
+			double z = 8;
+			int chases = 0;
+			for (int i = 0; i < 380; i++) {
+				z += 0.25;
+				run(z, false);
+				if (kind() == Shot.Kind.CHASE) {
+					chases++;
+					Pos camera = camera().pos();
+					// The next one that is not behind it.
+					double along = 5 - ((camera.z() - start.z - 4.3) % 5 + 5) % 5;
+					double off = Math.hypot(Math.hypot(camera.x() - Math.floor(start.x) - 0.5, camera.y() - start.y - 3.3), along);
+					check(off > 0.8, "off the lanterns, was " + off + " in " + shot());
+					check(shot().distance() < 7, "near in a corridor, was " + shot());
+				}
+			}
+			check(chases > 30, "a chase, was " + chases);
+		} finally {
+			command("fill " + at + " air");
+			command("fill %d %d %d %d %d %d grass_block".formatted((int) Math.floor(start.x) - 2, (int) start.y - 1, (int) start.z, (int) Math.floor(start.x) + 2, (int) start.y - 1, (int) start.z + 110));
+		}
+	}
+
+	/** It stands in a niche, where a camera beside or behind the wall does not see it. */
+	private void openChestIsShown() {
+		join("alice", start.add(0, 0, 2));
+		film("alice");
+		command("setblock ~ ~ ~4 chest[facing=north]");
+		command("fill ~-2 ~ ~4 ~-1 ~3 ~4 stone");
+		command("fill ~1 ~ ~3 ~1 ~3 ~4 stone");
+		try {
+			world.getServer().runOnServer(s -> {
+				s.getPlayerList().getPlayers().getLast().setXRot(35);
+				var chest = BlockPos.containing(start.add(0, 0, 4));
+				s.overworld().blockEvent(chest, s.overworld().getBlockState(chest).getBlock(), 1, 1);
+			});
+			context.waitTicks(10);
+			int[] near = {0};
+			eachShot(120, shot -> {
+				if (Set.of(Shot.Kind.CHASE, Shot.Kind.ORBIT, Shot.Kind.SIDE).contains(shot.kind())) {
+					near[0]++;
+					Pos at = camera().pos();
+					Vec3 chest = Vec3.atCenterOf(BlockPos.containing(start.add(0, 0, 4)));
+					var hit = context.computeOnClient(mc -> mc.level.clip(new ClipContext(new Vec3(at.x(), at.y(), at.z()), chest, ClipContext.Block.VISUAL, ClipContext.Fluid.NONE, mc.player)));
+					check(hit.getType() == HitResult.Type.MISS || hit.getBlockPos().equals(BlockPos.containing(chest)), "the chest in sight in " + shot);
+				}
+			});
+			check(near[0] > 15, "shots from near, was " + near[0]);
+		} finally {
+			command("fill ~-2 ~ ~3 ~1 ~3 ~4 air");
+		}
+	}
+
+	private void nookIsFilmedThroughHerEyes() {
+		String walls = "fill ~-1 ~ ~13 ~1 ~2 ~15 ";
+		command(walls + "stone");
+		command("fill ~ ~ ~14 ~ ~1 ~14 air");
+		try {
+			join("alice", start.add(0, 0, 14));
+			film("alice");
+			for (int i = 0; i < 500; i++) {
+				context.waitTick();
+				notInHerFace("after " + i + " ticks");
+			}
+		} finally {
+			command(walls + "air");
+		}
+	}
+
+	/** It goes round a corner, say, with its head to the side. */
+	private void hunterThatLooksAwayIsLeft() {
+		join("alice", start.add(0, 0, 14));
+		context.runOnClient(mc -> AutoDirector.get().setLooseForTest(LAST));
+		film("alice");
+		context.waitTicks(20);
+		summon("ravager", "Beast", start.add(0, 0, 8), 0);
+		attack("Beast");
+		waitForTheHunter();
+		world.getServer().runOnServer(s -> {
+			for (Entity entity : s.overworld().getAllEntities()) {
+				if (entity.getName().getString().equals("Beast")) {
+					entity.setYRot(100);
+					entity.setYHeadRot(100);
+				}
+			}
+		});
+		context.waitTicks(24);
+		check(kind() != Shot.Kind.HUNTER, "a shot that shows her, was " + shot());
 	}
 
 	private void lostTargetIsHeldThenTheNextPlayer() {

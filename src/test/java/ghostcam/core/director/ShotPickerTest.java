@@ -63,8 +63,8 @@ class ShotPickerTest {
 
 	@Test
 	void calmShotsAreLongAndDangerShotsShort() {
-		assertLengths(film(1, 600, RUNNING), 5, 9);
-		assertLengths(film(1, 600, HUNTED), 2.5, 4.5);
+		assertLengths(film(1, 600, RUNNING), 7, 11);
+		assertLengths(film(1, 600, HUNTED), 4, 7);
 	}
 
 	@Test
@@ -96,8 +96,8 @@ class ShotPickerTest {
 	void dangerCutsInSoonButNotAtOnce() {
 		var picker = new ShotPicker(new Random(5));
 		Shot calm = picker.step(RUNNING, 10);
-		assertSame(calm, picker.step(HUNTED, 11.9));
-		assertNotSame(calm, picker.step(HUNTED, 12));
+		assertSame(calm, picker.step(HUNTED, 12.9));
+		assertNotSame(calm, picker.step(HUNTED, 13));
 	}
 
 	@Test
@@ -123,7 +123,7 @@ class ShotPickerTest {
 		double end = Double.NEGATIVE_INFINITY;
 		for (int i = 0; i < cuts.size() - 1; i++) {
 			if (cuts.get(i).shot().kind() == Kind.FIRST_PERSON) {
-				assertTrue(cuts.get(i).at() - end >= 12 - 0.001, "pause of " + (cuts.get(i).at() - end));
+				assertTrue(cuts.get(i).at() - end >= 20 - 0.001, "pause of " + (cuts.get(i).at() - end));
 				end = cuts.get(i + 1).at();
 			}
 		}
@@ -188,7 +188,7 @@ class ShotPickerTest {
 			Shot s = c.shot();
 			if (s.kind() == Kind.CRANE) {
 				assertTrue(s.height() < 0.5 && s.end().height() >= 4 && s.end().distance() > s.distance(), "rises, was " + s);
-				assertTrue(s.seconds() >= 5 && s.seconds() <= 9, "was " + s);
+				assertTrue(s.seconds() >= 6 && s.seconds() <= 11, "was " + s);
 			}
 		}
 		var arrived = new Situation(5, false, false, List.of(), false, null, false, true);
@@ -204,21 +204,55 @@ class ShotPickerTest {
 	void aBigMobGetsItsEntrance() {
 		var picker = new ShotPicker(new Random(5));
 		Shot calm = picker.step(STANDING, 10);
-		assertSame(calm, picker.step(enters(false), 10.95));
-		Shot shot = picker.step(enters(false), 11);
+		assertSame(calm, picker.step(enters(false), 12.95));
+		Shot shot = picker.step(enters(false), 13);
 		assertEquals(Kind.MONSTER, shot.kind());
 		assertTrue(shot.height() < -1 && shot.height() > -1.87, "from just above the ground, was " + shot);
 		assertTrue(Math.abs(shot.yawOffset()) >= 140 && Math.abs(shot.yawOffset()) <= 170, "from before it, was " + shot);
 		assertTrue(shot.end().distance() < shot.distance() && shot.end().distance() > 2.5, "goes in, was " + shot);
 		assertTrue(shot.seconds() >= 2.5 && shot.seconds() <= 4, "was " + shot);
-		assertSame(shot, picker.step(enters(false), 13), "not twice");
+		assertSame(shot, picker.step(enters(false), 15), "not twice");
+	}
+
+	@Test
+	void anEntranceIsNoQuickCut() {
+		for (int seed = 0; seed < 50; seed++) {
+			var picker = new ShotPicker(new Random(seed * 1_000_003L));
+			Shot first = picker.step(RUNNING, 0);
+			for (double t = TICK; t < 2.9; t += TICK) {
+				assertSame(first, picker.step(enters(false), t), "still the first at " + t);
+			}
+			assertEquals(Kind.MONSTER, picker.step(enters(false), 3.1).kind());
+		}
+	}
+
+	@Test
+	void anEntranceThatSoonEndsIsLeftOut() {
+		var picker = new ShotPicker(new Random(5));
+		picker.step(RUNNING, 0);
+		for (double t = TICK; t < 20; t += TICK) {
+			assertNotEquals(Kind.MONSTER, picker.step(enters(false), t, s -> true, s -> s.kind() != Kind.MONSTER).kind());
+		}
+	}
+
+	@Test
+	void nobodySeesThroughTheEyesOfAMobThatHasNotBeenShown() {
+		for (int seed = 0; seed < 60; seed++) {
+			for (boolean sequences : new boolean[] {true, false}) {
+				var picker = new ShotPicker(new Random(seed * 1_000_003L), sequences);
+				picker.step(RUNNING, 0);
+				for (double t = TICK; t < 30; t += TICK) {
+					assertNotEquals(Kind.HUNTER, picker.step(enters(false), t, s -> s.kind() != Kind.MONSTER).kind(), "at " + t);
+				}
+			}
+		}
 	}
 
 	@Test
 	void anEntranceInHighGrassIsSeenFromAboveIt() {
 		var picker = new ShotPicker(new Random(5));
 		picker.step(STANDING, 10);
-		Shot shot = picker.step(enters(false), 11, s -> s.height() > -1);
+		Shot shot = picker.step(enters(false), 13, s -> s.height() > -1);
 		assertEquals(Kind.MONSTER, shot.kind());
 		assertTrue(shot.height() < -0.6 && shot.end().height() == shot.height(), "still from below its eyes, was " + shot);
 	}
@@ -273,14 +307,14 @@ class ShotPickerTest {
 		for (int seed = 0; seed < 40; seed++) {
 			var picker = new ShotPicker(new Random(seed * 1_000_003L));
 			// After a chase there would be no other.
-			picker.step(RUNNING, 5, x -> x.kind() == Kind.SIDE);
+			picker.step(RUNNING, 5, x -> x.kind() == Kind.SIDE || x.kind() == Kind.CAMERA);
 			var cuts = then(6, 20, HUNTED, picker);
 			Shot wide = cuts.get(0);
 			Shot middle = cuts.get(1);
 			Shot close = cuts.get(2);
 			assertTrue(wide.kind() == Kind.TOP || wide.kind() == Kind.CHASE, "wide first, was " + wide);
 			assertTrue(Framing.distance(wide) >= 7, "wide first, was " + wide);
-			assertTrue(close.kind() == Kind.PURSUIT || close.kind() == Kind.FIRST_PERSON, "close last, was " + close);
+			assertTrue(close.kind() == Kind.PURSUIT || close.kind() == Kind.FIRST_PERSON, "close last, was " + cuts);
 			assertTrue(close.kind() == Kind.FIRST_PERSON || size(close) > size(wide) * 2, "was " + close);
 			assertTrue(wide.seconds() > middle.seconds() && middle.seconds() > close.seconds() && close.seconds() >= 2.4, "faster and faster");
 			assertTrue(middle.kind() == Kind.HUNTER || size(middle) > size(wide), "nearer, was " + middle);
@@ -340,7 +374,7 @@ class ShotPickerTest {
 		for (int seed = 0; seed < 20; seed++) {
 			for (var first : List.of(new Situation(5, true, true, List.of(), false, new Surprise(20.0)), new Situation(5, true, true, List.of(), false, null, false, false, new Entrance(2)))) {
 				var picker = new ShotPicker(new Random(seed * 1_000_003L));
-				picker.step(new Situation(2, false, false, List.of(), false, null, false, true), 4);
+				picker.step(new Situation(2, false, false, List.of(), false, null, false, true), 2);
 				Shot opening = picker.step(first, 6);
 				assertTrue(opening.kind() == Kind.SURPRISE || opening.kind() == Kind.MONSTER, "was " + opening);
 				Shot next = film(seed, 6.05, 11, HUNTED, picker).get(1).shot();
@@ -356,7 +390,7 @@ class ShotPickerTest {
 			for (int seed = 0; seed < 300; seed++) {
 				opened += new ShotPicker(new Random(seed * 1_000_003L)).step(now, 0).kind() == Kind.CAMERA ? 1 : 0;
 			}
-			assertTrue(opened > 20 && opened < 200, "opened " + opened + " of 300");
+			assertTrue(opened > 20 && opened < 225, "opened " + opened + " of 300");
 		}
 	}
 
@@ -435,8 +469,8 @@ class ShotPickerTest {
 		Shot shot = picker.step(RUNNING, 0);
 		assertSame(shot, picker.step(spoiled, 0.5));
 		assertSame(shot, picker.step(RUNNING, 0.6), "clear again");
-		assertSame(shot, picker.step(spoiled, 1.2));
-		Shot next = picker.step(spoiled, 1.35);
+		assertSame(shot, picker.step(spoiled, 1.55));
+		Shot next = picker.step(spoiled, 1.65);
 		assertNotSame(shot, next);
 		assertNotEquals(shot.kind(), next.kind());
 	}
@@ -444,7 +478,7 @@ class ShotPickerTest {
 	@Test
 	void newPlaceIsShownFromAbove() {
 		var arrived = new Situation(5, false, false, List.of(), false, null, false, true);
-		var high = film(4, 600, arrived).stream().map(Cut::shot).filter(s -> s.kind() == Kind.HIGH).toList();
+		var high = film(4, 900, arrived).stream().map(Cut::shot).filter(s -> s.kind() == Kind.HIGH).toList();
 		assertTrue(high.size() > 20, "was " + high.size());
 		high.forEach(s -> assertTrue(s.height() >= 8 && s.distance() >= 11, "was " + s));
 		assertFalse(kinds(film(4, 600, RUNNING)).contains(Kind.HIGH));
@@ -464,10 +498,81 @@ class ShotPickerTest {
 		var picker = new ShotPicker(new Random(8));
 		var ruined = new Situation(5, false, false, List.of(), true, null, true, false);
 		Shot shot = picker.step(RUNNING, 0);
-		assertSame(shot, picker.step(ruined, 0.15));
-		assertSame(shot, picker.step(RUNNING, 0.2), "fine again");
-		assertSame(shot, picker.step(ruined, 0.35));
-		assertNotSame(shot, picker.step(ruined, 0.4));
+		assertSame(shot, picker.step(RUNNING, 0.1));
+		assertNotSame(shot, picker.step(ruined, 0.15));
+	}
+
+	@Test
+	void eyesNeverFollowEyes() {
+		var cuts = film(9, 3000, HUNTED);
+		for (int i = 1; i < cuts.size(); i++) {
+			assertFalse(eyes(cuts.get(i - 1).shot()) && eyes(cuts.get(i).shot()), "whose eyes, after " + cuts.get(i - 1));
+		}
+	}
+
+	private static boolean eyes(Shot shot) {
+		return shot.kind() == Kind.FIRST_PERSON || shot.kind() == Kind.HUNTER;
+	}
+
+	@Test
+	void aFilmDoesNotBeginWithTheMobsEyes() {
+		for (int seed = 0; seed < 300; seed++) {
+			assertNotEquals(Kind.HUNTER, new ShotPicker(new Random(seed * 1_000_003L), false).step(HUNTED, 0).kind());
+		}
+	}
+
+	@Test
+	void aShotThatLastsIsPreferred() {
+		var picker = new ShotPicker(new Random(4));
+		for (double t = 0; t < 600; t += TICK) {
+			Shot shot = picker.step(RUNNING, t, s -> true, s -> s.kind() == Kind.CHASE || s.kind() == Kind.SIDE);
+			assertTrue(shot.kind() == Kind.CHASE || shot.kind() == Kind.SIDE || shot.kind() == Kind.FIRST_PERSON, "was " + shot);
+		}
+	}
+
+	@Test
+	void aShotThatSoonEndsIsOnlyBetterThanStayingInTheEyes() {
+		var picker = new ShotPicker(new Random(4));
+		assertEquals(Kind.FIRST_PERSON, picker.step(RUNNING, 0, s -> s.kind() == Kind.CHASE, s -> false).kind(), "no quick cut");
+		for (double t = TICK; t < 11; t += TICK) {
+			picker.step(RUNNING, t, s -> s.kind() == Kind.CHASE, s -> false);
+		}
+		assertEquals(Kind.CHASE, picker.step(RUNNING, 11.1, s -> s.kind() == Kind.CHASE, s -> false).kind(), "but not for ever");
+	}
+
+	@Test
+	void longInTheEyesTheMobsAreAChange() {
+		var picker = new ShotPicker(new Random(4));
+		picker.step(HUNTED, 0, s -> false);
+		boolean seen = false;
+		for (double t = TICK; t < 12 && !seen; t += TICK) {
+			seen = picker.step(HUNTED, t, s -> s.kind() == Kind.HUNTER).kind() == Kind.HUNTER;
+			assertFalse(seen && t < 8, "not at " + t);
+		}
+		assertTrue(seen, "its view in the end");
+	}
+
+	@Test
+	void aFilmDoesNotBeginWithAReveal() {
+		for (int seed = 0; seed < 300; seed++) {
+			assertNotEquals(Kind.REVEAL, new ShotPicker(new Random(seed * 1_000_003L)).step(STANDING, 0).kind());
+		}
+	}
+
+	@Test
+	void staysInTheEyesWhereNothingElseHasRoom() {
+		for (var situation : List.of(RUNNING, STANDING, HUNTED)) {
+			var picker = new ShotPicker(new Random(6));
+			Shot first = picker.step(situation, 0, s -> s.kind() == Kind.FIRST_PERSON);
+			double t = 0;
+			for (; t < 60; t += TICK) {
+				assertSame(first, picker.step(situation, t, s -> false), "no cut at " + t);
+			}
+			for (double end = t + 1.5; t < end; t += TICK) {
+				picker.step(situation, t, s -> s.kind() == Kind.CHASE);
+			}
+			assertEquals(Kind.CHASE, picker.step(situation, t, s -> s.kind() == Kind.CHASE).kind(), "out as soon as there is room");
+		}
 	}
 
 	@Test
@@ -492,15 +597,16 @@ class ShotPickerTest {
 	}
 
 	@Test
-	void whenNothingIsGoodTheEyesAreAndThenACloseChase() {
+	void whenNothingElseIsGoodTheEyesAreAndThenACloseChase() {
 		var picker = new ShotPicker(new Random(12));
 		Shot first = picker.step(RUNNING, 0, s -> false);
 		assertEquals(Kind.FIRST_PERSON, first.kind());
-		Shot next = picker.step(RUNNING, 10, s -> false);
+		// Only the very last resort has room.
+		Shot next = picker.step(RUNNING, 10, s -> s.kind() == Kind.CHASE && s.yawOffset() == 0 && s.distance() == 3.5);
 		assertEquals(Kind.CHASE, next.kind());
 		assertEquals(0, next.yawOffset());
 		assertEquals(3.5, next.distance());
-		assertTrue(next.seconds() >= 5 && next.seconds() <= 9, "was " + next.seconds());
+		assertTrue(next.seconds() >= 7 && next.seconds() <= 11, "was " + next.seconds());
 	}
 
 	@Test

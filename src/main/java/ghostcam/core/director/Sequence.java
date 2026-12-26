@@ -30,15 +30,15 @@ public record Sequence(List<Step> steps, boolean danger) {
 	private static final Sequence PASSING = calm(List.of(Kind.HIGH, Kind.CRANE, Kind.CAMERA), List.of(Kind.CHASE, Kind.SIDE), List.of(Kind.HERO, Kind.SIDE, Kind.CHASE));
 	private static final Sequence REST = calm(List.of(Kind.REVEAL, Kind.ORBIT, Kind.CAMERA), List.of(Kind.CHASE, Kind.ORBIT), List.of(Kind.HERO));
 	private static final Sequence PURSUIT = danger(List.of(Kind.CHASE, Kind.TOP, Kind.CAMERA), List.of(Kind.SIDE, Kind.PURSUIT, Kind.HUNTER), List.of(Kind.FIRST_PERSON, Kind.PURSUIT));
-	private static final Sequence FIGHT = danger(List.of(Kind.CHASE, Kind.TOP, Kind.CAMERA), List.of(Kind.HUNTER, Kind.CHASE), List.of(Kind.FIRST_PERSON));
+	private static final Sequence FIGHT = danger(List.of(Kind.CHASE, Kind.TOP, Kind.CAMERA), List.of(Kind.HUNTER, Kind.CHASE), List.of(Kind.FIRST_PERSON, Kind.CHASE));
 
 	private static Sequence calm(List<Kind> wide, List<Kind> middle, List<Kind> close) {
-		return new Sequence(List.of(new Step(wide, Size.WIDE, 6.5), new Step(middle, Size.MIDDLE, 5.5), new Step(close, Size.CLOSE, 5)), false);
+		return new Sequence(List.of(new Step(wide, Size.WIDE, 7.5), new Step(middle, Size.MIDDLE, 7), new Step(close, Size.CLOSE, 6)), false);
 	}
 
 	/** Faster and faster. */
 	private static Sequence danger(List<Kind> wide, List<Kind> middle, List<Kind> close) {
-		return new Sequence(List.of(new Step(wide, Size.WIDE, 3.8), new Step(middle, Size.MIDDLE, 3.1), new Step(close, Size.CLOSE, 2.5)), true);
+		return new Sequence(List.of(new Step(wide, Size.WIDE, 6), new Step(middle, Size.MIDDLE, 5), new Step(close, Size.CLOSE, 4)), true);
 	}
 
 	/** The one that fits, or null. */
