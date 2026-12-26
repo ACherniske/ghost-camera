@@ -133,14 +133,14 @@ public final class Operator {
 	private static boolean moves(Shot shot) {
 		return shot.end() != null || switch (shot.kind()) {
 			case CRANE, REVEAL, MONSTER -> true;
-			case CHASE, SIDE, ORBIT, CAMERA, FIRST_PERSON, HUNTER, SURPRISE, PURSUIT, HERO, HIGH, TOP -> false;
+			case CHASE, SIDE, ORBIT, CAMERA, FIRST_PERSON, HUNTER, SURPRISE, PURSUIT, HERO, HIGH, TOP, STAIRS -> false;
 		};
 	}
 
 	private static double lens(Shot shot, View view) {
 		return switch (shot.kind()) {
 			case CAMERA -> Math.clamp(view.part() / TALL, MOST_ZOOM, 1);
-			case CHASE, SIDE, PURSUIT -> view.danger() ? view.speed() > MOVING ? WIDE : TIGHT : 1;
+			case CHASE, SIDE, PURSUIT, STAIRS -> view.danger() ? view.speed() > MOVING ? WIDE : TIGHT : 1;
 			case ORBIT, SURPRISE, FIRST_PERSON, HUNTER, HERO, HIGH, TOP, CRANE, REVEAL, MONSTER -> 1;
 		};
 	}

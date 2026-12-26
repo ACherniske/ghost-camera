@@ -30,13 +30,26 @@ public final class Ambush {
 	/** Degrees from the middle of the picture at which the mob is still well inside. */
 	private static final double FRAME = 45;
 
+	/** The cosine of how far from the middle of its view the target looks at a mob, how far away, and seconds until it sees it anew. */
+	private static final double LOOKS = 0.8;
+	private static final double SPOTS = 16;
+	private static final double ANEW = 8;
+	/** By how many blocks a second a mob must walk towards the target to be worth a picture, how near it need not, and after how many seconds without it is not any more. */
+	private static final double COMES = 0.6;
+	private static final double THERE = 4;
+	private static final double IDLE = 0.8;
+
 	private final Map<UUID, Double> seen = new HashMap<>();
+	private final Map<UUID, Double> looked = new HashMap<>();
+	private final Map<UUID, Double> came = new HashMap<>();
 	private double started;
 	private double lastHurt = Double.NEGATIVE_INFINITY;
 
 	/** A new target. */
 	public void start(double seconds) {
 		seen.clear();
+		looked.clear();
+		came.clear();
 		started = seconds;
 		lastHurt = Double.NEGATIVE_INFINITY;
 	}
@@ -58,6 +71,27 @@ public final class Ambush {
 
 	public void saw(UUID mob, double seconds) {
 		seen.put(mob, seconds);
+	}
+
+	/** The target may look at a mob that nothing hides. Whether it has just come to see it. */
+	public boolean spots(UUID mob, double looking, double distance, double seconds) {
+		if (looking < LOOKS || distance > SPOTS) {
+			return false;
+		}
+		Double before = looked.put(mob, seconds);
+		return before == null || seconds - before >= ANEW;
+	}
+
+	/** @param towards by how many blocks a second the mob walks towards the target */
+	public void walks(UUID mob, double towards, double distance, double seconds) {
+		if (towards >= COMES || distance <= THERE) {
+			came.put(mob, seconds);
+		}
+	}
+
+	/** Whether a mob really comes for the target, and does not just stand about. */
+	public boolean comes(UUID mob, double seconds) {
+		return seconds - came.getOrDefault(mob, Double.NEGATIVE_INFINITY) <= IDLE;
 	}
 
 	/** Whether a mob that nothing hides takes the target by surprise; the parameters are those of {@link Danger#hunts}. */

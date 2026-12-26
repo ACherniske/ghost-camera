@@ -21,8 +21,8 @@ public final class Reveal {
 		}
 	}
 
-	/** Degrees round from behind the target, the best first: a face is better than a back. */
-	private static final double[] ANGLES = {150, 120, 180, 90, 60, 30};
+	/** Degrees round from behind the target, the best first. Never from behind: after a chase that would be a jump. */
+	private static final double[] ANGLES = {150, 120, 180, 90};
 	private static final double[] DISTANCES = {5.5, 4.5, 7};
 	/** A little below the eyes. */
 	private static final double HEIGHT = -0.2;
@@ -31,7 +31,7 @@ public final class Reveal {
 	private static final int STEPS = 14;
 	/** How many steps the camera starts behind the edge, at least and at most, and how many past it it ends. */
 	private static final int LEAST_HIDDEN = 2;
-	private static final int HIDDEN = 5;
+	private static final int HIDDEN = 3;
 	private static final int SEEN = 7;
 	/** How far the shoulders are from the middle of a player. */
 	private static final double SHOULDER = 0.4;

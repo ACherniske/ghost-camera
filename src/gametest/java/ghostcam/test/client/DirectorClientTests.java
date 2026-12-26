@@ -43,6 +43,7 @@ import net.minecraft.server.network.CommonListenerCookie;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.Mob;
+import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.level.ClipContext;
 import net.minecraft.world.level.GameType;
 import net.minecraft.world.level.Level;
@@ -138,6 +139,16 @@ public class DirectorClientTests implements FabricClientGameTest {
 			kit.test("openChestIsShown", this::openChestIsShown, this::reset);
 			kit.test("nookIsFilmedThroughHerEyes", this::nookIsFilmedThroughHerEyes, this::reset);
 			kit.test("hunterThatLooksAwayIsLeft", this::hunterThatLooksAwayIsLeft, this::reset);
+			kit.test("chaseGoesRoundACorner", this::chaseGoesRoundACorner, this::reset);
+			kit.test("chaseIsNeverInTheFace", this::chaseIsNeverInTheFace, this::reset);
+			kit.test("stairsAreSeenOnTheWayUpAndDown", this::stairsAreSeenOnTheWayUpAndDown, this::reset);
+			kit.test("jumpsDoNotRockTheCamera", this::jumpsDoNotRockTheCamera, this::reset);
+			kit.test("bigRoomIsWatchedFromItsCorner", this::bigRoomIsWatchedFromItsCorner, this::reset);
+			kit.test("findIsShown", this::findIsShown, this::reset);
+			kit.test("aDeathIsLeftSlowly", this::aDeathIsLeftSlowly, this::motionBack);
+			kit.test("noRevealOfSomebodyWhoOnlySlowsDown", this::noRevealOfSomebodyWhoOnlySlowsDown, this::reset);
+			kit.test("mobThatStandsAboutIsNotShown", this::mobThatStandsAboutIsNotShown, this::reset);
+			kit.test("mobThatSheSeesIsShown", this::mobThatSheSeesIsShown, this::reset);
 			kit.test("lostTargetIsHeldThenTheNextPlayer", this::lostTargetIsHeldThenTheNextPlayer, this::reset);
 		});
 		kit.finish();
@@ -150,6 +161,7 @@ public class DirectorClientTests implements FabricClientGameTest {
 				AutoDirector.get().toggle();
 			}
 			AutoDirector.get().setRandomForTest(new Random(1));
+			AutoDirector.get().setStillComesForTest(false);
 			CameraRig rig = CameraRig.get();
 			for (int i = 0; i < 4 && rig.target().isPresent() && rig.mode() != FollowMode.CHASE; i++) {
 				rig.nextMode();
@@ -325,9 +337,8 @@ public class DirectorClientTests implements FabricClientGameTest {
 		check(offCentre("Hamlet") < 1, "and turned to Hamlet, off by " + offCentre("Hamlet"));
 		check(context.computeOnClient(mc -> CameraRig.get().fov()) == 50, "with its field of view");
 		command("fill %d %d %d %d %d %d stone".formatted((int) Math.floor(start.x) + 3, (int) start.y, (int) start.z + 5, (int) Math.floor(start.x) + 3, (int) start.y + 6, (int) start.z + 15));
-		for (int i = 0; i < 40; i++) {
-			context.waitTick();
-		}
+		// Nobody looks at a wall for a second.
+		context.waitTicks(12);
 		boolean left = context.computeOnClient(mc -> AutoDirector.get().shot().filter(s -> s.kind() == Shot.Kind.CAMERA).isEmpty());
 		command("fill %d %d %d %d %d %d air".formatted((int) Math.floor(start.x) + 3, (int) start.y, (int) start.z + 5, (int) Math.floor(start.x) + 3, (int) start.y + 6, (int) start.z + 15));
 		check(left, "a wall in the way ends the shot");
@@ -392,13 +403,7 @@ public class DirectorClientTests implements FabricClientGameTest {
 		check(followed().equals("alice"), "alice while all is calm, was " + followed());
 		// Too near for an entrance.
 		summon("ravager", "Beast", start.add(0, 0, 8), 0);
-		world.getServer().runOnServer(s -> {
-			for (Entity entity : s.overworld().getAllEntities()) {
-				if (entity instanceof Mob mob && mob.getName().getString().equals("Beast")) {
-					mob.setAggressive(true);
-				}
-			}
-		});
+		attack("Beast");
 		waitForTheHunter();
 		context.waitTicks(3);
 		check(followed().equals("Beast") && subject().equals("alice"), "the beast's view of alice, was " + followed() + " of " + subject());
@@ -416,7 +421,13 @@ public class DirectorClientTests implements FabricClientGameTest {
 		check(kind() == Shot.Kind.HUNTER, "a shot of the hunter, was " + shot());
 	}
 
+	/** It stands still, but is shown as if it came. */
 	private void attack(String name) {
+		context.runOnClient(mc -> AutoDirector.get().setStillComesForTest(true));
+		anger(name);
+	}
+
+	private void anger(String name) {
 		world.getServer().runOnServer(s -> {
 			for (Entity entity : s.overworld().getAllEntities()) {
 				if (entity instanceof Mob mob && mob.getName().getString().equals(name)) {
@@ -638,13 +649,8 @@ public class DirectorClientTests implements FabricClientGameTest {
 
 	private void newPlaceIsShownFromAbove() {
 		join("alice", start.add(0, 0, 8));
-		context.runOnClient(mc -> AutoDirector.get().setRandomForTest(random(1)));
 		film("alice");
-		// It may be the third or fourth shot.
-		for (int i = 0; i < 700 && kind() != Shot.Kind.HIGH; i++) {
-			context.waitTick();
-		}
-		check(kind() == Shot.Kind.HIGH, "a shot from above");
+		check(picks(Shot.Kind.HIGH, 100), "a shot from above");
 		context.waitTicks(3);
 		check(camera().pos().y() > start.y + 6, "high up, was " + camera());
 		check(offCentre("alice") < 3, "alice in the middle, off by " + offCentre("alice"));
@@ -670,20 +676,299 @@ public class DirectorClientTests implements FabricClientGameTest {
 		context.takeScreenshot("director-hero");
 	}
 
+	/** In a shaft there is no room to draw back. */
 	private void aDeathIsHeld() {
+		motion(0);
+		join("alice", start.add(0, 0, 8));
+		String box = "%d %d %d %d %d %d".formatted((int) Math.floor(start.x) - 1, (int) start.y, (int) start.z + 7, (int) Math.floor(start.x) + 1, (int) start.y + 3, (int) start.z + 9);
+		command("fill " + box + " stone hollow");
+		try {
+			context.waitTicks(5);
+			film("alice");
+			context.waitTicks(10);
+			command("kill alice");
+			waitUntil(mc -> CameraRig.get().targetLost(), "she is dead");
+			CameraPose before = camera();
+			context.waitTicks(60);
+			check(distance(camera().pos(), before.pos()) < 1.5, "the camera stays, was " + camera() + " after " + before);
+		} finally {
+			command("fill " + box + " air");
+		}
+	}
+
+	private static double distance(Pos a, Pos b) {
+		return new Vec3(a.x(), a.y(), a.z()).distanceTo(new Vec3(b.x(), b.y(), b.z()));
+	}
+
+	private void aDeathIsLeftSlowly() {
 		motion(0);
 		join("alice", start.add(0, 0, 8));
 		film("alice");
 		context.waitTicks(10);
-		waitUntil(mc -> AutoDirector.get().shot().filter(s -> s.kind() == Shot.Kind.CHASE || s.kind() == Shot.Kind.ORBIT).isPresent(), "a shot of her");
+		waitUntil(mc -> AutoDirector.get().shot().filter(s -> s.kind() == Shot.Kind.CHASE || s.kind() == Shot.Kind.ORBIT || s.kind() == Shot.Kind.HERO).isPresent(), "a shot of her");
 		context.waitTicks(3);
+		Pos body = new Pos(start.x, start.y + 0.5, start.z + 8);
 		command("kill alice");
 		waitUntil(mc -> CameraRig.get().targetLost(), "she is dead");
-		CameraPose before = camera();
-		double wide = look().z;
+		double before = distance(camera().pos(), body);
+		Pos last = camera().pos();
+		double most = 0;
+		for (int i = 0; i < 90; i++) {
+			context.waitTick();
+			most = Math.max(most, distance(camera().pos(), last));
+			last = camera().pos();
+		}
+		check(distance(last, body) > before + 1.2 && last.y() > body.y() + 2, "back and up, was " + camera() + ", " + before + " before");
+		check(most < 0.3, "slowly, was " + most + " in a tick");
+		Vec3 to = new Vec3(body.x() - last.x(), body.y() - last.y(), body.z() - last.z()).normalize();
+		check(Vec3.directionFromRotation(camera().pitch(), camera().yaw()).dot(to) > 0.99, "looks at the place, was " + camera());
+	}
+
+	/** Moves alice to this place, seen from the start, in small steps, and looks at each. */
+	private void walk(Vec3 from, Vec3 to, double step, Runnable each) {
+		int steps = (int) Math.ceil(from.distanceTo(to) / step);
+		float yaw = (float) Math.toDegrees(Math.atan2(from.x - to.x, to.z - from.z));
+		for (int i = 1; i <= steps; i++) {
+			Vec3 at = start.add(from.lerp(to, (double) i / steps));
+			world.getServer().runOnServer(s -> {
+				ServerPlayer alice = s.getPlayerList().getPlayers().getLast();
+				alice.snapTo(at.x, at.y, at.z, yaw, 0);
+				alice.setYHeadRot(yaw);
+				alice.setOnGround(true);
+			});
+			context.waitTick();
+			each.run();
+		}
+	}
+
+	private void jumpsDoNotRockTheCamera() {
+		motion(0);
+		join("alice", start.add(0, 0, 6));
+		film("alice");
+		walk(new Vec3(0, 0, 6), new Vec3(0, 0, 12), 0.25, () -> { });
+		check(picksOn(Shot.Kind.CHASE, 60), "a chase");
+		double[] arc = {0.42, 0.75, 1, 1.17, 1.25, 1.18, 1.02, 0.79, 0.49, 0.12, 0, 0};
+		float[] most = {0};
+		float[] before = {Float.NaN};
+		for (int i = 0; i < 72; i++) {
+			double up = arc[i % arc.length];
+			double z = 12 + i * 0.25;
+			world.getServer().runOnServer(s -> {
+				ServerPlayer alice = s.getPlayerList().getPlayers().getLast();
+				alice.snapTo(start.x, start.y + up, start.z + z, 0, 0);
+				alice.setOnGround(up == 0);
+			});
+			context.waitTick();
+			float pitch = camera().pitch();
+			if (i > 12 && kind() == Shot.Kind.CHASE && !Float.isNaN(before[0])) {
+				most[0] = Math.max(most[0], Math.abs(pitch - before[0]));
+			}
+			before[0] = kind() == Shot.Kind.CHASE ? pitch : Float.NaN;
+		}
+		check(most[0] < 2, "hardly tips from tick to tick, was " + most[0]);
+	}
+
+	/** Three wide and three high, along z and then along x. */
+	private void chaseGoesRoundACorner() {
+		motion(0);
+		int x = (int) Math.floor(start.x);
+		int y = (int) start.y;
+		int z = (int) start.z;
+		String all = "%d %d %d %d %d %d".formatted(x - 2, y, z + 6, x + 30, y + 3, z + 30);
+		command("fill " + all + " stone");
+		command("fill %d %d %d %d %d %d air".formatted(x - 1, y, z + 6, x + 1, y + 2, z + 25));
+		command("fill %d %d %d %d %d %d air".formatted(x - 1, y, z + 23, x + 28, y + 2, z + 25));
+		try {
+			join("alice", start.add(0, 0, 8));
+			film("alice");
+			Vec3 corner = new Vec3(0, 0, 24);
+			int[] eyes = {0};
+			int[] ticks = {0};
+			double[] most = {0};
+			Pos[] last = {null};
+			Shot.Kind[] kind = {null};
+			Runnable look = () -> {
+				ticks[0]++;
+				eyes[0] += kind() == Shot.Kind.FIRST_PERSON ? 1 : 0;
+				Pos at = camera().pos();
+				if (kind[0] == kind() && kind[0] == Shot.Kind.CHASE) {
+					most[0] = Math.max(most[0], distance(at, last[0]));
+				}
+				kind[0] = kind();
+				last[0] = at;
+			};
+			walk(new Vec3(0, 0, 8), corner, 0.25, look);
+			walk(corner, new Vec3(26, 0, 24), 0.25, look);
+			check(eyes[0] < ticks[0] * 0.35, "in the eyes for " + eyes[0] + " of " + ticks[0]);
+			check(most[0] < 0.9, "no jumps in a chase, was " + most[0]);
+		} finally {
+			command("fill " + all + " air");
+		}
+	}
+
+	/** Down a passage and back again. */
+	private void chaseIsNeverInTheFace() {
+		motion(0);
+		int x = (int) Math.floor(start.x);
+		int y = (int) start.y;
+		int z = (int) start.z;
+		String all = "%d %d %d %d %d %d".formatted(x - 2, y, z + 6, x + 2, y + 3, z + 30);
+		command("fill " + all + " stone");
+		command("fill %d %d %d %d %d %d air".formatted(x - 1, y, z + 6, x + 1, y + 2, z + 29));
+		try {
+			join("alice", start.add(0, 0, 8));
+			film("alice");
+			int[] near = {0};
+			Runnable look = () -> near[0] += kind() != Shot.Kind.FIRST_PERSON && distance(camera().pos(), context.computeOnClient(mc -> {
+				Vec3 eyes = entity(mc, "alice").orElseThrow().getEyePosition();
+				return new Pos(eyes.x, eyes.y, eyes.z);
+			})) < 0.9 ? 1 : 0;
+			for (int i = 0; i < 3; i++) {
+				walk(new Vec3(0, 0, 8), new Vec3(0, 0, 26), 0.25, look);
+				walk(new Vec3(0, 0, 26), new Vec3(0, 0, 8), 0.25, look);
+			}
+			check(near[0] <= 6, "off her face, but for " + near[0] + " ticks");
+		} finally {
+			command("fill " + all + " air");
+		}
+	}
+
+	private void stairsAreSeenOnTheWayUpAndDown() {
+		motion(0);
+		int x = (int) Math.floor(start.x);
+		int y = (int) start.y;
+		int z = (int) start.z;
+		for (int i = 0; i < 16; i++) {
+			command("fill %d %d %d %d %d %d stone".formatted(x - 2, y, z + 14 + i, x + 2, y + i, z + 14 + i));
+			command("fill %d %d %d %d %d %d stone".formatted(x - 2, y, z + 67 - i, x + 2, y + i, z + 67 - i));
+		}
+		command("fill %d %d %d %d %d %d stone".formatted(x - 2, y + 14, z + 29, x + 2, y + 14, z + 53));
+		try {
+			join("alice", start.add(0, 0, 6));
+			film("alice");
+			walk(new Vec3(0, 0, 6), new Vec3(0, 0, 13.4), 0.2, () -> { });
+			boolean[] seen = {false, false};
+			float[] lowest = {0};
+			walk(new Vec3(0, 0, 13.4), new Vec3(0, 15, 28.4), 0.25, () -> {
+				seen[0] |= kind() == Shot.Kind.STAIRS;
+				lowest[0] = Math.min(lowest[0], kind() == Shot.Kind.STAIRS ? camera().pitch() : 0);
+			});
+			// Over the top, and down on the other side.
+			for (int i = 0; i < 4 && !seen[1]; i++) {
+				// Not if another shot has just begun.
+				walk(new Vec3(0, 15, 28.4), new Vec3(0, 15, 52), 0.2, () -> { });
+				walk(new Vec3(0, 15, 52), new Vec3(0, 0, 67), 0.2, () -> seen[1] |= kind() == Shot.Kind.STAIRS && camera().pitch() > 20);
+			}
+			check(seen[0], "a shot of the stairs on the way up, was " + shot() + " " + camera());
+			check(lowest[0] > -22, "but it hardly looks up, was " + lowest[0]);
+			check(seen[1], "looks down on her on the way down, was " + shot() + " " + camera());
+		} finally {
+			command("fill %d %d %d %d %d %d air".formatted(x - 2, y, z + 14, x + 2, y + 16, z + 68));
+		}
+	}
+
+	private void bigRoomIsWatchedFromItsCorner() {
+		motion(0);
+		int x = (int) Math.floor(start.x);
+		int y = (int) start.y;
+		int z = (int) start.z;
+		String all = "%d %d %d %d %d %d".formatted(x - 12, y, z + 4, x + 12, y + 8, z + 40);
+		command("fill " + all + " stone hollow");
+		command("fill %d %d %d %d %d %d stone".formatted(x - 11, y, z + 5, x + 11, y + 7, z + 15));
+		command("fill %d %d %d %d %d %d air".formatted(x - 1, y, z + 5, x + 1, y + 2, z + 15));
+		try {
+			join("alice", start.add(0, 0, 7));
+			film("alice");
+			walk(new Vec3(0, 0, 7), new Vec3(0, 0, 14), 0.1, () -> { });
+			boolean[] seen = {false};
+			walk(new Vec3(0, 0, 14), new Vec3(0, 0, 32), 0.15, () -> {
+				if (kind() == Shot.Kind.CAMERA && !seen[0]) {
+					seen[0] = true;
+					check(visible("alice") && offCentre("alice") < 6, "sees her, from " + camera());
+					check(camera().pos().y() > start.y + 2.2, "from above, was " + camera());
+				}
+			});
+			check(seen[0], "a camera in the room, was " + shot());
+		} finally {
+			command("fill " + all + " air");
+			command("fill %d %d %d %d %d %d grass_block".formatted(x - 12, y - 1, z + 4, x + 12, y - 1, z + 40));
+		}
+	}
+
+	private void findIsShown() {
+		join("alice", start.add(0, 0, 8));
+		film("alice");
+		context.waitTicks(80);
+		command("summon item ~1 ~ ~8 {Item:{id:\"diamond\",count:1}}");
+		context.waitTicks(3);
+		// Nothing ticks her, so she picks nothing up by herself.
+		world.getServer().runOnServer(s -> {
+			for (Entity entity : s.overworld().getAllEntities()) {
+				if (entity instanceof ItemEntity) {
+					s.getPlayerList().getPlayers().getLast().take(entity, 1);
+				}
+			}
+		});
+		boolean near = false;
+		for (int i = 0; i < 80 && !near; i++) {
+			context.waitTick();
+			Shot shot = shot();
+			near = shot.seconds() == 4 && Math.abs(shot.yawOffset()) >= 110 && shot.distance() <= 3.5;
+		}
+		check(near, "her face, was " + shot());
+	}
+
+	private void mobThatStandsAboutIsNotShown() {
+		join("alice", start.add(0, 0, 16));
+		world.getServer().runOnServer(s -> s.getPlayerList().getPlayers().getLast().setYHeadRot(180));
+		film("alice");
+		context.waitTicks(30);
+		summon("ravager", "Beast", start.add(0, 0, 4), 0);
+		anger("Beast");
+		for (int i = 0; i < 200; i++) {
+			context.waitTick();
+			check(kind() != Shot.Kind.HUNTER && kind() != Shot.Kind.MONSTER && kind() != Shot.Kind.PURSUIT, "no picture of an idle beast, was " + shot());
+		}
+	}
+
+	private void mobThatSheSeesIsShown() {
+		join("alice", start.add(0, 0, 8));
+		film("alice");
 		context.waitTicks(60);
-		check(camera().equals(before), "the camera stays, was " + camera() + " after " + before);
-		check(look().z < wide * 0.9, "and goes in, was " + look().z + " after " + wide);
+		// Behind her, and nothing to do with her.
+		summon("zombie", "Bob", start.add(0, 0, -4), 90);
+		context.waitTicks(20);
+		boolean[] seen = {false};
+		world.getServer().runOnServer(s -> s.getPlayerList().getPlayers().getLast().setYHeadRot(180));
+		for (int i = 0; i < 60 && !seen[0]; i++) {
+			context.waitTick();
+			seen[0] = kind() == Shot.Kind.SURPRISE;
+		}
+		check(seen[0] || kind() == Shot.Kind.FIRST_PERSON, "what she sees, was " + shot());
+		context.waitTicks(3);
+		check(kind() == Shot.Kind.FIRST_PERSON || offCentre("Bob") < 45, "with him in the picture, off by " + offCentre("Bob"));
+		context.takeScreenshot("director-spotted");
+	}
+
+	/** She runs along, stops for half a second and runs on. */
+	private void noRevealOfSomebodyWhoOnlySlowsDown() {
+		join("alice", start.add(0, 0, 8));
+		command("fill ~ ~ ~12 ~ ~3 ~12 stone");
+		command("fill ~ ~ ~4 ~ ~3 ~4 stone");
+		try {
+			film("alice");
+			for (int i = 0; i < 12; i++) {
+				double from = i % 2 == 0 ? -2 : 2;
+				walk(new Vec3(from, 0, 8), new Vec3(-from, 0, 8), 0.2, () -> check(kind() != Shot.Kind.REVEAL, "a reveal of a runner"));
+				for (int t = 0; t < 12; t++) {
+					context.waitTick();
+					check(kind() != Shot.Kind.REVEAL, "a reveal of somebody who only slowed down");
+				}
+			}
+		} finally {
+			command("fill ~ ~ ~12 ~ ~3 ~12 air");
+			command("fill ~ ~ ~4 ~ ~3 ~4 air");
+		}
 	}
 
 	private void chaseIsSteadyWhenSheLooksBack() {
@@ -808,8 +1093,14 @@ public class DirectorClientTests implements FabricClientGameTest {
 		attack("Beast");
 		context.runOnClient(mc -> AutoDirector.get().setLooseForTest(new Random(4)));
 		film("alice");
+		int seed = 4;
 		for (double z = 8; z < 60; z += 0.25) {
 			run(z, true);
+			if (z % 8 == 0) {
+				// At her speed by now.
+				int next = seed++;
+				context.runOnClient(mc -> AutoDirector.get().setLooseForTest(new Random(next)));
+			}
 			if (kind() == Shot.Kind.PURSUIT) {
 				return z;
 			}
@@ -846,7 +1137,7 @@ public class DirectorClientTests implements FabricClientGameTest {
 	private void pursuitEndsWithoutThePursuer() {
 		double z = pursuit();
 		command("kill @e[type=ravager]");
-		for (int i = 0; i < 24; i++) {
+		for (int i = 0; i < 40; i++) {
 			z += 0.25;
 			run(z, false);
 		}
@@ -876,7 +1167,7 @@ public class DirectorClientTests implements FabricClientGameTest {
 
 	private static boolean fromOutside(Shot shot) {
 		return switch (shot.kind()) {
-			case CHASE, SIDE, ORBIT, PURSUIT, HERO, HIGH, TOP, CRANE -> true;
+			case CHASE, SIDE, ORBIT, PURSUIT, HERO, HIGH, TOP, CRANE, STAIRS -> true;
 			case CAMERA, FIRST_PERSON, HUNTER, SURPRISE, REVEAL, MONSTER -> false;
 		};
 	}
@@ -959,8 +1250,8 @@ public class DirectorClientTests implements FabricClientGameTest {
 		command(walls + "stone");
 		command("fill ~-1 ~ ~15 ~1 ~3 ~17 air");
 		try {
-			// Calm shots last 5 seconds or more.
-			context.waitTicks(30);
+			// A new shot is given 1.6 seconds, and calm ones last 8 seconds or more.
+			context.waitTicks(40);
 			check(context.computeOnClient(mc -> AutoDirector.get().shot().orElseThrow() != before), "left soon");
 			context.waitTicks(2);
 			boolean soon = context.computeOnClient(mc -> !fromOutside(AutoDirector.get().shot().orElseThrow()) || AutoDirector.get().shot().orElseThrow().distance() < 4);
@@ -1020,14 +1311,29 @@ public class DirectorClientTests implements FabricClientGameTest {
 		return false;
 	}
 
+	/** As the other, but the director goes on filming, and so knows how long the target has stood. */
+	private boolean picksOn(Shot.Kind kind, int times) {
+		for (int seed = 0; seed < times; seed++) {
+			int s = seed;
+			context.runOnClient(mc -> AutoDirector.get().setLooseForTest(random(s)));
+			context.waitTick();
+			if (kind() == kind) {
+				return true;
+			}
+		}
+		return false;
+	}
+
 	private void revealComesOutFromBehindAPillar() {
 		join("alice", start.add(0, 0, 8));
 		film("alice");
-		check(!picks(Shot.Kind.REVEAL, 40), "nothing to come out from behind of in the open");
+		// It comes only when she has stood for a while.
+		context.waitTicks(45);
+		check(!picksOn(Shot.Kind.REVEAL, 40), "nothing to come out from behind of in the open");
 		command("fill ~ ~ ~12 ~ ~3 ~12 stone");
 		try {
 			waitUntil(mc -> !mc.level.getBlockState(BlockPos.containing(start.add(0, 1, 12))).isAir(), "the pillar is there");
-			boolean picked = picks(Shot.Kind.REVEAL, 200);
+			boolean picked = picksOn(Shot.Kind.REVEAL, 200);
 			check(picked, "a reveal");
 			context.waitTicks(1);
 			check(!visible("alice"), "hidden at first, from " + camera());
@@ -1168,7 +1474,7 @@ public class DirectorClientTests implements FabricClientGameTest {
 		command(tower + "stone");
 		try {
 			waitUntil(mc -> !mc.level.getBlockState(BlockPos.containing(start.add(2, 10, 8))).isAir(), "the tower is there");
-			context.waitTicks(20);
+			context.waitTicks(40);
 			check(kind() != Shot.Kind.TOP, "left soon, was " + shot());
 			check(!picks(Shot.Kind.TOP, 300), "none beside the tower, was " + shot());
 		} finally {
@@ -1277,11 +1583,12 @@ public class DirectorClientTests implements FabricClientGameTest {
 	private void revealIsLeftIfOnlyHerEyesShow() {
 		join("alice", start.add(0, 0, 8));
 		film("alice");
+		context.waitTicks(45);
 		command("fill ~ ~ ~12 ~ ~3 ~12 stone");
 		String[] ring = {"~-1 ~ ~7 ~1 ~ ~7", "~-1 ~ ~9 ~1 ~ ~9", "~-1 ~ ~8 ~-1 ~ ~8", "~1 ~ ~8 ~1 ~ ~8"};
 		try {
 			waitUntil(mc -> !mc.level.getBlockState(BlockPos.containing(start.add(0, 1, 12))).isAir(), "the pillar is there");
-			check(picks(Shot.Kind.REVEAL, 200), "a reveal");
+			check(picksOn(Shot.Kind.REVEAL, 200), "a reveal");
 			context.waitTicks(45);
 			check(kind() == Shot.Kind.REVEAL && inSight("alice", 0.2), "she has come out");
 			for (String side : ring) {
@@ -1456,7 +1763,7 @@ public class DirectorClientTests implements FabricClientGameTest {
 				}
 			}
 		});
-		context.waitTicks(24);
+		context.waitTicks(40);
 		check(kind() != Shot.Kind.HUNTER, "a shot that shows her, was " + shot());
 	}
 

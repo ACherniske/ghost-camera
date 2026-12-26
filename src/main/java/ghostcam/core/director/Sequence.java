@@ -33,7 +33,7 @@ public record Sequence(List<Step> steps, boolean danger) {
 	private static final Sequence FIGHT = danger(List.of(Kind.CHASE, Kind.TOP, Kind.CAMERA), List.of(Kind.HUNTER, Kind.CHASE), List.of(Kind.FIRST_PERSON, Kind.CHASE));
 
 	private static Sequence calm(List<Kind> wide, List<Kind> middle, List<Kind> close) {
-		return new Sequence(List.of(new Step(wide, Size.WIDE, 7.5), new Step(middle, Size.MIDDLE, 7), new Step(close, Size.CLOSE, 6)), false);
+		return new Sequence(List.of(new Step(wide, Size.WIDE, 9), new Step(middle, Size.MIDDLE, 8.5), new Step(close, Size.CLOSE, 8)), false);
 	}
 
 	/** Faster and faster. */

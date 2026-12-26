@@ -281,6 +281,7 @@ class FollowTest {
 		run(FollowMode.CHASE, 1 / 60.0, 60, OPEN, t -> STILL);
 		assertTrue(distance(EYES, pose.pos()) < 2.5, "glides back out, was " + pose);
 		settle(FollowMode.CHASE, STILL);
+		settle(FollowMode.CHASE, STILL);
 		assertAt(new Pos(100, 71.5, -45), pose.pos(), 0.01);
 	}
 
@@ -329,5 +330,124 @@ class FollowTest {
 		assertAt(before.pos(), pose.pos(), 0.001);
 		settle(FollowMode.CHASE, STILL);
 		assertAt(before.pos(), pose.pos(), 0.01);
+	}
+
+	/** Beside a rough wall the way is free for a moment again and again. */
+	@Test
+	void roughWallDoesNotShakeTheCamera() {
+		settle(FollowMode.CHASE, STILL);
+		int[] frame = {0};
+		Sight rough = (from, to) -> Math.min(frame[0] / 6 % 2 == 0 ? 2.6 : 4.4, distance(from, to));
+		double before = 0;
+		int turns = 0;
+		double way = 0;
+		for (; frame[0] < 240; frame[0]++) {
+			double was = distance(EYES, pose.pos());
+			pose = follow.frame(FollowMode.CHASE, pose, STILL, 1 / 60.0, rough);
+			double step = distance(EYES, pose.pos()) - was;
+			if (frame[0] > 30) {
+				turns += step * before < -1e-9 ? 1 : 0;
+				way += Math.abs(step);
+			}
+			before = step;
+		}
+		assertTrue(turns <= 1 && way < 0.3, turns + " turns on " + way + " blocks");
+	}
+
+	/** What comes near the camera's side brings it in before it is in the way. */
+	@Test
+	void cameraComesInBeforeAWallIsInItsWay() {
+		settle(FollowMode.CHASE, STILL);
+		// Something a little beside the line to the camera, but not on it.
+		Sight beside = (from, to) -> Math.abs(to.x() - 100) > 0.1 ? Math.min(3, distance(from, to)) : distance(from, to);
+		double full = distance(EYES, pose.pos());
+		double before = full;
+		for (int i = 0; i < 60; i++) {
+			run(FollowMode.CHASE, 1 / 60.0, 60, beside, t -> STILL);
+			double now = distance(EYES, pose.pos());
+			assertTrue(before - now < 0.3, "no jump, was " + (before - now));
+			before = now;
+		}
+		assertTrue(before < full - 1.5, "comes in, was " + before + " of " + full);
+	}
+
+	@Test
+	void trailLeadsTheCameraRoundTheCorner() {
+		var trail = new Trail();
+		for (double z = -60; z <= -46; z += 0.2) {
+			trail.add(new Pos(94, 70, z));
+		}
+		for (double x = 94; x <= 100; x += 0.2) {
+			trail.add(new Pos(x, 70, -46));
+		}
+		var target = new Target(new Pos(100, 70, -46), -90, 0);
+		follow.setStyle(new Follow.Style(0, 8, 0.5));
+		follow.setTrail(trail, 1, 32, 0);
+		run(FollowMode.CHASE, 2, 60, OPEN, t -> target);
+		assertAt(new Pos(94.1, 70.5, -48), pose.pos(), 0.4);
+		assertLooksAt(target.eyes(), pose);
+		follow.setTrail(trail, 0, 32, 0);
+		run(FollowMode.CHASE, 3, 60, OPEN, t -> target);
+		assertAt(new Pos(92, 70.5, -46), pose.pos(), 0.1);
+		assertLooksAt(target.eyes(), pose);
+	}
+
+	@Test
+	void chaseStandsStillWhileTheWayIsLostAndGlidesOn() {
+		var trail = new Trail();
+		for (double x = 88; x <= 100; x += 0.2) {
+			trail.add(new Pos(x, 70, -46));
+		}
+		var target = new Target(new Pos(100, 70, -46), -90, 0);
+		follow.setStyle(new Follow.Style(0, 5, 0.5));
+		follow.setTrail(trail, 1, 32, 0);
+		run(FollowMode.CHASE, 2, 60, OPEN, t -> target);
+		Pos before = pose.pos();
+		// She turns round, and there is a wall right behind her.
+		var turned = new Target(target.eyes(), 90, 0);
+		Follow.Sight wall = (from, to) -> to.x() > 100.2 ? 0.2 : Math.hypot(Math.hypot(from.x() - to.x(), from.y() - to.y()), from.z() - to.z());
+		follow.setTrail(trail, 0.5, 0, 0);
+		run(FollowMode.CHASE, 1, 60, wall, t -> turned);
+		assertAt(before, pose.pos(), 1e-6);
+		assertLooksAt(target.eyes(), pose);
+		// The way is there again.
+		follow.setTrail(trail, 1, 32, 0);
+		run(FollowMode.CHASE, 1.0 / 60, 60, wall, t -> turned);
+		assertAt(before, pose.pos(), 0.3);
+	}
+
+	@Test
+	void chaseDoesNotStandStillBehindAWall() {
+		var trail = new Trail();
+		for (double x = 88; x <= 100; x += 0.2) {
+			trail.add(new Pos(x, 70, -46));
+		}
+		var target = new Target(new Pos(100, 70, -46), -90, 0);
+		follow.setStyle(new Follow.Style(0, 5, 0.5));
+		follow.setTrail(trail, 1, 32, 0);
+		run(FollowMode.CHASE, 2, 60, OPEN, t -> target);
+		Follow.Sight wall = (from, to) -> to.x() < 97 ? 3 : Math.hypot(Math.hypot(from.x() - to.x(), from.y() - to.y()), from.z() - to.z());
+		follow.setTrail(trail, 1, 0, 0);
+		run(FollowMode.CHASE, 1, 60, wall, t -> target);
+		assertTrue(pose.pos().x() > 96.9, "in sight again, was " + pose.pos());
+	}
+
+	@Test
+	void chaseUpAStairIsLiftedAsFarAsItMay() {
+		var trail = new Trail();
+		for (double i = 0; i <= 12; i += 0.2) {
+			trail.add(new Pos(88 + i, 58 + i, -46));
+		}
+		var target = new Target(new Pos(100, 70, -46), -90, 0);
+		follow.setStyle(new Follow.Style(0, 4, 0.3));
+		follow.setTrail(trail, 1, 32, 0);
+		run(FollowMode.CHASE, 3, 60, OPEN, t -> target);
+		double low = pose.pos().y();
+		follow.setTrail(trail, 1, 32, 2);
+		run(FollowMode.CHASE, 1.0 / 60, 60, OPEN, t -> target);
+		assertEquals(low, pose.pos().y(), 0.1, "not at once");
+		run(FollowMode.CHASE, 6, 60, OPEN, t -> target);
+		assertEquals(low + 2, pose.pos().y(), 0.05);
+		assertLooksAt(target.eyes(), pose);
 	}
 }

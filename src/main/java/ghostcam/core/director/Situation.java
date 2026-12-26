@@ -1,6 +1,8 @@
 package ghostcam.core.director;
 
+import java.util.EnumSet;
 import java.util.List;
+import java.util.Set;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -14,11 +16,36 @@ import org.jspecify.annotations.Nullable;
  * @param newPlace whether the target has come to a place that no {@link Shot.Kind#HIGH} shot has shown
  * @param ruined whether the current shot is so bad that it cannot wait
  * @param entrance a big mob that has not been shown yet, or null
+ * @param climb blocks a second up stairs or ladders, less than 0 down
+ * @param events what has just happened
+ * @param spotted a mob that the target has just seen but the viewer has not, or null
  */
 public record Situation(double speed, boolean danger, boolean hunted, List<Integer> cameras, boolean spoiled, @Nullable Surprise surprise, boolean ruined, boolean newPlace,
-		@Nullable Entrance entrance) {
+		@Nullable Entrance entrance, double climb, Set<Event> events, @Nullable Surprise spotted) {
 	public Situation {
 		cameras = List.copyOf(cameras);
+		events = Set.copyOf(events);
+	}
+
+	public Situation(double speed, boolean danger, boolean hunted, List<Integer> cameras, boolean spoiled, @Nullable Surprise surprise, boolean ruined, boolean newPlace, @Nullable Entrance entrance) {
+		this(speed, danger, hunted, cameras, spoiled, surprise, ruined, newPlace, entrance, 0, Set.of(), null);
+	}
+
+	/** The same on stairs. */
+	public Situation climbing(double climb) {
+		return new Situation(speed, danger, hunted, cameras, spoiled, surprise, ruined, newPlace, entrance, climb, events, spotted);
+	}
+
+	/** The same when the target has just seen a mob. */
+	public Situation spotting(@Nullable Surprise spotted) {
+		return new Situation(speed, danger, hunted, cameras, spoiled, surprise, ruined, newPlace, entrance, climb, events, spotted);
+	}
+
+	/** The same when this has happened too. */
+	public Situation with(Event event) {
+		var all = EnumSet.of(event);
+		all.addAll(events);
+		return new Situation(speed, danger, hunted, cameras, spoiled, surprise, ruined, newPlace, entrance, climb, all, spotted);
 	}
 
 	public Situation(double speed, boolean danger, boolean hunted, List<Integer> cameras, boolean spoiled, @Nullable Surprise surprise, boolean ruined, boolean newPlace) {

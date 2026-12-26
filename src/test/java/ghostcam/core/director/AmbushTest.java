@@ -88,4 +88,29 @@ class AmbushTest {
 		assertTrue(Ambush.framed(Ambush.camera(eyes, Ambush.yaw(eyes, mob, -45), 3.5), eyes, mob));
 		assertFalse(Ambush.framed(Ambush.camera(eyes, Ambush.yaw(eyes, mob, 90), 3.5), eyes, mob));
 	}
+
+	@Test
+	void aMobIsSpottedOnceAndAnewAfterAWhile() {
+		Ambush ambush = new Ambush();
+		UUID mob = UUID.randomUUID();
+		assertFalse(ambush.spots(mob, 0.5, 10, 0), "at the edge of its view");
+		assertFalse(ambush.spots(mob, 1, 20, 0), "far away");
+		assertTrue(ambush.spots(mob, 0.9, 10, 1));
+		assertFalse(ambush.spots(mob, 0.9, 10, 2));
+		assertFalse(ambush.spots(mob, 0.9, 10, 9), "it has looked at it since");
+		assertTrue(ambush.spots(mob, 0.9, 10, 18));
+	}
+
+	@Test
+	void aMobThatStandsAboutDoesNotCome() {
+		Ambush ambush = new Ambush();
+		UUID mob = UUID.randomUUID();
+		assertFalse(ambush.comes(mob, 0));
+		ambush.walks(mob, 2, 12, 1);
+		assertTrue(ambush.comes(mob, 1.5));
+		ambush.walks(mob, 0, 12, 2);
+		assertFalse(ambush.comes(mob, 2), "it has stopped");
+		ambush.walks(mob, 0, 3, 3);
+		assertTrue(ambush.comes(mob, 3), "it is there already");
+	}
 }
