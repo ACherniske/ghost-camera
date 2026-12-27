@@ -58,6 +58,9 @@ public final class Follow {
 	private static final double MOSTLY = 0.5;
 	/** Seconds in which a chase comes down to the trail where something hides the target from above it. */
 	private static final double DOWN = 0.08;
+	/** Seconds in which it goes higher where the target climbs, twice one after the other so that it starts softly; or where it stands and looks up at them. */
+	private static final double UP = 0.13;
+	private static final double STANDS_UP = 0.5;
 	private static final Pos NONE = new Pos(0, 0, 0);
 
 	private double startDistance = ClientSettings.DEFAULTS.followDistance();
@@ -94,6 +97,7 @@ public final class Follow {
 	private double gone;
 	private double pace;
 	private double rise;
+	private double rising;
 	private double lift;
 	/** Where a chase would look if it did not keep to the trail. */
 	private double aimYaw;
@@ -266,7 +270,7 @@ public final class Follow {
 
 		if (stands) {
 			aimed = false;
-			return lookingAt(current.pos(), current.yaw(), easedYaw, easedPitch, cut, seconds);
+			return lookingAt(standing(current.pos(), eyes, seconds, sight), current.yaw(), easedYaw, easedPitch, cut, seconds);
 		}
 		CameraPose next = onItsWay(mode, current, eyes, easedYaw, easedPitch, behind, height, cut || !wasAimed, seconds, sight);
 		if (stood && !cut && !entered) {
@@ -284,6 +288,14 @@ public final class Follow {
 			return next;
 		}
 		return lookingAt(at, current.yaw(), easedYaw, easedPitch, cut, seconds);
+	}
+
+	/** Where a chase that has stopped is: no lower than the eyes if there is room, as nobody looks good from below. */
+	private static Pos standing(Pos at, Pos eyes, double seconds, Sight sight) {
+		double up = (eyes.y() - at.y()) * (1 - Math.exp(-seconds / STANDS_UP));
+		Pos higher = new Pos(at.x(), at.y() + up, at.z());
+		boolean room = up > 0 && sight.clearDistance(at, new Pos(at.x(), at.y() + up + WALL_GAP, at.z())) >= up + WALL_GAP - SAME;
+		return room && clear(eyes, higher, sight) == Double.POSITIVE_INFINITY ? higher : at;
 	}
 
 	private CameraPose onItsWay(FollowMode mode, CameraPose current, Pos eyes, double easedYaw, double easedPitch, double behind, double height, boolean starts, double seconds, Sight sight) {
@@ -304,7 +316,9 @@ public final class Follow {
 			}
 			// Where something hides the target from above its trail, the camera comes down to it: better than right into the face.
 			double high = down > 0 ? 0 : height + lift;
-			rise = starts ? height + lift : ease(rise, high, high, seconds, down > 0 ? DOWN : STYLE_MOVES);
+			boolean climbs = !starts && lift > 0 && high > rise;
+			rising = climbs ? ease(rising, high, high, seconds, UP) : rise;
+			rise = starts ? height + lift : climbs ? ease(rise, rising, rising, seconds, UP) : ease(rise, high, high, seconds, down > 0 ? DOWN : STYLE_MOVES);
 			Pos on = trail.back(eyes, trailBack);
 			Pos wanted = along(off, new Pos(on.x(), on.y() + rise, on.z()), onTrail);
 			boolean hidden = onTrail >= MOSTLY && trailSight >= TRAIL_LOST && clear(eyes, wanted, sight) != Double.POSITIVE_INFINITY;

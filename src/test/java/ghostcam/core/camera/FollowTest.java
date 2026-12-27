@@ -610,4 +610,58 @@ class FollowTest {
 		}
 		assertTrue(most < 0.28 / 3 * 1.5, "a step of " + most);
 	}
+
+	/** Up steep stairs the trail is far below, and the camera is soon as high above it as it was told. */
+	@Test
+	void chaseIsSoonHighEnoughOnTheWayUp() {
+		var trail = new Trail();
+		for (double x = 88; x <= 100; x += 0.2) {
+			trail.add(new Pos(x, 70, -46));
+		}
+		var target = new Target(new Pos(100, 70, -46), -90, 0);
+		follow.setStyle(new Follow.Style(0, 4, 0.2));
+		follow.setTrail(trail, 1, 32, 0);
+		run(FollowMode.CHASE, 2, 60, OPEN, t -> target);
+		assertEquals(70.2, pose.pos().y(), 0.05);
+		follow.setTrail(trail, 1, 32, 1.5);
+		run(FollowMode.CHASE, 0.5, 60, OPEN, t -> target);
+		assertTrue(pose.pos().y() > 71.3, "up there, was " + pose.pos().y());
+		// It has no hurry on the way down: that would only be unrest.
+		follow.setTrail(trail, 1, 32, 0);
+		run(FollowMode.CHASE, 0.5, 60, OPEN, t -> target);
+		assertTrue(pose.pos().y() > 70.7, "slowly down, was " + pose.pos().y());
+	}
+
+	@Test
+	void chaseThatStandsDoesNotLookUpFromBelow() {
+		var trail = new Trail();
+		for (double x = 88; x <= 100; x += 0.2) {
+			trail.add(new Pos(x, 70, -46));
+		}
+		follow.setStyle(new Follow.Style(0, 3, 0.2));
+		follow.setTrail(trail, 1, 32, 0);
+		run(FollowMode.CHASE, 2, 60, OPEN, t -> new Target(new Pos(100, 70, -46), -90, 0));
+		var higher = new Target(new Pos(99, 71, -46), 90, 0);
+		follow.setTrail(trail, 1, 0, 0);
+		Pos before = pose.pos();
+		run(FollowMode.CHASE, 2, 60, OPEN, t -> higher);
+		assertTrue(pose.pos().y() > 70.9 && pose.pos().y() < 71.3, "as high as the eyes, was " + pose.pos().y());
+		assertEquals(before.x(), pose.pos().x(), 0.01);
+	}
+
+	@Test
+	void chaseThatStandsStaysUnderACeiling() {
+		var trail = new Trail();
+		for (double x = 88; x <= 100; x += 0.2) {
+			trail.add(new Pos(x, 70, -46));
+		}
+		follow.setStyle(new Follow.Style(0, 3, 0.2));
+		follow.setTrail(trail, 1, 32, 0);
+		run(FollowMode.CHASE, 2, 60, OPEN, t -> new Target(new Pos(100, 70, -46), -90, 0));
+		follow.setTrail(trail, 1, 0, 0);
+		// Above the camera there is a ceiling at 70.6.
+		Follow.Sight low = (from, to) -> to.y() > 70.6 && Math.abs(from.x() - to.x()) < 0.01 ? Math.max(0, 70.6 - from.y()) : distance(from, to);
+		run(FollowMode.CHASE, 2, 60, low, t -> new Target(new Pos(99, 71, -46), 90, 0));
+		assertTrue(pose.pos().y() < 70.6 - 0.1, "under it, was " + pose.pos().y());
+	}
 }
