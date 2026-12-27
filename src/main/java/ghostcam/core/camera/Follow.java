@@ -41,6 +41,18 @@ public final class Follow {
 	private static final double STAYS = 0.5;
 	private static final double OUT_EASE = 0.8;
 	private static final double SAME = 0.01;
+	/** How far above or below the eyes the director's camera may look: whoever falls would drop out of the picture. */
+	private static final double OFF = 0.5;
+	/** Nearer than this to right above somebody, it hardly turns round any more, or the picture would spin; and how fast it still does. */
+	private static final double OVERHEAD = 0.8;
+	private static final double SPINS = 4;
+	/** How many degrees from the middle of the director's picture the head may be. */
+	private static final double IN_PICTURE = 24;
+	/** With less in sight the head is in a block, or a door has closed right behind it. For so many seconds a chase waits before it goes that near. */
+	private static final double BLIND = WALL_GAP + 0.05;
+	private static final double BLIND_WAITS = 0.5;
+	/** Seconds in which a chase comes down to the trail where something hides the target from above it. */
+	private static final double DOWN = 0.08;
 	private static final Pos NONE = new Pos(0, 0, 0);
 
 	private double startDistance = ClientSettings.DEFAULTS.followDistance();
@@ -82,9 +94,22 @@ public final class Follow {
 	/** Whether it stands still, and how far it still is from where it would be if it had not. */
 	private boolean stands;
 	private Pos behindhand = NONE;
+	private double blind;
+	/** For how many more seconds a chase stays down on the trail. */
+	private double down;
+	/** Whether the last picture was turned to keep the head in it, so that its angles are not those of the chase. */
+	private boolean turned;
 
-	/** What is followed, with Minecraft's angles. */
-	public record Target(Pos eyes, float yaw, float pitch) {
+	/**
+	 * What is followed, with Minecraft's angles.
+	 *
+	 * @param eyes where they are without jumps
+	 * @param head where they really are
+	 */
+	public record Target(Pos eyes, float yaw, float pitch, Pos head) {
+		public Target(Pos eyes, float yaw, float pitch) {
+			this(eyes, yaw, pitch, eyes);
+		}
 	}
 
 	/**
@@ -104,6 +129,55 @@ public final class Follow {
 
 	/** Where the camera is {@code seconds} after {@code current}. */
 	public CameraPose frame(FollowMode mode, CameraPose current, Target target, double seconds, Sight sight) {
+		CameraPose next = waits(mode, current, target.eyes(), seconds, sight) ? alongWith(current, target.eyes()) : follow(mode, current, target, seconds, sight);
+		CameraPose shown = style != null && mode == FollowMode.CHASE ? inPicture(next, target.head()) : next;
+		turned = shown != next;
+		return shown;
+	}
+
+	/** Whether the head is in a block, as happens on a ride, or right before one: nothing is to be seen from there, but only for a moment. */
+	private boolean waits(FollowMode mode, CameraPose current, Pos eyes, double seconds, Sight sight) {
+		if (style == null || mode != FollowMode.CHASE || lastMode != mode || lastEyes == null || distance(lastEyes, eyes) > JUMP || distance(eyes, current.pos()) < WALL_GAP
+				|| sight.clearDistance(eyes, current.pos()) > BLIND) {
+			blind = 0;
+			return false;
+		}
+		blind += seconds;
+		return blind < BLIND_WAITS;
+	}
+
+	private CameraPose alongWith(CameraPose current, Pos eyes) {
+		Pos way = minus(eyes, lastEyes);
+		anchor = plus(anchor, way);
+		lastEyes = eyes;
+		return new CameraPose(plus(current.pos(), way), current.yaw(), current.pitch());
+	}
+
+	/** Turned as little as needed to have this place in the picture. */
+	private static CameraPose inPicture(CameraPose pose, Pos at) {
+		Pos way = minus(at, pose.pos());
+		double far = Math.hypot(Math.hypot(way.x(), way.y()), way.z());
+		if (far < WALL_GAP) {
+			return pose;
+		}
+		double yaw = Math.toRadians(pose.yaw());
+		double pitch = Math.toRadians(pose.pitch());
+		Pos look = new Pos(-Math.sin(yaw) * Math.cos(pitch), -Math.sin(pitch), Math.cos(yaw) * Math.cos(pitch));
+		double off = Math.acos(Math.clamp((look.x() * way.x() + look.y() * way.y() + look.z() * way.z()) / far, -1, 1));
+		double most = Math.toRadians(IN_PICTURE);
+		if (off <= most || Math.sin(off) < 1e-6) {
+			return pose;
+		}
+		// On the shortest way from where it looks to there.
+		double from = Math.sin(most) / Math.sin(off);
+		double to = Math.sin(off - most) / Math.sin(off);
+		double x = look.x() * from + way.x() / far * to;
+		double y = look.y() * from + way.y() / far * to;
+		double z = look.z() * from + way.z() / far * to;
+		return new CameraPose(pose.pos(), (float) Math.toDegrees(Math.atan2(-x, z)), (float) -Math.toDegrees(Math.atan2(y, Math.hypot(x, z))));
+	}
+
+	private CameraPose follow(FollowMode mode, CameraPose current, Target target, double seconds, Sight sight) {
 		Pos eyes = target.eyes();
 		boolean entered = mode != lastMode;
 		boolean cut = lastEyes == null || distance(lastEyes, eyes) > JUMP || entered && mode == FollowMode.FIRST_PERSON;
@@ -145,10 +219,13 @@ public final class Follow {
 					ease(anchor.x(), lastEyes.x(), eyes.x(), seconds, positionEase),
 					ease(anchor.y(), lastEyes.y(), eyes.y(), seconds, positionEase),
 					ease(anchor.z(), lastEyes.z(), eyes.z(), seconds, positionEase));
+			if (style != null) {
+				anchor = new Pos(anchor.x(), Math.clamp(anchor.y(), eyes.y() - OFF, eyes.y() + OFF), anchor.z());
+			}
 			radius = ease(radius, wantedRadius, wantedRadius, seconds, style != null && mode == FollowMode.CHASE ? STYLE_MOVES : positionEase);
 		}
 		double turnEase = mode == FollowMode.FIRST_PERSON ? FIRST_PERSON_EASE : style != null && mode == FollowMode.CHASE ? STYLE_EASE : rotationEase;
-		boolean goesOn = aimed && !entered;
+		boolean goesOn = (aimed || turned) && !entered;
 		double easedYaw = cut ? yaw : easeAngle(goesOn ? aimYaw : current.yaw(), lastYaw, yaw, seconds, turnEase);
 		double easedPitch = cut ? pitch : ease(goesOn ? aimPitch : current.pitch(), lastPitch, pitch, seconds, turnEase);
 		aimYaw = easedYaw;
@@ -163,6 +240,7 @@ public final class Follow {
 				&& clear(eyes, current.pos(), sight) == Double.POSITIVE_INFINITY;
 		if (cut || entered) {
 			behindhand = NONE;
+			down = 0;
 		}
 		lastMode = mode;
 		lastEyes = eyes;
@@ -171,7 +249,7 @@ public final class Follow {
 
 		if (stands) {
 			aimed = false;
-			return lookingAt(current.pos(), easedYaw, easedPitch);
+			return lookingAt(current.pos(), current.yaw(), easedYaw, easedPitch, cut, seconds);
 		}
 		CameraPose next = onItsWay(mode, current, eyes, easedYaw, easedPitch, behind, height, cut || !wasAimed, seconds, sight);
 		if (stood && !cut && !entered) {
@@ -188,7 +266,7 @@ public final class Follow {
 			behindhand = NONE;
 			return next;
 		}
-		return lookingAt(at, easedYaw, easedPitch);
+		return lookingAt(at, current.yaw(), easedYaw, easedPitch, cut, seconds);
 	}
 
 	private CameraPose onItsWay(FollowMode mode, CameraPose current, Pos eyes, double easedYaw, double easedPitch, double behind, double height, boolean starts, double seconds, Sight sight) {
@@ -196,10 +274,19 @@ public final class Follow {
 			Pos off = straightBehind(easedYaw, easedPitch);
 			double most = Math.min(behind, trailSight);
 			trailBack = starts ? most : ease(trailBack, most, most, seconds, most < trailBack ? TRAIL_IN : TRAIL_OUT);
-			rise = starts ? height + lift : ease(rise, height + lift, height + lift, seconds, STYLE_MOVES);
+			// Where something hides the target from above its trail, the camera comes down to it: better than right into the face.
+			double high = down > 0 ? 0 : height + lift;
+			rise = starts ? height + lift : ease(rise, high, high, seconds, down > 0 ? DOWN : STYLE_MOVES);
 			Pos on = trail.back(eyes, trailBack);
+			boolean hidden = onTrail > 1 - SAME && trailSight >= TRAIL_LOST && clear(eyes, new Pos(on.x(), on.y() + rise, on.z()), sight) != Double.POSITIVE_INFINITY;
+			down = hidden ? STAYS : down - seconds;
+			if (down > 0 && onTrail > 1 - SAME) {
+				reach = tight = Double.POSITIVE_INFINITY;
+				double room = rise <= 0 ? 0 : Math.max(0, sight.clearDistance(on, new Pos(on.x(), on.y() + rise + WALL_GAP, on.z())) - WALL_GAP);
+				return lookingAt(new Pos(on.x(), on.y() + Math.min(rise, room), on.z()), starts ? (float) easedYaw : current.yaw(), easedYaw, easedPitch, starts, seconds);
+			}
 			Pos at = inSight(eyes, along(off, new Pos(on.x(), on.y() + rise, on.z()), onTrail), seconds, sight);
-			return lookingAt(at, easedYaw, easedPitch);
+			return lookingAt(at, starts ? (float) easedYaw : current.yaw(), easedYaw, easedPitch, starts, seconds);
 		}
 		Pos at = switch (mode) {
 			case CHASE, ORBIT -> inSight(eyes, straightBehind(easedYaw, easedPitch), seconds, sight);
@@ -209,11 +296,22 @@ public final class Follow {
 		return new CameraPose(at, (float) easedYaw, (float) easedPitch);
 	}
 
-	/** At this place, looking at the target; with these angles if it is right there. */
-	private CameraPose lookingAt(Pos at, double yaw, double pitch) {
+	/** At this place, looking at the target; with these angles if it is right there. From above, it keeps the way it was turned. */
+	private CameraPose lookingAt(Pos at, float before, double yaw, double pitch, boolean cut, double seconds) {
+		if (distance(at, anchor) < SAME) {
+			return new CameraPose(at, (float) yaw, (float) pitch);
+		}
 		double away = Math.hypot(anchor.x() - at.x(), anchor.z() - at.z());
-		return away < SAME ? new CameraPose(at, (float) yaw, (float) pitch)
-				: new CameraPose(at, (float) Math.toDegrees(Math.atan2(at.x() - anchor.x(), anchor.z() - at.z())), (float) Math.toDegrees(Math.atan2(at.y() - anchor.y(), away)));
+		double there = away < SAME ? before : Math.toDegrees(Math.atan2(at.x() - anchor.x(), anchor.z() - at.z()));
+		if (away < OVERHEAD && !cut) {
+			double part = away / OVERHEAD;
+			there = before + Math.IEEEremainder(there - before, 360) * (1 - Math.exp(-seconds * SPINS * part * part / (1 - part)));
+		}
+		return new CameraPose(at, (float) there, (float) Math.toDegrees(Math.atan2(at.y() - anchor.y(), away)));
+	}
+
+	private static Pos plus(Pos a, Pos b) {
+		return new Pos(a.x() + b.x(), a.y() + b.y(), a.z() + b.z());
 	}
 
 	private static Pos minus(Pos a, Pos b) {
@@ -259,7 +357,7 @@ public final class Follow {
 	public void reset() {
 		lastMode = null;
 		lastEyes = null;
-		aimed = stands = false;
+		aimed = stands = turned = false;
 		behindhand = NONE;
 		reach = tight = Double.POSITIVE_INFINITY;
 	}

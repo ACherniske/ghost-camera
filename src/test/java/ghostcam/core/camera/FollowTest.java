@@ -450,4 +450,93 @@ class FollowTest {
 		assertEquals(low + 2, pose.pos().y(), 0.05);
 		assertLooksAt(target.eyes(), pose);
 	}
+
+	/** Along x, then straight down, as in a shaft. */
+	private static Target falling(double seconds) {
+		double down = seconds < 1 ? 0 : Math.min(30, 14 * (seconds - 1)) * (seconds - 1);
+		return new Target(new Pos(95 + 5 * Math.min(1, seconds), 70 - down, -46), -90, 0);
+	}
+
+	private static double offCentre(CameraPose pose, Pos point) {
+		double x = point.x() - pose.pos().x();
+		double y = point.y() - pose.pos().y();
+		double z = point.z() - pose.pos().z();
+		double yaw = Math.toRadians(pose.yaw());
+		double pitch = Math.toRadians(pose.pitch());
+		double cos = (-Math.sin(yaw) * Math.cos(pitch) * x - Math.sin(pitch) * y + Math.cos(yaw) * Math.cos(pitch) * z) / Math.hypot(Math.hypot(x, y), z);
+		return Math.toDegrees(Math.acos(Math.clamp(cos, -1, 1)));
+	}
+
+	@Test
+	void chaseLooksDownAfterSomebodyWhoFalls() {
+		var trail = new Trail();
+		for (double x = 85; x <= 95; x += 0.2) {
+			trail.add(new Pos(x, 70, -46));
+		}
+		follow.setStyle(new Follow.Style(0, 3.5, 0.3));
+		run(FollowMode.CHASE, 1.0 / 60, 60, OPEN, t -> falling(0));
+		float yaw = pose.yaw();
+		for (int i = 0; i < 150; i++) {
+			Target target = falling(i / 60.0);
+			trail.add(target.eyes());
+			follow.setTrail(trail, 1, 32, 0);
+			pose = follow.frame(FollowMode.CHASE, pose, target, 1.0 / 60, OPEN);
+			assertTrue(offCentre(pose, target.eyes()) < 30, "in the picture after " + i + ", was " + offCentre(pose, target.eyes()));
+			assertAngle(yaw, pose.yaw(), 10);
+		}
+	}
+
+	@Test
+	void chaseRightAboveSomebodyLooksDown() {
+		var trail = new Trail();
+		for (double y = 80; y >= 70; y -= 0.2) {
+			trail.add(new Pos(100, y, -46));
+		}
+		var target = new Target(new Pos(100, 70, -46), -90, 0);
+		follow.setStyle(new Follow.Style(0, 4, 0.3));
+		follow.setTrail(trail, 1, 32, 0);
+		run(FollowMode.CHASE, 1, 60, OPEN, t -> target);
+		assertEquals(90, pose.pitch(), 1);
+	}
+
+	@Test
+	void chaseLooksAfterAHighJumpFromNear() {
+		Follow.Sight wall = (from, to) -> Math.min(1.8, distance(from, to));
+		follow.setStyle(new Follow.Style(0, 4, 0.3));
+		run(FollowMode.CHASE, 1, 60, wall, t -> STILL);
+		Pos head = new Pos(100, 71.25, -40);
+		pose = follow.frame(FollowMode.CHASE, pose, new Target(EYES, 0, 0, head), 1.0 / 60, wall);
+		assertTrue(offCentre(pose, head) < 26, "was " + offCentre(pose, head));
+	}
+
+	@Test
+	void chaseDoesNotJumpIntoAHeadThatIsInABlock() {
+		follow.setStyle(new Follow.Style(0, 4, 0.3));
+		run(FollowMode.CHASE, 1, 60, OPEN, t -> STILL);
+		double before = distance(EYES, pose.pos());
+		run(FollowMode.CHASE, 0.3, 60, (from, to) -> 0, t -> STILL);
+		assertEquals(before, distance(EYES, pose.pos()), 0.1);
+		// The same with a door that closes right behind it.
+		run(FollowMode.CHASE, 0.1, 60, OPEN, t -> STILL);
+		run(FollowMode.CHASE, 0.3, 60, (from, to) -> 0.25, t -> STILL);
+		assertEquals(before, distance(EYES, pose.pos()), 0.1);
+		run(FollowMode.CHASE, 1, 60, (from, to) -> 0, t -> STILL);
+		assertAt(EYES, pose.pos(), 0.01);
+	}
+
+	@Test
+	void chaseGoesDownToTheTrailWhereALintelHidesTheTarget() {
+		var trail = new Trail();
+		for (double x = 88; x <= 100; x += 0.2) {
+			trail.add(new Pos(x, 70, -46));
+		}
+		var target = new Target(new Pos(100, 70, -46), -90, 0);
+		follow.setStyle(new Follow.Style(0, 4, 0.8));
+		follow.setTrail(trail, 1, 32, 0);
+		run(FollowMode.CHASE, 2, 60, OPEN, t -> target);
+		// From above, nothing but the lintel is to be seen.
+		Follow.Sight lintel = (from, to) -> to.y() - from.y() > 0.05 ? 0.4 : distance(from, to);
+		run(FollowMode.CHASE, 0.2, 60, lintel, t -> target);
+		assertTrue(distance(target.eyes(), pose.pos()) > 2.5, "still on the trail, was " + pose.pos());
+	}
 }

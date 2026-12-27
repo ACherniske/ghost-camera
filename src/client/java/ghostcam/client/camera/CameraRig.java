@@ -671,8 +671,8 @@ public final class CameraRig {
 		eyeHeight = mode == FollowMode.FIRST_PERSON && eyeHeight >= 0 ? height + (eyeHeight - height) * Math.exp(-seconds / SNEAK_EASE) : height;
 		var eyes = now.getEyePosition(partialTick).add(0, eyeHeight - height, 0);
 		boolean firstPerson = mode == FollowMode.FIRST_PERSON;
-		double eyeY = levelled && !firstPerson ? this.level.frame(seconds) : eyes.y;
-		CameraPose next = follow.frame(mode, firstPerson ? coarse : pose, new Follow.Target(new Pos(eyes.x, eyeY, eyes.z), way == null ? now.getViewYRot(partialTick) : way.yaw(partialTick), now.getViewXRot(partialTick)),
+		double eyeY = levelled && !firstPerson ? this.level.frame(seconds, partialTick) : eyes.y;
+		CameraPose next = follow.frame(mode, firstPerson ? coarse : pose, new Follow.Target(new Pos(eyes.x, eyeY, eyes.z), way == null ? now.getViewYRot(partialTick) : way.yaw(partialTick), now.getViewXRot(partialTick), new Pos(eyes.x, eyes.y, eyes.z)),
 				seconds, (from, to) -> clearDistance(now, from, to));
 		// The server waits too while the game is paused.
 		double played = Minecraft.getInstance().isPaused() ? 0 : seconds;

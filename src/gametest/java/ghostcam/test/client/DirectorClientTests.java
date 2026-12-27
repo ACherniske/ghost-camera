@@ -142,6 +142,7 @@ public class DirectorClientTests implements FabricClientGameTest {
 			kit.test("chaseGoesRoundACorner", this::chaseGoesRoundACorner, this::reset);
 			kit.test("chaseIsNeverInTheFace", this::chaseIsNeverInTheFace, this::reset);
 			kit.test("stairsAreSeenOnTheWayUpAndDown", this::stairsAreSeenOnTheWayUpAndDown, this::reset);
+			kit.test("whoFallsDownAShaftStaysInThePicture", this::whoFallsDownAShaftStaysInThePicture, this::reset);
 			kit.test("jumpsDoNotRockTheCamera", this::jumpsDoNotRockTheCamera, this::reset);
 			kit.test("bigRoomIsWatchedFromItsCorner", this::bigRoomIsWatchedFromItsCorner, this::reset);
 			kit.test("findIsShown", this::findIsShown, this::reset);
@@ -768,6 +769,44 @@ public class DirectorClientTests implements FabricClientGameTest {
 		check(most[0] < 2, "hardly tips from tick to tick, was " + most[0]);
 	}
 
+	/** Along a corridor and then down a hole in its floor. */
+	private void whoFallsDownAShaftStaysInThePicture() {
+		motion(0);
+		int x = (int) Math.floor(start.x);
+		int y = (int) start.y;
+		int z = (int) start.z;
+		String all = "%d %d %d %d %d %d".formatted(x - 2, y, z + 4, x + 2, y + 28, z + 24);
+		command("fill " + all + " stone");
+		command("fill %d %d %d %d %d %d air".formatted(x - 1, y + 24, z + 5, x + 1, y + 26, z + 23));
+		command("fill %d %d %d %d %d %d air".formatted(x, y, z + 20, x, y + 23, z + 20));
+		try {
+			join("alice", start.add(0, 24, 7));
+			film("alice");
+			walk(new Vec3(0, 24, 7), new Vec3(0, 24, 14), 0.2, () -> { });
+			check(picksOn(Shot.Kind.CHASE, 60), "a chase");
+			walk(new Vec3(0, 24, 14), new Vec3(0, 24, 20), 0.25, () -> { });
+			double[] most = {0};
+			double fall = 0;
+			for (double up = 24; up > 0;) {
+				fall += 0.08;
+				double from = up;
+				up = Math.max(0, up - fall);
+				double at = up;
+				world.getServer().runOnServer(s -> {
+					ServerPlayer alice = s.getPlayerList().getPlayers().getLast();
+					alice.snapTo(start.x, start.y + at, start.z + 20, 0, 0);
+					alice.setOnGround(at == 0);
+				});
+				context.waitTick();
+				check(kind() == Shot.Kind.CHASE, "still the chase at " + from + ", was " + shot());
+				most[0] = Math.max(most[0], offCentre("alice"));
+			}
+			check(most[0] < 35, "in the picture all the way down, was " + most[0]);
+		} finally {
+			command("fill " + all + " air");
+		}
+	}
+
 	/** Three wide and three high, along z and then along x. */
 	private void chaseGoesRoundACorner() {
 		motion(0);
@@ -840,7 +879,9 @@ public class DirectorClientTests implements FabricClientGameTest {
 		int z = (int) start.z;
 		for (int i = 0; i < 16; i++) {
 			command("fill %d %d %d %d %d %d stone".formatted(x - 2, y, z + 14 + i, x + 2, y + i, z + 14 + i));
-			command("fill %d %d %d %d %d %d stone".formatted(x - 2, y, z + 67 - i, x + 2, y + i, z + 67 - i));
+			if (i < 15) {
+				command("fill %d %d %d %d %d %d stone".formatted(x - 2, y, z + 67 - i, x + 2, y + i, z + 67 - i));
+			}
 		}
 		command("fill %d %d %d %d %d %d stone".formatted(x - 2, y + 14, z + 29, x + 2, y + 14, z + 53));
 		try {
@@ -856,8 +897,8 @@ public class DirectorClientTests implements FabricClientGameTest {
 			// Over the top, and down on the other side.
 			for (int i = 0; i < 4 && !seen[1]; i++) {
 				// Not if another shot has just begun.
-				walk(new Vec3(0, 15, 28.4), new Vec3(0, 15, 52), 0.2, () -> { });
-				walk(new Vec3(0, 15, 52), new Vec3(0, 0, 67), 0.2, () -> seen[1] |= kind() == Shot.Kind.STAIRS && camera().pitch() > 20);
+				walk(new Vec3(0, 15, 28.4), new Vec3(0, 15, 54), 0.2, () -> { });
+				walk(new Vec3(0, 15, 54), new Vec3(0, 0, 69), 0.2, () -> seen[1] |= kind() == Shot.Kind.STAIRS && camera().pitch() > 20);
 			}
 			check(seen[0], "a shot of the stairs on the way up, was " + shot() + " " + camera());
 			check(lowest[0] > -22, "but it hardly looks up, was " + lowest[0]);
