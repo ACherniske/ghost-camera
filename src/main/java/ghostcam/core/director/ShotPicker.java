@@ -42,6 +42,8 @@ public final class ShotPicker {
 	static final double EYES_SHARE = 0.12;
 	static final double EYES_WINDOW = 60;
 	private static final double EYES_MUST = 3.5;
+	/** And no such shot is longer: from outside one sees more. */
+	private static final double EYES_MOST = 5;
 	/** Blocks a second up or down that are stairs, how long a shot of them stays after them, and at most. */
 	static final double STAIRS = 1;
 	/** A shot that is ruined within this many seconds has failed. */
@@ -527,7 +529,8 @@ public final class ShotPicker {
 			case TOP -> new Shot(c.kind(), 0, side * between(0, 60), 0.4, between(7, 10), side * TOP_TURN, length);
 			case CRANE -> crane(side * between(15, 50), between(4.5, 8.5), side * CRANE_TURN, now.newPlace(), Math.max(length, 6));
 			case REVEAL -> new Shot(c.kind(), 0, side, 0, 0, 0, Math.min(length, 6));
-			case CAMERA, FIRST_PERSON, HUNTER, SURPRISE, MONSTER, STAIRS -> new Shot(c.kind(), c.camera(), 0, 0, 0, 0, length);
+			case FIRST_PERSON -> new Shot(c.kind(), 0, 0, 0, 0, 0, Math.min(length, EYES_MOST));
+			case CAMERA, HUNTER, SURPRISE, MONSTER, STAIRS -> new Shot(c.kind(), c.camera(), 0, 0, 0, 0, length);
 		};
 	}
 

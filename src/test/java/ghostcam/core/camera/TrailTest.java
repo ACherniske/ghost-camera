@@ -106,4 +106,28 @@ class TrailTest {
 			before = at;
 		}
 	}
+
+	@Test
+	void isSteadyInAFall() {
+		walk(0, 0, 10);
+		double y = now.y();
+		double most = 0;
+		Pos before = trail.back(now, 4);
+		for (int tick = 0; tick < 20; tick++) {
+			trail.add(new Pos(0, y - (tick + 1) * 0.5, now.z()));
+			for (int frame = 0; frame < 3; frame++) {
+				// A picture is a little late.
+				double shown = Math.min(y, y - (tick - 1 + (frame + 1) / 3.0) * 0.5);
+				Pos at = trail.back(new Pos(0, shown, now.z()), 4);
+				most = Math.max(most, distance(before, at));
+				before = at;
+			}
+		}
+		// Twice as far as she falls in a picture, once: over the edge the way is aslant.
+		assertTrue(most < 0.35, "a step of " + most);
+	}
+
+	private static double distance(Pos a, Pos b) {
+		return Math.hypot(Math.hypot(a.x() - b.x(), a.y() - b.y()), a.z() - b.z());
+	}
 }

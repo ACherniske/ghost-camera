@@ -24,6 +24,8 @@ public final class Trail {
 	/** The newest first. */
 	private final Deque<Pos> points = new ArrayDeque<>();
 	private double length;
+	/** How far they have gone in all, up to the newest point. */
+	private double gone;
 
 	/** Where they are now. */
 	public void add(Pos at) {
@@ -38,6 +40,7 @@ public final class Trail {
 		} else if (step >= STEP) {
 			points.addFirst(at);
 			length += step;
+			gone += step;
 			while (length > LENGTH) {
 				Pos last = points.removeLast();
 				length -= distance(points.getLast(), last);
@@ -53,6 +56,24 @@ public final class Trail {
 	/** Whether the way back is known for this many blocks. */
 	public boolean reaches(double back) {
 		return length >= back + SMOOTH;
+	}
+
+	/** How far they have gone in all up to {@code now}, for telling how much further that is than a moment ago. */
+	public double gone(Pos now) {
+		int skip = ahead(now);
+		double all = gone;
+		Pos before = null;
+		int i = 0;
+		for (Pos point : points) {
+			if (before != null) {
+				all -= distance(before, point);
+			}
+			before = point;
+			if (i++ == skip) {
+				break;
+			}
+		}
+		return before == null ? all : all + distance(onIt(now, skip), before);
 	}
 
 	/** The place this many blocks back along the way from {@code now}, or the end of the way. */
@@ -115,8 +136,9 @@ public final class Trail {
 		Pos before = null;
 		for (Pos point : points) {
 			if (before != null) {
-				// Only over the ground: the height in a picture is a little late.
-				if (flat(now, point) >= flat(before, point)) {
+				// Over the ground, as the height in a picture is a little late. Only straight up or down does the height tell.
+				boolean reached = flat(before, point) > LEVEL ? flat(now, point) >= flat(before, point) : (now.y() - before.y()) * (point.y() - before.y()) <= 0;
+				if (reached) {
 					break;
 				}
 				count++;

@@ -50,6 +50,9 @@ class ShotPickerTest {
 
 	private static void assertLengths(List<Cut> cuts, double min, double max) {
 		for (int i = 1; i < cuts.size(); i++) {
+			if (cuts.get(i - 1).shot().kind() == Kind.FIRST_PERSON) {
+				continue;
+			}
 			double length = cuts.get(i).at() - cuts.get(i - 1).at();
 			assertTrue(length >= min - 0.001 && length <= max + 2 * TICK, "shot of " + length);
 		}
@@ -856,5 +859,20 @@ class ShotPickerTest {
 			assertTrue(cuts <= 3, "cuts " + cuts);
 			assertEquals(Kind.FIRST_PERSON, shot.kind());
 		}
+	}
+
+	@Test
+	void nobodyIsInTheEyesForLong() {
+		int seen = 0;
+		for (Situation situation : List.of(RUNNING, STANDING, HUNTED)) {
+			var cuts = film(5, 3000, situation);
+			for (int i = 1; i < cuts.size(); i++) {
+				if (cuts.get(i - 1).shot().kind() == Kind.FIRST_PERSON) {
+					seen++;
+					assertTrue(cuts.get(i).at() - cuts.get(i - 1).at() <= 5 + 2 * TICK, "was " + cuts.get(i - 1));
+				}
+			}
+		}
+		assertTrue(seen > 10, "seen " + seen);
 	}
 }

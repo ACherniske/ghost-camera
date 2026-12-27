@@ -26,6 +26,9 @@ public final class Follow {
 	private static final double STYLE_MOVES = 0.7;
 	private static final double TRAIL_IN = 0.3;
 	private static final double TRAIL_OUT = 1;
+	/** Where the way suddenly gets longer, as at a drop, a chase falls back by up to this and takes these seconds to be as fast. */
+	private static final double FALLS_BACK = 1;
+	private static final double PACE_EASE = 0.3;
 	/** With less of the trail in sight a chase stands still and only looks, as when the target turns on the spot. */
 	private static final double TRAIL_LOST = 1.5;
 	/** Seconds in which it leaves the place where it stood. */
@@ -50,7 +53,9 @@ public final class Follow {
 	private static final double IN_PICTURE = 24;
 	/** With less in sight the head is in a block, or a door has closed right behind it. For so many seconds a chase waits before it goes that near. */
 	private static final double BLIND = WALL_GAP + 0.05;
-	private static final double BLIND_WAITS = 0.5;
+	private static final double BLIND_WAITS = 0.6;
+	/** From this part on a chase keeps to the trail where its own place is hidden. */
+	private static final double MOSTLY = 0.5;
 	/** Seconds in which a chase comes down to the trail where something hides the target from above it. */
 	private static final double DOWN = 0.08;
 	private static final Pos NONE = new Pos(0, 0, 0);
@@ -85,6 +90,9 @@ public final class Follow {
 	/** How far back on it the target is in sight, now and eased; and how high above it the camera is. */
 	private double trailSight;
 	private double trailBack;
+	/** How far the target had gone on the trail, and how fast it lately goes. */
+	private double gone;
+	private double pace;
 	private double rise;
 	private double lift;
 	/** Where a chase would look if it did not keep to the trail. */
@@ -129,16 +137,19 @@ public final class Follow {
 
 	/** Where the camera is {@code seconds} after {@code current}. */
 	public CameraPose frame(FollowMode mode, CameraPose current, Target target, double seconds, Sight sight) {
-		CameraPose next = waits(mode, current, target.eyes(), seconds, sight) ? alongWith(current, target.eyes()) : follow(mode, current, target, seconds, sight);
+		CameraPose next = waits(mode, current, target.eyes(), seconds, sight) ? waiting(current, target.eyes(), sight) : follow(mode, current, target, seconds, sight);
 		CameraPose shown = style != null && mode == FollowMode.CHASE ? inPicture(next, target.head()) : next;
 		turned = shown != next;
 		return shown;
 	}
 
-	/** Whether the head is in a block, as happens on a ride, or right before one: nothing is to be seen from there, but only for a moment. */
+	/**
+	 * Whether there is no better place for now: the head is in a block, as happens on a ride, or right before one; or a chase
+	 * on the trail has lost both that and the target, as when a trapdoor shuts behind them. That is soon over.
+	 */
 	private boolean waits(FollowMode mode, CameraPose current, Pos eyes, double seconds, Sight sight) {
 		if (style == null || mode != FollowMode.CHASE || lastMode != mode || lastEyes == null || distance(lastEyes, eyes) > JUMP || distance(eyes, current.pos()) < WALL_GAP
-				|| sight.clearDistance(eyes, current.pos()) > BLIND) {
+				|| !blind(current, eyes, sight) && !(trail != null && onTrail >= MOSTLY && trailSight < TRAIL_LOST && clear(eyes, current.pos(), sight) != Double.POSITIVE_INFINITY)) {
 			blind = 0;
 			return false;
 		}
@@ -146,11 +157,17 @@ public final class Follow {
 		return blind < BLIND_WAITS;
 	}
 
-	private CameraPose alongWith(CameraPose current, Pos eyes) {
+	private static boolean blind(CameraPose current, Pos eyes, Sight sight) {
+		return sight.clearDistance(eyes, current.pos()) <= BLIND;
+	}
+
+	/** On a level ride it goes on beside them, or else it stays where it is. */
+	private CameraPose waiting(CameraPose current, Pos eyes, Sight sight) {
 		Pos way = minus(eyes, lastEyes);
+		boolean rides = blind(current, eyes, sight) && Math.abs(way.y()) < SAME;
 		anchor = plus(anchor, way);
 		lastEyes = eyes;
-		return new CameraPose(plus(current.pos(), way), current.yaw(), current.pitch());
+		return rides ? new CameraPose(plus(current.pos(), way), current.yaw(), current.pitch()) : current;
 	}
 
 	/** Turned as little as needed to have this place in the picture. */
@@ -274,18 +291,34 @@ public final class Follow {
 			Pos off = straightBehind(easedYaw, easedPitch);
 			double most = Math.min(behind, trailSight);
 			trailBack = starts ? most : ease(trailBack, most, most, seconds, most < trailBack ? TRAIL_IN : TRAIL_OUT);
+			double way = trail.gone(eyes);
+			double step = way - gone;
+			gone = way;
+			if (starts || Math.abs(step) > JUMP) {
+				pace = Double.NaN;
+			} else if (seconds > 0) {
+				pace = Double.isNaN(pace) ? step / seconds : pace + (step / seconds - pace) * (1 - Math.exp(-seconds / PACE_EASE));
+				double sudden = step - pace * seconds;
+				double end = sudden > 0 ? Math.max(trailBack, Math.min(most + FALLS_BACK, trailSight)) : Math.min(trailBack, most);
+				trailBack = sudden > 0 ? Math.min(trailBack + sudden, end) : Math.max(trailBack + sudden, end);
+			}
 			// Where something hides the target from above its trail, the camera comes down to it: better than right into the face.
 			double high = down > 0 ? 0 : height + lift;
 			rise = starts ? height + lift : ease(rise, high, high, seconds, down > 0 ? DOWN : STYLE_MOVES);
 			Pos on = trail.back(eyes, trailBack);
-			boolean hidden = onTrail > 1 - SAME && trailSight >= TRAIL_LOST && clear(eyes, new Pos(on.x(), on.y() + rise, on.z()), sight) != Double.POSITIVE_INFINITY;
+			Pos wanted = along(off, new Pos(on.x(), on.y() + rise, on.z()), onTrail);
+			boolean hidden = onTrail >= MOSTLY && trailSight >= TRAIL_LOST && clear(eyes, wanted, sight) != Double.POSITIVE_INFINITY;
 			down = hidden ? STAYS : down - seconds;
-			if (down > 0 && onTrail > 1 - SAME) {
+			if (down > 0 && onTrail >= MOSTLY) {
 				reach = tight = Double.POSITIVE_INFINITY;
+				if (trailBack > trailSight && clear(eyes, on, sight) != Double.POSITIVE_INFINITY) {
+					trailBack = trailSight;
+					on = trail.back(eyes, trailBack);
+				}
 				double room = rise <= 0 ? 0 : Math.max(0, sight.clearDistance(on, new Pos(on.x(), on.y() + rise + WALL_GAP, on.z())) - WALL_GAP);
 				return lookingAt(new Pos(on.x(), on.y() + Math.min(rise, room), on.z()), starts ? (float) easedYaw : current.yaw(), easedYaw, easedPitch, starts, seconds);
 			}
-			Pos at = inSight(eyes, along(off, new Pos(on.x(), on.y() + rise, on.z()), onTrail), seconds, sight);
+			Pos at = inSight(eyes, wanted, seconds, sight);
 			return lookingAt(at, starts ? (float) easedYaw : current.yaw(), easedYaw, easedPitch, starts, seconds);
 		}
 		Pos at = switch (mode) {

@@ -142,7 +142,8 @@ public class DirectorClientTests implements FabricClientGameTest {
 			kit.test("chaseGoesRoundACorner", this::chaseGoesRoundACorner, this::reset);
 			kit.test("chaseIsNeverInTheFace", this::chaseIsNeverInTheFace, this::reset);
 			kit.test("stairsAreSeenOnTheWayUpAndDown", this::stairsAreSeenOnTheWayUpAndDown, this::reset);
-			kit.test("whoFallsDownAShaftStaysInThePicture", this::whoFallsDownAShaftStaysInThePicture, this::reset);
+			kit.test("whoFallsDownAShaftStaysInThePicture", () -> whoFallsDownAShaftStaysInThePicture(false), this::reset);
+			kit.test("floorThatClosesIsNoReasonForHerEyes", () -> whoFallsDownAShaftStaysInThePicture(true), this::reset);
 			kit.test("jumpsDoNotRockTheCamera", this::jumpsDoNotRockTheCamera, this::reset);
 			kit.test("bigRoomIsWatchedFromItsCorner", this::bigRoomIsWatchedFromItsCorner, this::reset);
 			kit.test("findIsShown", this::findIsShown, this::reset);
@@ -769,8 +770,8 @@ public class DirectorClientTests implements FabricClientGameTest {
 		check(most[0] < 2, "hardly tips from tick to tick, was " + most[0]);
 	}
 
-	/** Along a corridor and then down a hole in its floor. */
-	private void whoFallsDownAShaftStaysInThePicture() {
+	/** Along a corridor and then down a hole in its floor, which may close again. */
+	private void whoFallsDownAShaftStaysInThePicture(boolean closes) {
 		motion(0);
 		int x = (int) Math.floor(start.x);
 		int y = (int) start.y;
@@ -797,9 +798,13 @@ public class DirectorClientTests implements FabricClientGameTest {
 					alice.snapTo(start.x, start.y + at, start.z + 20, 0, 0);
 					alice.setOnGround(at == 0);
 				});
+				if (closes && from > 21 && up <= 21) {
+					command("setblock %d %d %d stone".formatted(x, y + 23, z + 20));
+				}
 				context.waitTick();
 				check(kind() == Shot.Kind.CHASE, "still the chase at " + from + ", was " + shot());
-				most[0] = Math.max(most[0], offCentre("alice"));
+				// It may lose her for a moment behind the floor.
+				most[0] = closes && up > 12 ? 0 : Math.max(most[0], offCentre("alice"));
 			}
 			check(most[0] < 35, "in the picture all the way down, was " + most[0]);
 		} finally {

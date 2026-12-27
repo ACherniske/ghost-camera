@@ -539,4 +539,75 @@ class FollowTest {
 		run(FollowMode.CHASE, 0.2, 60, lintel, t -> target);
 		assertTrue(distance(target.eyes(), pose.pos()) > 2.5, "still on the trail, was " + pose.pos());
 	}
+
+	@Test
+	void chaseWaitsAMomentWhereTargetAndTrailAreHidden() {
+		var trail = new Trail();
+		for (double x = 88; x <= 100; x += 0.2) {
+			trail.add(new Pos(x, 70, -46));
+		}
+		var target = new Target(new Pos(100, 70, -46), -90, 0);
+		follow.setStyle(new Follow.Style(0, 4, 0.8));
+		follow.setTrail(trail, 1, 32, 0);
+		run(FollowMode.CHASE, 2, 60, OPEN, t -> target);
+		Pos before = pose.pos();
+		// She falls through a trapdoor that shuts again.
+		Follow.Sight shut = (from, to) -> from.y() < 69.9 && to.y() > from.y() ? Math.min(0.8, distance(from, to)) : distance(from, to);
+		follow.setTrail(trail, 0.85, 0.4, 0);
+		run(FollowMode.CHASE, 0.5, 60, shut, t -> new Target(new Pos(100, 69.5 - 5 * t, -46), -90, 0));
+		assertAt(before, pose.pos(), 0.01);
+		for (double y = 69.8; y >= 65; y -= 0.2) {
+			trail.add(new Pos(100, y, -46));
+		}
+		var below = new Target(new Pos(100, 65, -46), -90, 0);
+		follow.setTrail(trail, 0.7, 3, 0);
+		Follow.Sight shaft = (from, to) -> to.y() > 69.5 || Math.abs(to.x() - 100) > 0.4 ? Math.min(0.8, distance(from, to)) : distance(from, to);
+		run(FollowMode.CHASE, 0.1, 60, shaft, t -> below);
+		assertTrue(pose.pos().y() < 69 && distance(below.eyes(), pose.pos()) > 1.5, "with her again, was " + pose.pos());
+	}
+
+	@Test
+	void chaseTakesToTheTrailWhereItsOwnPlaceIsHidden() {
+		var trail = new Trail();
+		for (double x = 88; x <= 100; x += 0.2) {
+			trail.add(new Pos(x, 70, -46));
+		}
+		var target = new Target(new Pos(100, 70, -46), -90, 0);
+		follow.setStyle(new Follow.Style(30, 4, 0.5));
+		follow.setTrail(trail, 0.6, 32, 0);
+		run(FollowMode.CHASE, 2, 60, OPEN, t -> target);
+		// Only the way she came is free.
+		Follow.Sight narrow = (from, to) -> Math.abs(to.z() + 46) > 0.3 ? 0.5 : distance(from, to);
+		run(FollowMode.CHASE, 0.2, 60, narrow, t -> target);
+		assertTrue(distance(target.eyes(), pose.pos()) > 2.5, "on the trail, was " + pose.pos());
+	}
+
+	/** A hop over the edge of a block: the way gets longer all at once, but the camera does not lurch after them. */
+	@Test
+	void chaseDoesNotLurchWhereTheTargetHopsDownABlock() {
+		var trail = new Trail();
+		var level = new Level();
+		follow.setStyle(new Follow.Style(0, 4, 0.8));
+		follow.setTrail(trail, 1, 32, 0);
+		double y = 70;
+		double up = 0;
+		double most = 0;
+		double x = 88;
+		for (int tick = 0; tick < 120; tick++) {
+			up = tick == 60 ? 0.42 : tick < 60 || y <= 69 ? 0 : (up - 0.08) * 0.98;
+			y = tick < 60 ? 70 : Math.max(69, y + up);
+			trail.add(new Pos(x + 0.28, level.tick(y, up == 0 || y <= 69), -46));
+			for (int frame = 1; frame <= 3; frame++) {
+				double shown = level.frame(1 / 60.0, frame / 3f);
+				Pos before = pose.pos();
+				var target = new Target(new Pos(x + 0.28 * frame / 3, shown, -46), -90, 0);
+				pose = follow.frame(FollowMode.CHASE, pose, target, 1 / 60.0, OPEN);
+				if (tick > 50) {
+					most = Math.max(most, distance(before, pose.pos()));
+				}
+			}
+			x += 0.28;
+		}
+		assertTrue(most < 0.28 / 3 * 1.5, "a step of " + most);
+	}
 }

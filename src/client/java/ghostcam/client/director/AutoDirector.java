@@ -169,6 +169,8 @@ public final class AutoDirector {
 	private static final double BODY = 0.8;
 	/** After so many ticks out of the picture, or behind something, the shot is left at once. */
 	private static final int UNSEEN = 5;
+	/** The same for a chase, which mostly has them again in a moment: the way out, through their eyes, takes much longer. */
+	private static final int UNSEEN_CHASE = 13;
 	/** Seconds in which it is news that the target has seen a mob. */
 	private static final double NEWS = 1;
 	/** How wide the picture is for its height. */
@@ -1088,7 +1090,7 @@ public final class AutoDirector {
 		}
 		unseen = !meantToShow(rig) || inPicture(rig, target) ? 0 : unseen + 1;
 		passes = vec(rig.pose().pos()).distanceTo(target.getEyePosition()) < TOO_NEAR ? passes + 1 : 0;
-		return unseen >= UNSEEN || switch (shot.kind()) {
+		return unseen >= (shot.follows() ? UNSEEN_CHASE : UNSEEN) || switch (shot.kind()) {
 			// It finds its way round corners by itself, and is only left when it is really too near.
 			case CHASE, STAIRS -> passes > PASSES || vec(rig.pose().pos()).distanceTo(target.getEyePosition()) < TOUCHES;
 			case SIDE, ORBIT, PURSUIT, HERO, SURPRISE -> vec(rig.pose().pos()).distanceTo(target.getEyePosition()) < IN_THE_FACE || pressed(rig, target);
