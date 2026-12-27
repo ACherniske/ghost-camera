@@ -116,6 +116,12 @@ public final class CameraHud {
 		Font font = Minecraft.getInstance().font;
 		Component shot = AutoDirector.get().on() ? Component.translatable("ghostcam.hud.director", shot(rig)) : shot(rig);
 		int y = line(graphics, font, shot, MARGIN, rig.targetLost() ? YELLOW : WHITE);
+		if (AutoDirector.get().holds()) {
+			y = line(graphics, font, Component.translatable("ghostcam.hud.held"), y, YELLOW);
+		}
+		if (AutoDirector.get().avoidsEyes()) {
+			y = line(graphics, font, Component.translatable("ghostcam.hud.no_eyes"), y, WHITE);
+		}
 		var zone = GhostView.get().state().viewing();
 		if (zone.isPresent()) {
 			y = line(graphics, font, Component.translatable("ghostcam.hud.zone", zone.get().name()), y, WHITE);

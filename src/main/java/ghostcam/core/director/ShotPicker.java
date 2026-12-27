@@ -104,6 +104,10 @@ public final class ShotPicker {
 	private boolean stepsOfDanger;
 	/** Whether the current danger has had its sequence. */
 	private boolean dangerTold;
+	/** What the user wants: this shot goes on, another one comes now, and the eyes only where there is nothing else. */
+	private boolean held;
+	private boolean skips;
+	private boolean avoidsEyes;
 	private double side = 1;
 	private double sequenceEnd = Double.NEGATIVE_INFINITY;
 	private double lastSurprise = Double.NEGATIVE_INFINITY;
@@ -129,11 +133,47 @@ public final class ShotPicker {
 	/** Forgets the current shot, as for a new target. The pauses between hunter shots and surprises go on. */
 	public void reset() {
 		shot = null;
+		held = skips = false;
 		failed = 0;
 		steps.clear();
 		told.clear();
 		dangerTold = false;
 		sequenceEnd = Double.NEGATIVE_INFINITY;
+	}
+
+	/** Whether the current shot goes on until this is taken back, there is a new target, or its mob is gone. */
+	public void hold(boolean hold) {
+		held = hold && shot != null;
+	}
+
+	public boolean holds() {
+		return held;
+	}
+
+	/** Shows something else as soon as asked again, if anything else is good. It ends a hold. */
+	public void skip() {
+		held = false;
+		skips = true;
+	}
+
+	/** Whether the target's eyes are only shown where no other shot has room. */
+	public void avoidEyes(boolean avoid) {
+		avoidsEyes = avoid;
+		if (avoid && shot != null && shot.kind() == Kind.FIRST_PERSON) {
+			skip();
+		}
+	}
+
+	public boolean avoidsEyes() {
+		return avoidsEyes;
+	}
+
+	/** Whether the shot is nothing without a mob. */
+	private static boolean ofAMob(Shot shot) {
+		return switch (shot.kind()) {
+			case HUNTER, PURSUIT, SURPRISE, MONSTER -> true;
+			case CHASE, SIDE, ORBIT, CAMERA, FIRST_PERSON, HERO, HIGH, TOP, CRANE, REVEAL, STAIRS -> false;
+		};
 	}
 
 	/** As the other, when every shot is good. */
@@ -163,6 +203,15 @@ public final class ShotPicker {
 		double passed = Double.isNaN(before) ? 0 : Math.max(0, seconds - before);
 		before = seconds;
 		eyes = eyes * Math.exp(-passed / EYES_WINDOW) + (shot != null && shot.kind() == Kind.FIRST_PERSON ? passed : 0);
+		boolean skip = skips && shot != null;
+		skips = false;
+		if (held && !(now.ruined() && ofAMob(shot))) {
+			return shot;
+		}
+		held = false;
+		if (skip) {
+			steps.clear();
+		}
 		boolean surprise = surprises(now, seconds);
 		Shot entrance = surprise ? null : spotted(now, seconds);
 		if (entrance == null && !surprise) {
@@ -171,7 +220,7 @@ public final class ShotPicker {
 		if (entrance == null && !surprise) {
 			entrance = reaction(now, seconds, good.and(lasts));
 		}
-		if (shot != null && !surprise && entrance == null && !over(now, seconds)) {
+		if (shot != null && !surprise && entrance == null && !skip && !over(now, seconds)) {
 			return shot;
 		}
 		Shot before = shot;
@@ -183,6 +232,7 @@ public final class ShotPicker {
 		}
 		failed = now.ruined() && seconds - began < FAILS ? failed + 1 : 0;
 		// What fails at once looked good too. So the same is not tried again, and after the second time only the eyes are left.
+		good = skip ? good.and(s -> s.kind() != before.kind()) : good;
 		Predicate<Shot> other = failed == 0 ? good : good.and(s -> failed == 1 && !(s.follows() && before.follows()));
 		shot = surprise ? surprised(now.surprise()) : entrance != null ? entrance : pick(now, seconds, other, other.and(lasts));
 		if (surprise) {
@@ -209,6 +259,9 @@ public final class ShotPicker {
 			case HUNTER, PURSUIT, SURPRISE, MONSTER, FIRST_PERSON -> true;
 			case CHASE, SIDE, ORBIT, CAMERA, HERO, HIGH, TOP, CRANE, REVEAL, STAIRS -> false;
 		})) {
+			return null;
+		}
+		if (now.spotted().yawOffset() == null && avoidsEyes) {
 			return null;
 		}
 		lastSpotted = seconds;
@@ -452,6 +505,9 @@ public final class ShotPicker {
 	private List<Choice> choices(Situation now, double seconds, List<Kind> kinds) {
 		var choices = new ArrayList<Choice>();
 		for (Kind kind : kinds) {
+			if (kind == Kind.FIRST_PERSON && avoidsEyes) {
+				continue;
+			}
 			if (kind == Kind.CAMERA) {
 				List<Integer> cameras = cameras(now, seconds);
 				double shares = IntStream.rangeClosed(1, cameras.size()).mapToDouble(i -> 1.0 / i).sum();

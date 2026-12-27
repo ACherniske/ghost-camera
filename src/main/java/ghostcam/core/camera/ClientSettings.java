@@ -24,8 +24,9 @@ import java.util.Optional;
  * @param playerInfo whether to show what matters about the followed player: hearts, effects, an open chest
  * @param cinemaBars whether the director's picture is as wide as in the cinema
  * @param look the colours of the director's picture
+ * @param brightenDark how much the director lifts dark places: 1 is much, 0 is not at all
  */
-public record ClientSettings(double startSpeed, boolean glide, double glideSeconds, double followDistance, double smoothing, boolean hearTarget, double cameraMotion, boolean playerInfo, boolean cinemaBars, Look look) {
+public record ClientSettings(double startSpeed, boolean glide, double glideSeconds, double followDistance, double smoothing, boolean hearTarget, double cameraMotion, boolean playerInfo, boolean cinemaBars, Look look, double brightenDark) {
 	/** {@link #NATURAL} only darkens the corners a little. */
 	public enum Look {
 		OFF, NATURAL, WARM, COLD, NOIR
@@ -35,7 +36,7 @@ public record ClientSettings(double startSpeed, boolean glide, double glideSecon
 	public static final double MAX_GLIDE_SECONDS = 10;
 	public static final double MAX_SMOOTHING = 3;
 	public static final double MAX_CAMERA_MOTION = 2;
-	public static final ClientSettings DEFAULTS = new ClientSettings(10, false, 1.5, 5, 1, true, 1, true, false, Look.NATURAL);
+	public static final ClientSettings DEFAULTS = new ClientSettings(10, false, 1.5, 5, 1, true, 1, true, false, Look.NATURAL, 0.7);
 
 	private static final Gson GSON = new GsonBuilder().setPrettyPrinting().create();
 
@@ -52,46 +53,51 @@ public record ClientSettings(double startSpeed, boolean glide, double glideSecon
 		followDistance = Math.clamp(followDistance, Follow.MIN_DISTANCE, Follow.MAX_DISTANCE);
 		smoothing = Math.clamp(smoothing, 0, MAX_SMOOTHING);
 		cameraMotion = Math.clamp(cameraMotion, 0, MAX_CAMERA_MOTION);
+		brightenDark = Math.clamp(brightenDark, 0, 1);
 	}
 
 	public ClientSettings withStartSpeed(double startSpeed) {
-		return new ClientSettings(startSpeed, glide, glideSeconds, followDistance, smoothing, hearTarget, cameraMotion, playerInfo, cinemaBars, look);
+		return new ClientSettings(startSpeed, glide, glideSeconds, followDistance, smoothing, hearTarget, cameraMotion, playerInfo, cinemaBars, look, brightenDark);
 	}
 
 	public ClientSettings withGlide(boolean glide) {
-		return new ClientSettings(startSpeed, glide, glideSeconds, followDistance, smoothing, hearTarget, cameraMotion, playerInfo, cinemaBars, look);
+		return new ClientSettings(startSpeed, glide, glideSeconds, followDistance, smoothing, hearTarget, cameraMotion, playerInfo, cinemaBars, look, brightenDark);
 	}
 
 	public ClientSettings withGlideSeconds(double glideSeconds) {
-		return new ClientSettings(startSpeed, glide, glideSeconds, followDistance, smoothing, hearTarget, cameraMotion, playerInfo, cinemaBars, look);
+		return new ClientSettings(startSpeed, glide, glideSeconds, followDistance, smoothing, hearTarget, cameraMotion, playerInfo, cinemaBars, look, brightenDark);
 	}
 
 	public ClientSettings withFollowDistance(double followDistance) {
-		return new ClientSettings(startSpeed, glide, glideSeconds, followDistance, smoothing, hearTarget, cameraMotion, playerInfo, cinemaBars, look);
+		return new ClientSettings(startSpeed, glide, glideSeconds, followDistance, smoothing, hearTarget, cameraMotion, playerInfo, cinemaBars, look, brightenDark);
 	}
 
 	public ClientSettings withSmoothing(double smoothing) {
-		return new ClientSettings(startSpeed, glide, glideSeconds, followDistance, smoothing, hearTarget, cameraMotion, playerInfo, cinemaBars, look);
+		return new ClientSettings(startSpeed, glide, glideSeconds, followDistance, smoothing, hearTarget, cameraMotion, playerInfo, cinemaBars, look, brightenDark);
 	}
 
 	public ClientSettings withHearTarget(boolean hearTarget) {
-		return new ClientSettings(startSpeed, glide, glideSeconds, followDistance, smoothing, hearTarget, cameraMotion, playerInfo, cinemaBars, look);
+		return new ClientSettings(startSpeed, glide, glideSeconds, followDistance, smoothing, hearTarget, cameraMotion, playerInfo, cinemaBars, look, brightenDark);
 	}
 
 	public ClientSettings withCameraMotion(double cameraMotion) {
-		return new ClientSettings(startSpeed, glide, glideSeconds, followDistance, smoothing, hearTarget, cameraMotion, playerInfo, cinemaBars, look);
+		return new ClientSettings(startSpeed, glide, glideSeconds, followDistance, smoothing, hearTarget, cameraMotion, playerInfo, cinemaBars, look, brightenDark);
 	}
 
 	public ClientSettings withPlayerInfo(boolean playerInfo) {
-		return new ClientSettings(startSpeed, glide, glideSeconds, followDistance, smoothing, hearTarget, cameraMotion, playerInfo, cinemaBars, look);
+		return new ClientSettings(startSpeed, glide, glideSeconds, followDistance, smoothing, hearTarget, cameraMotion, playerInfo, cinemaBars, look, brightenDark);
 	}
 
 	public ClientSettings withCinemaBars(boolean cinemaBars) {
-		return new ClientSettings(startSpeed, glide, glideSeconds, followDistance, smoothing, hearTarget, cameraMotion, playerInfo, cinemaBars, look);
+		return new ClientSettings(startSpeed, glide, glideSeconds, followDistance, smoothing, hearTarget, cameraMotion, playerInfo, cinemaBars, look, brightenDark);
 	}
 
 	public ClientSettings withLook(Look look) {
-		return new ClientSettings(startSpeed, glide, glideSeconds, followDistance, smoothing, hearTarget, cameraMotion, playerInfo, cinemaBars, look);
+		return new ClientSettings(startSpeed, glide, glideSeconds, followDistance, smoothing, hearTarget, cameraMotion, playerInfo, cinemaBars, look, brightenDark);
+	}
+
+	public ClientSettings withBrightenDark(double brightenDark) {
+		return new ClientSettings(startSpeed, glide, glideSeconds, followDistance, smoothing, hearTarget, cameraMotion, playerInfo, cinemaBars, look, brightenDark);
 	}
 
 	/** A missing file or value gives the default. A file with a mistake is copied first and gives only defaults. */
@@ -122,7 +128,8 @@ public record ClientSettings(double startSpeed, boolean glide, double glideSecon
 				number(o, "cameraMotion", DEFAULTS.cameraMotion),
 				bool(o, "playerInfo", DEFAULTS.playerInfo),
 				bool(o, "cinemaBars", DEFAULTS.cinemaBars),
-				look(o));
+				look(o),
+				number(o, "brightenDark", DEFAULTS.brightenDark));
 	}
 
 	private static Look look(JsonObject o) {
@@ -169,6 +176,7 @@ public record ClientSettings(double startSpeed, boolean glide, double glideSecon
 		o.addProperty("playerInfo", playerInfo);
 		o.addProperty("cinemaBars", cinemaBars);
 		o.addProperty("look", look.name().toLowerCase(Locale.ROOT));
+		o.addProperty("brightenDark", brightenDark);
 		PlayerFile.write(file, GSON.toJson(o) + "\n");
 	}
 }

@@ -3,11 +3,13 @@ package ghostcam.client.director;
 import ghostcam.client.camera.CameraRig;
 import ghostcam.client.camera.SettingsFile;
 import ghostcam.core.camera.ClientSettings.Look;
+import ghostcam.core.director.Exposure;
 import ghostcam.core.director.Shot;
 import ghostcam.core.geom.Pos;
 import java.util.Locale;
 import java.util.Optional;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
+import net.minecraft.core.BlockPos;
 import net.minecraft.resources.Identifier;
 import net.minecraft.world.entity.Entity;
 
@@ -26,6 +28,7 @@ public final class Finish {
 	private int bars;
 	private int fade;
 	private boolean on;
+	private final Exposure exposure = new Exposure();
 
 	private Finish() {
 	}
@@ -42,6 +45,9 @@ public final class Finish {
 			bars = 0;
 		}
 		fade = on ? Math.max(0, fade - 1) : 0;
+		AutoDirector.get().subject().filter(s -> on).ifPresentOrElse(
+				s -> exposure.tick(s.level().getMaxLocalRawBrightness(BlockPos.containing(s.getEyePosition())), SettingsFile.get().settings().brightenDark()),
+				exposure::reset);
 	}
 
 	/** The camera jumps. */
@@ -55,6 +61,11 @@ public final class Finish {
 	public Optional<Identifier> effect() {
 		Look look = SettingsFile.get().settings().look();
 		return on && look != Look.OFF ? Optional.of(Identifier.fromNamespaceAndPath("ghostcam", look.name().toLowerCase(Locale.ROOT))) : Optional.empty();
+	}
+
+	/** The least light there is in the director's picture, of 1. */
+	public float lift() {
+		return (float) exposure.lift();
 	}
 
 	/** Whether the name over somebody only covers the picture. */

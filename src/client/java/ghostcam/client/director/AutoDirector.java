@@ -2,6 +2,7 @@ package ghostcam.client.director;
 
 import ghostcam.client.camera.CameraFile;
 import ghostcam.client.camera.CameraRig;
+import ghostcam.client.camera.Keys;
 import ghostcam.client.target.Targets;
 import ghostcam.client.view.GhostView;
 import ghostcam.core.camera.Follow;
@@ -293,6 +294,44 @@ public final class AutoDirector {
 		}
 		film(first.get());
 		tick();
+	}
+
+	/** Keeps the current shot until this is asked again. */
+	public void toggleHold() {
+		if (isOn()) {
+			picker.hold(!picker.holds());
+			CameraFile.tell(Component.translatable(picker.holds() ? "ghostcam.director.held" : "ghostcam.director.goes_on"));
+		}
+	}
+
+	/** Cuts to another shot. */
+	public void skip() {
+		if (isOn()) {
+			picker.skip();
+		}
+	}
+
+	/** Shows the target's eyes only where no other shot has room, until this is asked again. */
+	public void toggleEyes() {
+		if (isOn()) {
+			picker.avoidEyes(!picker.avoidsEyes());
+			CameraFile.tell(Component.translatable(picker.avoidsEyes() ? "ghostcam.director.no_eyes" : "ghostcam.director.eyes"));
+		}
+	}
+
+	public boolean holds() {
+		return on() && picker.holds();
+	}
+
+	public boolean avoidsEyes() {
+		return on() && picker.avoidsEyes();
+	}
+
+	private boolean isOn() {
+		if (!on()) {
+			CameraFile.tell(Component.translatable("ghostcam.director.off", Keys.DIRECTOR.getTranslatedKeyMessage()));
+		}
+		return on();
 	}
 
 	private void film(Entity entity) {

@@ -875,4 +875,62 @@ class ShotPickerTest {
 		}
 		assertTrue(seen > 10, "seen " + seen);
 	}
+
+	@Test
+	void aHeldShotGoesOn() {
+		var picker = new ShotPicker(new Random(4));
+		Shot shot = picker.step(RUNNING, 0, s -> s.kind() == Kind.CHASE);
+		picker.hold(true);
+		for (double t = TICK; t < 60; t += TICK) {
+			assertSame(shot, picker.step(t < 30 ? RUNNING : HUNTED, t), "at " + t);
+		}
+		assertTrue(picker.holds());
+		picker.hold(false);
+		assertNotSame(shot, picker.step(RUNNING, 60));
+	}
+
+	@Test
+	void aHeldShotOfAMobEndsWithIt() {
+		var picker = new ShotPicker(new Random(4));
+		Shot shot = picker.step(new Situation(5, true, true, List.of(), false, new Surprise(null), false, false), 0);
+		assertEquals(Kind.HUNTER, shot.kind());
+		picker.hold(true);
+		assertSame(shot, picker.step(HUNTED, 30));
+		assertNotSame(shot, picker.step(new Situation(5, false, false, List.of(), true, null, true, false), 31));
+		assertFalse(picker.holds());
+	}
+
+	@Test
+	void anotherShotComesWhenAsked() {
+		for (int seed = 0; seed < 50; seed++) {
+			var picker = new ShotPicker(new Random(seed));
+			Shot shot = picker.step(RUNNING, 0);
+			picker.hold(seed % 2 == 0);
+			picker.skip();
+			Shot next = picker.step(RUNNING, TICK);
+			assertNotEquals(shot.kind(), next.kind());
+			assertFalse(picker.holds());
+			assertSame(next, picker.step(RUNNING, 2 * TICK), "once");
+		}
+	}
+
+	@Test
+	void whereNothingElseIsGoodTheShotStays() {
+		var picker = new ShotPicker(new Random(4));
+		Shot shot = picker.step(RUNNING, 0, s -> s.kind() == Kind.CHASE);
+		picker.skip();
+		assertSame(shot, picker.step(RUNNING, TICK, s -> s.kind() == Kind.CHASE));
+	}
+
+	@Test
+	void theEyesCanBeAvoided() {
+		for (Situation situation : List.of(RUNNING, STANDING, HUNTED)) {
+			var picker = new ShotPicker(new Random(6));
+			picker.avoidEyes(true);
+			assertFalse(kinds(film(6, 0, 1800, situation, picker)).contains(Kind.FIRST_PERSON), "in " + situation);
+			// But they are still better than a wall.
+			picker.reset();
+			assertEquals(Kind.FIRST_PERSON, picker.step(situation, 1801, s -> false).kind());
+		}
+	}
 }

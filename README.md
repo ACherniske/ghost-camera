@@ -21,6 +21,9 @@ All but 1 to 9 can be changed under "Ghost Camera" in Controls. Those nine are M
 | *not set* | Clean View: hides the mod's texts, except short messages such as "Saved as camera 1" |
 | *not set* | Camera Settings |
 | G | Director on or off (see below) |
+| , | Director: hold this shot, until you press it again, ask for the next shot or change the player |
+| . | Director: next shot, of another kind |
+| I | Director: no first person, except where no other shot has room |
 | U | Mark a corner of a zone (see below) |
 
 You fly with your normal movement keys: jump is up, sneak is down, sprint is three times as fast. The wheel changes the speed, or the distance to a target in chase and orbit. Moving ends following, except in look at.
@@ -47,6 +50,7 @@ Changes count at once. They are kept in `config/ghostcam-client.json`, and saved
 | Player Info: hearts when the player is hurt, their effects, the chest they have open, a caption for a rare find, a big kill or an advancement, and in first person their hotbar. All but the hearts need the mod on the server, and the player's own inventory cannot be shown | `playerInfo` | on or off | on |
 | Cinema Bars: black bars above and below the director's picture | `cinemaBars` | on or off | off |
 | Look: the colors of the director's picture; Natural only darkens the corners a little | `look` | `off`, `natural`, `warm`, `cold` or `noir` | `natural` |
+| Brighten Dark Places: how much the director lifts what is almost black where the player is in the dark | `brightenDark` | 0 (off) to 1 | 0.7 (70%) |
 
 During a glide the mouse does nothing. A movement key takes over.
 

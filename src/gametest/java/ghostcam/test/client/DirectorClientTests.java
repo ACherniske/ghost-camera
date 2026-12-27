@@ -94,6 +94,9 @@ public class DirectorClientTests implements FabricClientGameTest {
 			kit.test("mouseAndWheelDoNotSpoilAShot", this::mouseAndWheelDoNotSpoilAShot, this::reset);
 			kit.test("movingTakesOver", this::movingTakesOver, this::reset);
 			kit.test("modeKeyTakesOver", this::modeKeyTakesOver, this::reset);
+			kit.test("keysHoldAndSkipAShot", this::keysHoldAndSkipAShot, this::reset);
+			kit.test("keyKeepsOutOfTheEyes", this::keyKeepsOutOfTheEyes, this::reset);
+			kit.test("darkPlacesAreLifted", this::darkPlacesAreLifted, this::reset);
 			kit.test("nextPlayerIsFilmed", this::nextPlayerIsFilmed, this::reset);
 			kit.test("hunterShowsItsView", this::hunterShowsItsView, this::reset);
 			kit.test("surpriseShowsBoth", this::surpriseShowsBoth, this::reset);
@@ -387,6 +390,62 @@ public class DirectorClientTests implements FabricClientGameTest {
 		film("Hamlet");
 		press(InputConstants.KEY_B);
 		check(!on() && followed().equals("Hamlet"), "the user follows Hamlet, was " + followed());
+	}
+
+	private void keysHoldAndSkipAShot() {
+		press(InputConstants.KEY_COMMA);
+		check(!on(), "nothing to hold");
+		summon("pig", "Hamlet", start.add(0, 0, 10), 0);
+		film("Hamlet");
+		Shot first = shot();
+		press(InputConstants.KEY_COMMA);
+		for (int i = 0; i < 300; i++) {
+			context.waitTick();
+			check(shot() == first, "held, was " + shot() + " after " + first);
+		}
+		context.takeScreenshot("held-shot");
+		press(InputConstants.KEY_PERIOD);
+		context.waitTicks(2);
+		check(shot().kind() != first.kind(), "another shot, was " + shot() + " after " + first);
+		check(!context.computeOnClient(mc -> AutoDirector.get().holds()), "no longer held");
+	}
+
+	private void keyKeepsOutOfTheEyes() {
+		join("alice", start.add(0, 0, 8));
+		film("alice");
+		press(InputConstants.KEY_I);
+		for (int i = 0; i < 40; i++) {
+			check(kind() != Shot.Kind.FIRST_PERSON, "not her eyes, was " + shot());
+			press(InputConstants.KEY_PERIOD);
+			context.waitTicks(2);
+		}
+		press(InputConstants.KEY_I);
+		check(!context.computeOnClient(mc -> AutoDirector.get().avoidsEyes()), "allowed again");
+	}
+
+	/** Pixels, as the light of the game is computed on the graphics card. */
+	private void darkPlacesAreLifted() {
+		int x = (int) Math.floor(start.x);
+		int y = (int) Math.floor(start.y);
+		int z = (int) Math.floor(start.z);
+		command("fill %d %d %d %d %d %d stone hollow".formatted(x - 8, y - 1, z + 2, x + 8, y + 8, z + 18));
+		try {
+			join("alice", new Vec3(x + 0.5, y, z + 10.5));
+			settings(s -> s.withLook(ClientSettings.Look.OFF).withBrightenDark(0));
+			film("alice");
+			context.waitTicks(100);
+			float before = context.computeOnClient(mc -> Finish.get().lift());
+			context.takeScreenshot("dark-as-it-is");
+			settings(s -> s.withBrightenDark(1));
+			context.waitTicks(60);
+			float after = context.computeOnClient(mc -> Finish.get().lift());
+			context.takeScreenshot("dark-lifted");
+			check(before == 0 && after > 0.08, "lifted, was " + before + " then " + after);
+		} finally {
+			settings(s -> s.withLook(ClientSettings.DEFAULTS.look()).withBrightenDark(ClientSettings.DEFAULTS.brightenDark()));
+			command("fill %d %d %d %d %d %d air".formatted(x - 8, y, z + 2, x + 8, y + 8, z + 18));
+			command("fill %d %d %d %d %d %d grass_block".formatted(x - 8, y - 1, z + 2, x + 8, y - 1, z + 18));
+		}
 	}
 
 	private void nextPlayerIsFilmed() {
