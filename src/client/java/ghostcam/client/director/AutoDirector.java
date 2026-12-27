@@ -3,6 +3,7 @@ package ghostcam.client.director;
 import ghostcam.client.camera.CameraFile;
 import ghostcam.client.camera.CameraRig;
 import ghostcam.client.camera.Keys;
+import ghostcam.client.camera.SettingsFile;
 import ghostcam.client.target.Targets;
 import ghostcam.client.view.GhostView;
 import ghostcam.core.camera.Follow;
@@ -20,6 +21,7 @@ import ghostcam.core.director.Reveal;
 import ghostcam.core.director.Shot;
 import ghostcam.core.director.ShotPicker;
 import ghostcam.core.director.Situation;
+import ghostcam.core.director.Spotlight;
 import ghostcam.core.director.Surprise;
 import ghostcam.core.director.Vantage;
 import ghostcam.core.geom.Pos;
@@ -41,6 +43,7 @@ import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.Mob;
 import net.minecraft.world.entity.monster.Enemy;
+import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.entity.monster.Ravager;
 import net.minecraft.world.level.ClipContext;
 import net.minecraft.world.level.block.BarrelBlock;
@@ -174,6 +177,9 @@ public final class AutoDirector {
 	private static final int UNSEEN_CHASE = 13;
 	/** Seconds in which it is news that the target has seen a mob. */
 	private static final double NEWS = 1;
+	/** Every so many ticks all players are looked at, and how near a mob is that they fight. */
+	private static final int LOOKS_AT_ALL = 5;
+	private static final double FIGHTS = 5;
 	/** How wide the picture is for its height. */
 	private static final double ASPECT = 16 / 9.0;
 	/** How far away a target notices a mob, and how far away it can open a chest. */
@@ -206,7 +212,10 @@ public final class AutoDirector {
 	private boolean inDanger;
 	private int lastHurt;
 	/** The way the subject came, how much a chase keeps to it from 0 to 1, until when it does, and how far back it is in sight. */
-	private final Trail trail = new Trail();
+	private Trail trail = new Trail();
+	/** Who has the most going on, and the ways the others came, for when it is their turn. */
+	private final Spotlight spotlight = new Spotlight();
+	private final Map<UUID, Trail> trails = new HashMap<>();
 	private double onTrail;
 	private double narrowUntil;
 	private double trailSight;
@@ -293,6 +302,8 @@ public final class AutoDirector {
 			return;
 		}
 		film(first.get());
+		spotlight.reset();
+		spotlight.chosen(now(), false);
 		tick();
 	}
 
@@ -349,7 +360,8 @@ public final class AutoDirector {
 		weak = false;
 		saidFarewell = false;
 		happened.clear();
-		trail.reset();
+		Trail way = trails.remove(entity.getUUID());
+		trail = way == null ? new Trail() : way;
 		onTrail = 0;
 		narrowUntil = 0;
 		shown = null;
@@ -389,7 +401,10 @@ public final class AutoDirector {
 			switch (rig.control()) {
 				case DIRECTOR -> {
 				}
-				case NEW_TARGET -> film(rig.target().orElseThrow());
+				case NEW_TARGET -> {
+					film(rig.target().orElseThrow());
+					spotlight.chosen(now(), true);
+				}
 				case USER -> {
 					off();
 					return;
@@ -403,6 +418,7 @@ public final class AutoDirector {
 			return;
 		}
 		lastSeen = now();
+		followAction();
 		Situation situation = look(rig);
 		saidFarewell = false;
 		Shot next = picker.step(situation, now(), s -> good(s, subject), s -> lasts(s, subject));
@@ -411,6 +427,43 @@ public final class AutoDirector {
 		}
 		keepToTrail(rig);
 		duck(rig);
+	}
+
+	/** With several players, whoever has clearly the most going on is filmed. */
+	private void followAction() {
+		if (!SettingsFile.get().settings().followAction()) {
+			trails.clear();
+			return;
+		}
+		var players = new HashMap<UUID, Entity>();
+		Targets.players().forEach(p -> players.put(p.getUUID(), p));
+		trails.keySet().retainAll(players.keySet());
+		players.values().stream().filter(p -> p != subject).forEach(p -> trails.computeIfAbsent(p.getUUID(), u -> new Trail()).add(pos(p.getEyePosition())));
+		if (ticks % LOOKS_AT_ALL != 0 || picker.holds()) {
+			return;
+		}
+		Entity next = players.get(spotlight.step(subject.getUUID(), signs(players), now()));
+		if (next != null && next != subject) {
+			trails.put(subject.getUUID(), trail);
+			film(next);
+		}
+	}
+
+	private static Map<UUID, Spotlight.Signs> signs(Map<UUID, Entity> players) {
+		var signs = new HashMap<UUID, Spotlight.Signs>();
+		players.forEach((who, player) -> {
+			boolean moves = Math.hypot(player.getX() - player.xo, player.getZ() - player.zo) * TICKS_PER_SECOND > STANDS_SPEED;
+			boolean hurt = player instanceof LivingEntity living && living.hurtTime > 0;
+			boolean weak = player instanceof LivingEntity living && living.getHealth() <= living.getMaxHealth() * WEAK;
+			signs.put(who, new Spotlight.Signs(hunterOf(player) != null || fights(player), hurt, weak, moves));
+		});
+		return signs;
+	}
+
+	/** Whether somebody hits out with a hostile mob in reach. */
+	private static boolean fights(Entity player) {
+		return player instanceof LivingEntity living && living.isSwinging()
+				&& !player.level().getEntities(player, player.getBoundingBox().inflate(FIGHTS), e -> e instanceof Enemy && Targets.canFollow(e)).isEmpty();
 	}
 
 	/** Where walls leave a chase no room at its angle, it goes the way the target came. */
@@ -466,6 +519,9 @@ public final class AutoDirector {
 	public void pickedUp(int entity) {
 		if (subject != null && subject.getId() == entity) {
 			happens(Event.FOUND);
+		}
+		if (subject != null && SettingsFile.get().settings().followAction() && Minecraft.getInstance().level.getEntity(entity) instanceof Player player) {
+			spotlight.found(player.getUUID(), now());
 		}
 	}
 
@@ -564,7 +620,13 @@ public final class AutoDirector {
 			return;
 		}
 		lastSeen = now();
-		Targets.players().stream().findFirst().ifPresent(this::film);
+		var players = new HashMap<UUID, Entity>();
+		Targets.players().forEach(p -> players.put(p.getUUID(), p));
+		var next = SettingsFile.get().settings().followAction() ? spotlight.best(signs(players), now()).map(players::get) : Targets.players().stream().findFirst();
+		next.ifPresent(p -> {
+			film(p);
+			spotlight.chosen(now(), false);
+		});
 	}
 
 	private Situation look(CameraRig rig) {

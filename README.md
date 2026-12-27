@@ -23,6 +23,7 @@ All but 1 to 9 can be changed under "Ghost Camera" in Controls. Those nine are M
 | G | Director on or off (see below) |
 | , | Director: hold this shot, until you press it again, ask for the next shot or change the player |
 | . | Director: next shot, of another kind |
+| Y | Director: follow the action, on or off (see below) |
 | I | Director: no first person, except where no other shot has room |
 | U | Mark a corner of a zone (see below) |
 
@@ -31,6 +32,8 @@ You fly with your normal movement keys: jump is up, sneak is down, sprint is thr
 **Director** (G): films whoever you follow by itself, or the first player in view. It cuts between chase, side and orbit shots, your saved cameras and first person, and faster when a hostile mob comes close or the player is hurt; then it sometimes shows the view of a mob that really comes, or runs ahead of the player and looks back at both. A mob that sneaks up on a player who looks away or into a chest gets a shot that shows both. `[` and `]` change whom it films. Flying, or the follow mode key, gives you the camera back; the mouse and the wheel do nothing until then.
 
 The director also uses the lens: wide for a chase, tight for a fight, and slowly closer when all is calm. It leaves room ahead of a runner, follows round corners on the way the player came, has its own shot for stairs, and finds a camera place in a big room by itself. It shows what the player picks up, a mob the player has just seen, and draws back slowly when the player dies. As soon as nothing of the player is in the picture, it cuts.
+
+**Follow the action** (Y): with several players, the director moves by itself to whoever is hunted, hurt, fighting or has found something, and leaves whoever only stands about. It stays with everybody for at least 8 seconds, or 5 if somebody else is in danger, and for 20 with a player you chose with `[` or `]`. It never leaves a shot that you hold. It only knows players that are near enough to the camera to be loaded.
 
 **Zones without commands**: press U at two opposite corners (the block the camera is in, or without the camera the one you look at); the box is outlined. Then the list (J) under Zones offers "New zone from the marked box". "Edit" next to a zone you own is for everything else: name, boxes, who may view it, owners, the voice chat group viewers may hear, shared cameras and areas. Shared cameras are in everybody's list and used by the director, those of the area the player is in first. Admins may edit every zone.
 
@@ -51,6 +54,7 @@ Changes count at once. They are kept in `config/ghostcam-client.json`, and saved
 | Cinema Bars: black bars above and below the director's picture | `cinemaBars` | on or off | off |
 | Look: the colors of the director's picture; Natural only darkens the corners a little | `look` | `off`, `natural`, `warm`, `cold` or `noir` | `natural` |
 | Brighten Dark Places: how much the director lifts what is almost black where the player is in the dark | `brightenDark` | 0 (off) to 1 | 0.7 (70%) |
+| Follow the Action: the director moves to whichever player has the most going on | `followAction` | on or off | off |
 
 During a glide the mouse does nothing. A movement key takes over.
 

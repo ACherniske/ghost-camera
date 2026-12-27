@@ -55,7 +55,9 @@ public class SettingsScreen extends Screen {
 			addRenderableWidget(CycleButton.builder(SettingsScreen::name, now.look()).withValues(ClientSettings.Look.values()).create(left, TOP + 3 * ROW, WIDTH, HEIGHT,
 					Component.translatable("ghostcam.settings.look"), (button, look) -> change(SettingsFile.get().settings().withLook(look))));
 			addRenderableWidget(new Slider(4, "brighten_dark", 0, 1, 0.1, now.brightenDark(), SettingsScreen::percent, ClientSettings::withBrightenDark));
-			addRenderableWidget(Button.builder(CommonComponents.GUI_DONE, b -> onClose()).bounds(left, TOP + 5 * ROW + 8, WIDTH, HEIGHT).build());
+			addRenderableWidget(CycleButton.onOffBuilder(now.followAction()).create(left, TOP + 5 * ROW, WIDTH, HEIGHT, Component.translatable("ghostcam.settings.follow_action"),
+					(button, on) -> change(SettingsFile.get().settings().withFollowAction(on))));
+			addRenderableWidget(Button.builder(CommonComponents.GUI_DONE, b -> onClose()).bounds(left, TOP + 6 * ROW + 8, WIDTH, HEIGHT).build());
 			return;
 		}
 		addRenderableWidget(new Slider(0, "start_speed", Flight.MIN_SPEED, Flight.MAX_SPEED, 1, now.startSpeed(), SettingsScreen::plain, ClientSettings::withStartSpeed));

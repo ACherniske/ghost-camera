@@ -97,6 +97,9 @@ public class DirectorClientTests implements FabricClientGameTest {
 			kit.test("keysHoldAndSkipAShot", this::keysHoldAndSkipAShot, this::reset);
 			kit.test("keyKeepsOutOfTheEyes", this::keyKeepsOutOfTheEyes, this::reset);
 			kit.test("darkPlacesAreLifted", this::darkPlacesAreLifted, this::reset);
+			kit.test("actionIsFollowed", this::actionIsFollowed, this::reset);
+			kit.test("actionIsLeftAloneIfOff", this::actionIsLeftAloneIfOff, this::reset);
+			kit.test("deathMovesOnToTheAction", this::deathMovesOnToTheAction, this::reset);
 			kit.test("nextPlayerIsFilmed", this::nextPlayerIsFilmed, this::reset);
 			kit.test("hunterShowsItsView", this::hunterShowsItsView, this::reset);
 			kit.test("surpriseShowsBoth", this::surpriseShowsBoth, this::reset);
@@ -445,6 +448,63 @@ public class DirectorClientTests implements FabricClientGameTest {
 			settings(s -> s.withLook(ClientSettings.DEFAULTS.look()).withBrightenDark(ClientSettings.DEFAULTS.brightenDark()));
 			command("fill %d %d %d %d %d %d air".formatted(x - 8, y, z + 2, x + 8, y + 8, z + 18));
 			command("fill %d %d %d %d %d %d grass_block".formatted(x - 8, y - 1, z + 2, x + 8, y - 1, z + 18));
+		}
+	}
+
+	private void actionIsFollowed() {
+		join("alice", start.add(0, 0, 8));
+		join("bob", start.add(30, 0, 8));
+		film("alice");
+		try {
+			press(InputConstants.KEY_Y);
+			context.waitTicks(200);
+			check(subject().equals("alice"), "nothing happens, was " + subject());
+			summon("ravager", "Beast", start.add(30, 0, 14), 180);
+			anger("Beast");
+			context.waitTicks(20);
+			check(subject().equals("bob"), "bob is hunted, was " + subject());
+			context.takeScreenshot("follows-the-action");
+			// Back to alice by hand: there she stays, and with a held shot for good.
+			press(InputConstants.KEY_LBRACKET);
+			press(InputConstants.KEY_COMMA);
+			for (int i = 0; i < 500; i++) {
+				context.waitTick();
+				check(subject().equals("alice"), "held, was " + subject() + " after " + i);
+			}
+			press(InputConstants.KEY_COMMA);
+			context.waitTicks(20);
+			check(subject().equals("bob"), "goes on to bob, was " + subject());
+		} finally {
+			settings(s -> s.withFollowAction(false));
+		}
+	}
+
+	private void actionIsLeftAloneIfOff() {
+		join("alice", start.add(0, 0, 8));
+		join("bob", start.add(30, 0, 8));
+		film("alice");
+		summon("ravager", "Beast", start.add(30, 0, 14), 180);
+		anger("Beast");
+		for (int i = 0; i < 300; i++) {
+			context.waitTick();
+			check(subject().equals("alice"), "stays with alice, was " + subject());
+		}
+	}
+
+	private void deathMovesOnToTheAction() {
+		join("alice", start.add(0, 0, 8));
+		join("bob", start.add(12, 0, 8));
+		join("carol", start.add(30, 0, 8));
+		settings(s -> s.withFollowAction(true));
+		try {
+			film("alice");
+			summon("ravager", "Beast", start.add(30, 0, 14), 180);
+			anger("Beast");
+			command("kill alice");
+			waitUntil(mc -> AutoDirector.get().subject().filter(e -> !e.getName().getString().equals("alice")).isPresent(), "somebody else's film begins");
+			check(subject().equals("carol"), "carol is hunted, was " + subject());
+		} finally {
+			settings(s -> s.withFollowAction(false));
 		}
 	}
 

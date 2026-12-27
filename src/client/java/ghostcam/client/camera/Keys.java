@@ -48,6 +48,9 @@ public final class Keys {
 	public static final KeyMapping NO_EYES = KeyMappingHelper.registerKeyMapping(
 			new KeyMapping("key.ghostcam.no_eyes", InputConstants.KEY_I, CATEGORY));
 
+	public static final KeyMapping FOLLOW_ACTION = KeyMappingHelper.registerKeyMapping(
+			new KeyMapping("key.ghostcam.follow_action", InputConstants.KEY_Y, CATEGORY));
+
 	public static final KeyMapping SAVE_CAMERA = KeyMappingHelper.registerKeyMapping(
 			new KeyMapping("key.ghostcam.save_camera", InputConstants.KEY_K, CATEGORY));
 
@@ -103,6 +106,12 @@ public final class Keys {
 		}
 		if (pressed(NO_EYES)) {
 			AutoDirector.get().toggleEyes();
+		}
+		if (pressed(FOLLOW_ACTION)) {
+			var settings = SettingsFile.get().settings();
+			SettingsFile.get().set(settings.withFollowAction(!settings.followAction()));
+			SettingsFile.get().save();
+			CameraFile.tell(Component.translatable(settings.followAction() ? "ghostcam.director.one_player" : "ghostcam.director.follows_action"));
 		}
 		if (pressed(ZONE_CORNER)) {
 			ZoneEditor.get().markCorner();
