@@ -98,6 +98,7 @@ public class DirectorClientTests implements FabricClientGameTest {
 			kit.test("keyKeepsOutOfTheEyes", this::keyKeepsOutOfTheEyes, this::reset);
 			kit.test("darkPlacesAreLifted", this::darkPlacesAreLifted, this::reset);
 			kit.test("actionIsFollowed", this::actionIsFollowed, this::reset);
+			kit.test("actionLeavesSpectatorsOut", this::actionLeavesSpectatorsOut, this::reset);
 			kit.test("actionIsLeftAloneIfOff", this::actionIsLeftAloneIfOff, this::reset);
 			kit.test("deathMovesOnToTheAction", this::deathMovesOnToTheAction, this::reset);
 			kit.test("nextPlayerIsFilmed", this::nextPlayerIsFilmed, this::reset);
@@ -476,6 +477,26 @@ public class DirectorClientTests implements FabricClientGameTest {
 			check(subject().equals("bob"), "goes on to bob, was " + subject());
 		} finally {
 			settings(s -> s.withFollowAction(false));
+		}
+	}
+
+	private void actionLeavesSpectatorsOut() {
+		join("aaron", start.add(4, 0, 8));
+		join("alice", start.add(0, 0, 8));
+		join("bob", start.add(12, 0, 8));
+		// Only spectators see spectators.
+		String before = context.computeOnClient(mc -> mc.gameMode.getPlayerMode().getName());
+		command("gamemode spectator @a[name=!alice,name=!bob]");
+		try {
+			waitUntil(mc -> mc.player.isSpectator() && entity(mc, "aaron").filter(Entity::isSpectator).isPresent(), "a spectator in sight");
+			press(InputConstants.KEY_G);
+			check(subject().equals("alice"), "the first who plays, was " + subject());
+			command("kill alice");
+			waitUntil(mc -> AutoDirector.get().subject().filter(e -> !e.getName().getString().equals("alice")).isPresent(), "somebody else's film begins");
+			check(subject().equals("bob"), "the next who plays, was " + subject());
+		} finally {
+			command("gamemode " + before + " @a[name=!alice,name=!bob,name=!aaron]");
+			waitUntil(mc -> !mc.player.isSpectator(), "no spectator any more");
 		}
 	}
 

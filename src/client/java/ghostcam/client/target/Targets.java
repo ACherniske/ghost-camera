@@ -50,10 +50,10 @@ public final class Targets {
 		return entity instanceof Mob && entity.hasCustomName() ? name + " (" + entity.getType().getDescription().getString() + ")" : name;
 	}
 
-	/** Alive, and where the camera may go. */
+	/** Alive, no spectator, and where the camera may go. */
 	public static boolean canFollow(Entity entity) {
 		var eyes = entity.getEyePosition();
-		return entity.isAlive() && GhostView.get().covers(new Pos(eyes.x, eyes.y, eyes.z));
+		return entity.isAlive() && !entity.isSpectator() && GhostView.get().covers(new Pos(eyes.x, eyes.y, eyes.z));
 	}
 
 	/** Follows the next player by name, or the first if none is followed. */
