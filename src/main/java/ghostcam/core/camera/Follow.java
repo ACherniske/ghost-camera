@@ -51,6 +51,8 @@ public final class Follow {
 	private static final double SPINS = 4;
 	/** How many degrees from the middle of the director's picture the head may be. */
 	private static final double IN_PICTURE = 24;
+	/** How many degrees up a chase looks at most, unless the head would be out of the picture. */
+	private static final double UPWARDS = 12;
 	/** With less in sight the head is in a block, or a door has closed right behind it. For so many seconds a chase waits before it goes that near. */
 	private static final double BLIND = WALL_GAP + 0.05;
 	private static final double BLIND_WAITS = 0.6;
@@ -61,6 +63,20 @@ public final class Follow {
 	/** Seconds in which it goes higher where the target climbs, twice one after the other so that it starts softly; or where it stands and looks up at them. */
 	private static final double UP = 0.13;
 	private static final double STANDS_UP = 0.5;
+	/** How near somebody may come to a chase that stands before it backs off, and in which seconds. */
+	private static final double KEEPS_OFF = 1.9;
+	private static final double BACKS_OFF = 0.12;
+	/** A chase whose place moves further than this between frames does not hop there. */
+	private static final double HOPS = 0.5;
+	/** How many seconds ahead a camera beside its target looks for walls, and in which it learns where the target goes. */
+	private static final double[] AHEAD = {0.25, 0.5};
+	private static final double DRIFT_EASE = 0.2;
+	/** Seconds in which a chase flies to a place that is suddenly far off, and how near to a head it does not go on the way. */
+	private static final double FLIES = 0.12;
+	private static final double HEAD = 0.6;
+	/** Before it hops nearer to a head than this it waits so many seconds: the director may cut, and it would only flash up. */
+	private static final double PRESSED = 1;
+	private static final double PRESSED_WAITS = 0.15;
 	private static final Pos NONE = new Pos(0, 0, 0);
 
 	private double startDistance = ClientSettings.DEFAULTS.followDistance();
@@ -103,10 +119,22 @@ public final class Follow {
 	private double aimYaw;
 	private double aimPitch;
 	private boolean aimed;
-	/** Whether it stands still, and how far it still is from where it would be if it had not. */
+	/** Whether it stands still. */
 	private boolean stands;
-	private Pos behindhand = NONE;
+	/** How far it still is from where it would be if it had not stood or hopped: degrees round the target, away from it, and up; and in which seconds it gets there. */
+	private boolean glides;
+	private double swing;
+	private double far;
+	private double high;
+	private double glide;
+	/** Where the chase of the last frame would have been without that. */
+	private Pos place = NONE;
+	/** Blocks a second that the target goes to the sides. */
+	private Pos drift = NONE;
 	private double blind;
+	/** How far a chase that flies to its place still is from there; null if it does not. */
+	private @Nullable Pos flight;
+	private double pressed;
 	/** For how many more seconds a chase stays down on the trail. */
 	private double down;
 	/** Whether the last picture was turned to keep the head in it, so that its angles are not those of the chase. */
@@ -141,10 +169,50 @@ public final class Follow {
 
 	/** Where the camera is {@code seconds} after {@code current}. */
 	public CameraPose frame(FollowMode mode, CameraPose current, Target target, double seconds, Sight sight) {
-		CameraPose next = waits(mode, current, target.eyes(), seconds, sight) ? waiting(current, target.eyes(), sight) : follow(mode, current, target, seconds, sight);
-		CameraPose shown = style != null && mode == FollowMode.CHASE ? inPicture(next, target.head()) : next;
+		Pos moved = style != null && mode == FollowMode.CHASE && lastMode == mode && lastEyes != null && distance(lastEyes, target.eyes()) <= JUMP ? minus(target.eyes(), lastEyes) : null;
+		boolean waits = waits(mode, current, target.eyes(), seconds, sight);
+		CameraPose next = waits ? waiting(current, target.eyes(), sight) : follow(mode, current, target, seconds, sight);
+		if (moved == null || waits || stands) {
+			flight = null;
+		} else {
+			next = flying(current, next, target.eyes(), moved, seconds, sight);
+		}
+		CameraPose shown = style != null && mode == FollowMode.CHASE ? inPicture(next.pitch() >= -UPWARDS ? next : new CameraPose(next.pos(), next.yaw(), (float) -UPWARDS), target.head()) : next;
 		turned = shown != next;
 		return shown;
+	}
+
+	/** On a free way to a place that is suddenly far off, quickly but in no hop, even if a corner hides the target for that moment. */
+	private CameraPose flying(CameraPose current, CameraPose next, Pos eyes, Pos moved, double seconds, Sight sight) {
+		Pos way = minus(next.pos(), current.pos());
+		if (flight == null && Math.min(distance(way, NONE), distance(way, moved)) <= HOPS) {
+			pressed = 0;
+			return next;
+		}
+		Pos from = flight == null ? minus(current.pos(), next.pos()) : flight;
+		double left = Math.exp(-seconds / FLIES);
+		Pos off = new Pos(from.x() * left, from.y() * left, from.z() * left);
+		Pos at = plus(next.pos(), off);
+		if (flight != null && distance(minus(at, current.pos()), moved) > 2 * HOPS) {
+			// Now it is another place again.
+			flight = null;
+			return flying(current, next, eyes, moved, seconds, sight);
+		}
+		if (distance(off, NONE) < SAME || sight.clearDistance(current.pos(), next.pos()) < distance(way, NONE) - SAME || past(current.pos(), next.pos(), eyes) < HEAD) {
+			flight = null;
+			pressed += seconds;
+			return distance(way, NONE) > 2 * HOPS && distance(next.pos(), eyes) < PRESSED && pressed < PRESSED_WAITS ? current : next;
+		}
+		flight = off;
+		return lookingAt(at, current.yaw(), next.yaw(), next.pitch(), false, seconds);
+	}
+
+	/** How near one gets to a place on the way between two others, not counting their ends. */
+	private static double past(Pos from, Pos to, Pos at) {
+		Pos way = minus(to, from);
+		Pos there = minus(at, from);
+		double part = (way.x() * there.x() + way.y() * there.y() + way.z() * there.z()) / Math.max(SAME, way.x() * way.x() + way.y() * way.y() + way.z() * way.z());
+		return part <= 0 || part >= 1 ? Double.POSITIVE_INFINITY : distance(at, along(from, to, part));
 	}
 
 	/**
@@ -202,6 +270,13 @@ public final class Follow {
 		Pos eyes = target.eyes();
 		boolean entered = mode != lastMode;
 		boolean cut = lastEyes == null || distance(lastEyes, eyes) > JUMP || entered && mode == FollowMode.FIRST_PERSON;
+		Pos moved = cut ? NONE : minus(eyes, lastEyes);
+		if (cut || entered) {
+			drift = NONE;
+		} else if (seconds > 0) {
+			double learns = 1 - Math.exp(-seconds / DRIFT_EASE);
+			drift = new Pos(drift.x() + (moved.x() / seconds - drift.x()) * learns, 0, drift.z() + (moved.z() / seconds - drift.z()) * learns);
+		}
 		if (entered && mode == FollowMode.ORBIT) {
 			orbitYaw = current.yaw();
 			orbitPitch = current.pitch();
@@ -260,7 +335,7 @@ public final class Follow {
 		stands = mode == FollowMode.CHASE && !cut && !entered && trail != null && trailSight < TRAIL_LOST && (stood || wasAimed)
 				&& clear(eyes, current.pos(), sight) == Double.POSITIVE_INFINITY;
 		if (cut || entered) {
-			behindhand = NONE;
+			glides = false;
 			down = 0;
 		}
 		lastMode = mode;
@@ -273,25 +348,52 @@ public final class Follow {
 			return lookingAt(standing(current.pos(), eyes, seconds, sight), current.yaw(), easedYaw, easedPitch, cut, seconds);
 		}
 		CameraPose next = onItsWay(mode, current, eyes, easedYaw, easedPitch, behind, height, cut || !wasAimed, seconds, sight);
-		if (stood && !cut && !entered) {
-			behindhand = minus(current.pos(), next.pos());
-			reach = tight = Double.POSITIVE_INFINITY;
+		boolean hops = style != null && aimed && wasAimed && !stood && distance(minus(next.pos(), place), moved) > HOPS;
+		place = next.pos();
+		if ((stood || hops) && !cut && !entered) {
+			glideFrom(minus(plus(current.pos(), moved), eyes), minus(next.pos(), eyes));
+			if (stood) {
+				reach = tight = Double.POSITIVE_INFINITY;
+			}
 		}
-		if (behindhand == NONE) {
+		if (!glides) {
 			return next;
 		}
-		double left = Math.exp(-seconds / MOVES_ON);
-		behindhand = new Pos(behindhand.x() * left, behindhand.y() * left, behindhand.z() * left);
-		Pos at = new Pos(next.pos().x() + behindhand.x(), next.pos().y() + behindhand.y(), next.pos().z() + behindhand.z());
+		double left = Math.exp(-seconds / glide);
+		swing *= left;
+		far *= left;
+		high *= left;
+		Pos off = minus(next.pos(), eyes);
+		double round = Math.atan2(off.z(), off.x()) + swing;
+		double away = Math.max(0, Math.hypot(off.x(), off.z()) + far);
+		Pos at = new Pos(eyes.x() + Math.cos(round) * away, next.pos().y() + high, eyes.z() + Math.sin(round) * away);
 		if (distance(at, next.pos()) < SAME || clear(eyes, at, sight) != Double.POSITIVE_INFINITY) {
-			behindhand = NONE;
+			glides = false;
 			return next;
 		}
 		return lookingAt(at, current.yaw(), easedYaw, easedPitch, cut, seconds);
 	}
 
-	/** Where a chase that has stopped is: no lower than the eyes if there is room, as nobody looks good from below. */
-	private static Pos standing(Pos at, Pos eyes, double seconds, Sight sight) {
+	/** Goes on from one place to another, both as seen from the eyes: round the target, not through it. */
+	private void glideFrom(Pos from, Pos to) {
+		glides = true;
+		swing = Math.IEEEremainder(Math.atan2(from.z(), from.x()) - Math.atan2(to.z(), to.x()), 2 * Math.PI);
+		far = Math.hypot(from.x(), from.z()) - Math.hypot(to.x(), to.z());
+		high = from.y() - to.y();
+		glide = MOVES_ON * (1 + Math.abs(swing) / (Math.PI / 2));
+	}
+
+	/** Where a chase that has stopped is: out of the way of whoever comes at it, and no lower than the eyes if there is room, as nobody looks good from below. */
+	private static Pos standing(Pos from, Pos eyes, double seconds, Sight sight) {
+		Pos at = from;
+		double away = Math.hypot(from.x() - eyes.x(), from.z() - eyes.z());
+		if (away < KEEPS_OFF && away > SAME) {
+			double back = (KEEPS_OFF - away) * (1 - Math.exp(-seconds / BACKS_OFF));
+			Pos way = new Pos((from.x() - eyes.x()) / away, 0, (from.z() - eyes.z()) / away);
+			Pos off = new Pos(from.x() + way.x() * back, from.y(), from.z() + way.z() * back);
+			boolean free = sight.clearDistance(from, new Pos(off.x() + way.x() * WALL_GAP, off.y(), off.z() + way.z() * WALL_GAP)) >= back + WALL_GAP - SAME;
+			at = free && clear(eyes, off, sight) == Double.POSITIVE_INFINITY ? off : from;
+		}
 		double up = (eyes.y() - at.y()) * (1 - Math.exp(-seconds / STANDS_UP));
 		Pos higher = new Pos(at.x(), at.y() + up, at.z());
 		boolean room = up > 0 && sight.clearDistance(at, new Pos(at.x(), at.y() + up + WALL_GAP, at.z())) >= up + WALL_GAP - SAME;
@@ -404,8 +506,8 @@ public final class Follow {
 	public void reset() {
 		lastMode = null;
 		lastEyes = null;
-		aimed = stands = turned = false;
-		behindhand = NONE;
+		aimed = stands = turned = glides = false;
+		flight = null;
 		reach = tight = Double.POSITIVE_INFINITY;
 	}
 
@@ -445,6 +547,16 @@ public final class Follow {
 		double soft = Math.min(hard, Math.min(
 				Math.min(clear(eyes, new Pos(at.x() - z * BESIDE, at.y(), at.z() + x * BESIDE), sight), clear(eyes, new Pos(at.x() + z * BESIDE, at.y(), at.z() - x * BESIDE), sight)),
 				Math.min(clear(eyes, new Pos(at.x(), at.y() + BESIDE, at.z()), sight), clear(eyes, new Pos(at.x(), at.y() - BESIDE, at.z()), sight))));
+		if (style != null && !aimed) {
+			for (double soon : AHEAD) {
+				Pos way = new Pos(drift.x() * soon, 0, drift.z() * soon);
+				Pos then = plus(eyes, way);
+				// Past a wall right ahead nobody knows where it turns.
+				if (sight.clearDistance(eyes, then) >= distance(eyes, then) - SAME) {
+					soft = Math.min(soft, clear(then, plus(at, way), sight));
+				}
+			}
+		}
 		boolean free = soft >= length - 1e-6;
 		if (!free && soft <= tight) {
 			tight = soft;

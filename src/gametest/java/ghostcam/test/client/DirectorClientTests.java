@@ -121,6 +121,8 @@ public class DirectorClientTests implements FabricClientGameTest {
 			kit.test("chaseIsSteadyWhenSheLooksBack", this::chaseIsSteadyWhenSheLooksBack, this::reset);
 			kit.test("chaseIntoATunnelMovesToItsMiddle", this::chaseIntoATunnelMovesToItsMiddle, this::reset);
 			kit.test("noShotThatADoorwayEnds", this::noShotThatADoorwayEnds, this::reset);
+			kit.test("wallAheadLeavesNoShotFromTheSide", this::wallAheadLeavesNoShotFromTheSide, this::reset);
+			kit.test("mobByTheLensIsNotDrawn", this::mobByTheLensIsNotDrawn, this::reset);
 			kit.test("chaseInATunnelKeepsOffTheWalls", this::chaseInATunnelKeepsOffTheWalls, this::reset);
 			kit.test("pursuitShowsBothOnTheRun", this::pursuitShowsBothOnTheRun, this::reset);
 			kit.test("pursuitIsSteadyWhenSheLooksBack", this::pursuitIsSteadyWhenSheLooksBack, this::reset);
@@ -1221,6 +1223,39 @@ public class DirectorClientTests implements FabricClientGameTest {
 			command("fill " + at + " air replace stone");
 			command("fill %d %d %d %d %d %d grass_block".formatted((int) Math.floor(start.x) - 2, (int) start.y - 1, (int) start.z + 15, (int) Math.floor(start.x) + 2, (int) start.y - 1, (int) start.z + 40));
 		}
+	}
+
+	private void wallAheadLeavesNoShotFromTheSide() {
+		join("alice", start.add(0, 0, 8));
+		String at = "%d %d %d %d %d %d".formatted((int) Math.floor(start.x) - 12, (int) start.y, (int) start.z + 17, (int) Math.floor(start.x) + 12, (int) start.y + 5, (int) start.z + 17);
+		command("fill " + at + " stone");
+		try {
+			var kinds = firstShots();
+			check(!kinds.contains(Shot.Kind.HIGH) && !kinds.contains(Shot.Kind.SIDE), "nobody knows where she turns, was " + kinds);
+			check(kinds.contains(Shot.Kind.CHASE), "a chase goes where she goes, was " + kinds);
+		} finally {
+			command("fill " + at + " air");
+		}
+	}
+
+	private void mobByTheLensIsNotDrawn() {
+		summon("pig", "Hamlet", start.add(0, 0, 10), 0);
+		film("Hamlet");
+		context.waitTicks(3);
+		check(kind() != Shot.Kind.FIRST_PERSON, "a camera in the open, was " + shot());
+		Pos lens = camera().pos();
+		summon("zombie", "Aside", start.add(3, 0, 12), 0);
+		summon("zombie", "Lens", new Vec3(lens.x(), lens.y() - 1, lens.z()), 0);
+		check(drawn("Aside"), "who stands aside is drawn");
+		check(!drawn("Lens"), "nobody is drawn whom the camera is in");
+	}
+
+	private boolean drawn(String name) {
+		context.waitTicks(2);
+		return context.computeOnClient(mc -> {
+			Entity entity = entity(mc, name).orElseThrow();
+			return FrameProbe.entities.stream().anyMatch(d -> d.type() == entity.getType() && d.at().distanceTo(entity.position()) < 0.5);
+		});
 	}
 
 	/** What the director may cut to while alice runs, four blocks before z 15. */

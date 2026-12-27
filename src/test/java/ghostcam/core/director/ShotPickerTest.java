@@ -120,7 +120,7 @@ class ShotPickerTest {
 		double calmPart = calm.stream().filter(c -> c.shot().kind() == Kind.FIRST_PERSON).count() / (double) calm.size();
 		double dangerPart = danger.stream().filter(c -> c.shot().kind() == Kind.FIRST_PERSON).count() / (double) danger.size();
 		assertTrue(calmPart < 0.2, "calm: " + calmPart);
-		assertTrue(dangerPart > 0.12, "danger: " + dangerPart);
+		assertTrue(dangerPart > calmPart * 1.3, "danger: " + dangerPart + ", calm: " + calmPart);
 	}
 
 	@Test
@@ -129,7 +129,7 @@ class ShotPickerTest {
 		double end = Double.NEGATIVE_INFINITY;
 		for (int i = 0; i < cuts.size() - 1; i++) {
 			if (cuts.get(i).shot().kind() == Kind.FIRST_PERSON) {
-				assertTrue(cuts.get(i).at() - end >= 20 - 0.001, "pause of " + (cuts.get(i).at() - end));
+				assertTrue(cuts.get(i).at() - end >= ShotPicker.EYES_PAUSE - 0.001, "pause of " + (cuts.get(i).at() - end));
 				end = cuts.get(i + 1).at();
 			}
 		}
@@ -932,5 +932,62 @@ class ShotPickerTest {
 			picker.reset();
 			assertEquals(Kind.FIRST_PERSON, picker.step(situation, 1801, s -> false).kind());
 		}
+	}
+
+	@Test
+	void eyesAreNotLeftForAMoment() {
+		var picker = new ShotPicker(new Random(5));
+		assertEquals(Kind.FIRST_PERSON, picker.step(RUNNING, 10, s -> false, s -> false).kind());
+		for (double t = 10; t < 10 + ShotPicker.EYES_WAIT - 0.3; t += TICK) {
+			assertEquals(Kind.FIRST_PERSON, picker.step(RUNNING, t, s -> s.kind() == Kind.CHASE, s -> false).kind(), "nothing else lasts at " + t);
+		}
+		Shot next = null;
+		for (double t = 10 + ShotPicker.EYES_WAIT - 0.3; t < 10 + ShotPicker.EYES_WAIT + 2; t += TICK) {
+			next = picker.step(RUNNING, t, s -> s.kind() == Kind.CHASE, s -> false);
+		}
+		assertEquals(Kind.CHASE, next.kind(), "but not for ever");
+	}
+
+	@Test
+	void eyesAreLeftForWhatLasts() {
+		var picker = new ShotPicker(new Random(5));
+		picker.step(RUNNING, 10, s -> false, s -> false);
+		Shot next = null;
+		for (double t = 10; t < 14; t += TICK) {
+			next = picker.step(RUNNING, t, s -> s.kind() == Kind.CHASE, s -> true);
+		}
+		assertEquals(Kind.CHASE, next.kind());
+	}
+
+	@Test
+	void aSurpriseThatWouldSoonEndIsLeftOut() {
+		var picker = new ShotPicker(new Random(5));
+		Shot calm = picker.step(STANDING, 10);
+		assertSame(calm, picker.step(surprised(20.0), 11, s -> true, s -> s.kind() != Kind.SURPRISE));
+		assertEquals(Kind.SURPRISE, picker.step(surprised(20.0), 11.5).kind(), "as soon as there is room");
+	}
+
+	@Test
+	void whatTheTargetSeesIsNoSurpriseOnceMore() {
+		var picker = new ShotPicker(new Random(5));
+		picker.step(RUNNING, 0, s -> s.kind() == Kind.SIDE);
+		assertEquals(Kind.SURPRISE, picker.step(RUNNING.spotting(new Surprise(25.0)), 2.5).kind());
+		for (double t = 2.55; t < 12; t += TICK) {
+			assertTrue(picker.step(surprised(20.0), t).kind() != Kind.SURPRISE || t < 6.6, "again at " + t);
+		}
+	}
+
+	@Test
+	void whatTheTargetSeesIsSeenWithItsEyesIfThereIsNoRoomForLong() {
+		var picker = new ShotPicker(new Random(5));
+		picker.step(RUNNING, 0, s -> s.kind() == Kind.SIDE);
+		var sees = RUNNING.spotting(new Surprise(25.0));
+		assertEquals(Kind.FIRST_PERSON, picker.step(sees, 2.5, s -> true, s -> s.kind() != Kind.SURPRISE).kind());
+		// But not again and again.
+		double eyes = 0;
+		for (double t = 2.55; t < 62; t += TICK) {
+			eyes += picker.step(sees, t, s -> s.kind() != Kind.FIRST_PERSON, s -> s.kind() != Kind.SURPRISE).kind() == Kind.FIRST_PERSON ? TICK : 0;
+		}
+		assertTrue(eyes < 0.25 * 60, "in the eyes for " + eyes);
 	}
 }

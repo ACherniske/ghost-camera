@@ -37,13 +37,15 @@ public final class ShotPicker {
 	/** Seconds between two hunter shots. */
 	static final double HUNTER_PAUSE = 25;
 	/** Seconds between two first person shots: in and out of the eyes again and again, nobody knows where they are. */
-	static final double EYES_PAUSE = 20;
+	static final double EYES_PAUSE = 55;
 	/** How much of the last {@link #EYES_WINDOW} seconds may be first person, unless nothing else has room, and how long one is that must be. */
 	static final double EYES_SHARE = 0.12;
 	static final double EYES_WINDOW = 60;
 	private static final double EYES_MUST = 3.5;
 	/** And no such shot is longer: from outside one sees more. */
 	private static final double EYES_MOST = 5;
+	/** For so long the eyes wait for a shot that lasts. */
+	static final double EYES_WAIT = 4.5;
 	/** Blocks a second up or down that are stairs, how long a shot of them stays after them, and at most. */
 	static final double STAIRS = 1;
 	/** A shot that is ruined within this many seconds has failed. */
@@ -212,8 +214,10 @@ public final class ShotPicker {
 		if (skip) {
 			steps.clear();
 		}
-		boolean surprise = surprises(now, seconds);
-		Shot entrance = surprise ? null : spotted(now, seconds);
+		Shot unseen = surprises(now, seconds) ? surprised(now.surprise()) : null;
+		// One that a wall ends in a moment only confuses. Maybe there is room soon.
+		boolean surprise = unseen != null && lasts.test(unseen);
+		Shot entrance = surprise ? null : spotted(now, seconds, lasts);
 		if (entrance == null && !surprise) {
 			entrance = entrance(now, seconds, good.and(lasts));
 		}
@@ -234,7 +238,7 @@ public final class ShotPicker {
 		// What fails at once looked good too. So the same is not tried again, and after the second time only the eyes are left.
 		good = skip ? good.and(s -> s.kind() != before.kind()) : good;
 		Predicate<Shot> other = failed == 0 ? good : good.and(s -> failed == 1 && !(s.follows() && before.follows()));
-		shot = surprise ? surprised(now.surprise()) : entrance != null ? entrance : pick(now, seconds, other, other.and(lasts));
+		shot = surprise ? unseen : entrance != null ? entrance : pick(now, seconds, other, other.and(lasts));
 		if (surprise) {
 			lastSurprise = seconds;
 		}
@@ -250,26 +254,30 @@ public final class ShotPicker {
 
 	private boolean surprises(Situation now, double seconds) {
 		return now.surprise() != null && seconds - lastSurprise >= SURPRISE_PAUSE
+				&& seconds - lastSpotted >= SPOTTED_PAUSE
 				&& (shot == null || shot.kind() != Kind.HUNTER && shot.kind() != Kind.PURSUIT && seconds - since >= SURPRISE_WAIT);
 	}
 
 	/** The target has seen a mob and may turn round at any moment: the viewer must see it now to know why. Null if there is nothing to show. */
-	private @Nullable Shot spotted(Situation now, double seconds) {
+	private @Nullable Shot spotted(Situation now, double seconds, Predicate<Shot> lasts) {
 		if (now.spotted() == null || seconds - lastSpotted < SPOTTED_PAUSE || shot != null && (seconds - began < SURPRISE_WAIT || switch (shot.kind()) {
 			case HUNTER, PURSUIT, SURPRISE, MONSTER, FIRST_PERSON -> true;
 			case CHASE, SIDE, ORBIT, CAMERA, HERO, HIGH, TOP, CRANE, REVEAL, STAIRS -> false;
 		})) {
 			return null;
 		}
-		if (now.spotted().yawOffset() == null && avoidsEyes) {
-			return null;
+		double length = between(SURPRISE_MIN, SURPRISE_MAX);
+		// Over the shoulder, or else with the target's own eyes, but not again and again.
+		Shot next = now.spotted().yawOffset() == null ? null : new Shot(Kind.SURPRISE, 0, now.spotted().yawOffset(), Ambush.DISTANCE, Ambush.HEIGHT, 0, length);
+		if (next == null || !lasts.test(next)) {
+			if (avoidsEyes || eyes >= EYES_SHARE * EYES_WINDOW || seconds - ended.getOrDefault(Kind.FIRST_PERSON, Double.NEGATIVE_INFINITY) < EYES_PAUSE) {
+				return null;
+			}
+			next = new Shot(Kind.FIRST_PERSON, 0, 0, 0, 0, 0, length);
 		}
 		lastSpotted = seconds;
 		steps.clear();
-		double length = between(SURPRISE_MIN, SURPRISE_MAX);
-		// Over the shoulder, or else with the target's own eyes.
-		return now.spotted().yawOffset() == null ? new Shot(Kind.FIRST_PERSON, 0, 0, 0, 0, 0, length)
-				: new Shot(Kind.SURPRISE, 0, now.spotted().yawOffset(), Ambush.DISTANCE, Ambush.HEIGHT, 0, length);
+		return next;
 	}
 
 	private Shot surprised(Surprise surprise) {
@@ -396,12 +404,14 @@ public final class ShotPicker {
 			}
 		}
 		// A chase goes on into another one without a cut. In a narrow passage only the middle is free, and under a low ceiling only the lower part.
+		boolean inTheEyes = shot != null && shot.kind() == Kind.FIRST_PERSON;
+		// The eyes are not left for one that is over in a moment, or they would be back at once. But not for ever.
+		Predicate<Shot> enough = inTheEyes && seconds - began < EYES_WAIT ? best : good;
 		for (Shot chase : chases(now, length)) {
-			if (good.test(chase)) {
+			if (enough.test(chase)) {
 				return chase;
 			}
 		}
-		boolean inTheEyes = shot != null && shot.kind() == Kind.FIRST_PERSON;
 		// A chase that shows the target at all is better than the eyes for a moment: round the next corner it is good again.
 		if (shot != null && !inTheEyes && shot.kind() != Kind.HUNTER && (!now.spoiled() || shot.follows()) && !now.ruined()) {
 			return shot;
@@ -414,11 +424,10 @@ public final class ShotPicker {
 				}
 			}
 		}
-		// One that is over in a moment is worse than the eyes, which are never in a wall. But not for long.
 		if (inTheEyes) {
 			for (int i = 0; i < TRIES; i++) {
 				Shot next = shape(choose(from), now, null, random.nextBoolean() ? 1 : -1, length);
-				if (good.test(next)) {
+				if (enough.test(next)) {
 					return next;
 				}
 			}
@@ -541,7 +550,7 @@ public final class ShotPicker {
 			case CRANE -> danger ? 0 : now.newPlace() ? 4 : speed < WALKING ? 1 : 0;
 			case REVEAL -> !danger && speed < WALKING ? 3 : 0;
 			case TOP -> danger ? now.hunted() ? 1 : 0 : 0.5;
-			case FIRST_PERSON -> danger ? 2 : 0.6;
+			case FIRST_PERSON -> danger ? 2 : 0.4;
 			case PURSUIT -> danger && now.hunted() && speed > MOVING ? 6 : 0;
 			case HUNTER -> danger && now.hunted() ? 2 : 0;
 			case CAMERA, SURPRISE, MONSTER, STAIRS -> 0;

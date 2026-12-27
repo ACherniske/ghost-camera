@@ -38,10 +38,15 @@ public final class Ambush {
 	private static final double COMES = 0.6;
 	private static final double THERE = 4;
 	private static final double IDLE = 0.8;
+	private static final double SURE = 0.8;
+	/** So long a shot of it goes on without it: one that flashes by is worse. */
+	private static final double PATIENCE = 2;
 
 	private final Map<UUID, Double> seen = new HashMap<>();
 	private final Map<UUID, Double> looked = new HashMap<>();
 	private final Map<UUID, Double> came = new HashMap<>();
+	/** Since when it has come without a pause. */
+	private final Map<UUID, Double> coming = new HashMap<>();
 	private double started;
 	private double lastHurt = Double.NEGATIVE_INFINITY;
 
@@ -50,6 +55,7 @@ public final class Ambush {
 		seen.clear();
 		looked.clear();
 		came.clear();
+		coming.clear();
 		started = seconds;
 		lastHurt = Double.NEGATIVE_INFINITY;
 	}
@@ -85,6 +91,9 @@ public final class Ambush {
 	/** @param towards by how many blocks a second the mob walks towards the target */
 	public void walks(UUID mob, double towards, double distance, double seconds) {
 		if (towards >= COMES || distance <= THERE) {
+			if (!comes(mob, seconds)) {
+				coming.put(mob, seconds);
+			}
 			came.put(mob, seconds);
 		}
 	}
@@ -92,6 +101,16 @@ public final class Ambush {
 	/** Whether a mob really comes for the target, and does not just stand about. */
 	public boolean comes(UUID mob, double seconds) {
 		return seconds - came.getOrDefault(mob, Double.NEGATIVE_INFINITY) <= IDLE;
+	}
+
+	/** Whether a mob has come for so long that a shot of it is not over at once. */
+	public boolean keepsComing(UUID mob, double seconds) {
+		return comes(mob, seconds) && seconds - coming.getOrDefault(mob, seconds) >= SURE;
+	}
+
+	/** Whether a mob came for the target until a moment ago. */
+	public boolean justCame(UUID mob, double seconds) {
+		return seconds - came.getOrDefault(mob, Double.NEGATIVE_INFINITY) <= PATIENCE;
 	}
 
 	/** Whether a mob that nothing hides takes the target by surprise; the parameters are those of {@link Danger#hunts}. */

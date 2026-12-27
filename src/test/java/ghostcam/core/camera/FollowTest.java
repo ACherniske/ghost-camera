@@ -562,7 +562,7 @@ class FollowTest {
 		var below = new Target(new Pos(100, 65, -46), -90, 0);
 		follow.setTrail(trail, 0.7, 3, 0);
 		Follow.Sight shaft = (from, to) -> to.y() > 69.5 || Math.abs(to.x() - 100) > 0.4 ? Math.min(0.8, distance(from, to)) : distance(from, to);
-		run(FollowMode.CHASE, 0.1, 60, shaft, t -> below);
+		run(FollowMode.CHASE, 0.4, 60, shaft, t -> below);
 		assertTrue(pose.pos().y() < 69 && distance(below.eyes(), pose.pos()) > 1.5, "with her again, was " + pose.pos());
 	}
 
@@ -663,5 +663,143 @@ class FollowTest {
 		Follow.Sight low = (from, to) -> to.y() > 70.6 && Math.abs(from.x() - to.x()) < 0.01 ? Math.max(0, 70.6 - from.y()) : distance(from, to);
 		run(FollowMode.CHASE, 2, 60, low, t -> new Target(new Pos(99, 71, -46), 90, 0));
 		assertTrue(pose.pos().y() < 70.6 - 0.1, "under it, was " + pose.pos().y());
+	}
+
+	/** Along x with a chase right behind; what is behind the target then is up to the test. */
+	private Trail chased() {
+		var trail = new Trail();
+		for (double x = 88; x <= 100; x += 0.2) {
+			trail.add(new Pos(x, 70, -46));
+		}
+		follow.setStyle(new Follow.Style(0, 3, 0.2));
+		follow.setTrail(trail, 1, 32, 0);
+		run(FollowMode.CHASE, 2, 60, OPEN, t -> new Target(new Pos(100, 70, -46), -90, 0));
+		return trail;
+	}
+
+	@Test
+	void chaseThatStandsBacksOffFromWhoComesAtIt() {
+		follow.setTrail(chased(), 1, 0, 0);
+		double[] least = {9};
+		run(FollowMode.CHASE, 2, 60, OPEN, t -> {
+			least[0] = Math.min(least[0], distance(pose.pos(), new Pos(100 - 1.4 * t, 70, -46)));
+			return new Target(new Pos(100 - 1.4 * t, 70, -46), 90, 0);
+		});
+		assertTrue(least[0] > 1.5, "was as near as " + least[0]);
+	}
+
+	@Test
+	void chaseThatStandsBacksOffNoFurtherThanAWall() {
+		follow.setTrail(chased(), 1, 0, 0);
+		Follow.Sight wall = (from, to) -> to.x() >= 96.6 ? distance(from, to) : distance(from, to) * Math.max(0, from.x() - 96.6) / (from.x() - to.x());
+		run(FollowMode.CHASE, 2, 60, wall, t -> new Target(new Pos(100 - 1.2 * t, 70, -46), 90, 0));
+		assertTrue(pose.pos().x() > 96.6, "before the wall, was " + pose.pos());
+	}
+
+	/** Its own place and the trail are both free, so the way from one to the other is no hop. */
+	@Test
+	void chaseGlidesWhereItsWaySuddenlyIsAnother() {
+		chased();
+		var other = new Trail();
+		for (double z = -40; z >= -46; z -= 0.2) {
+			other.add(new Pos(100, 70, z));
+		}
+		follow.setTrail(other, 1, 32, 0);
+		double most = 0;
+		for (int i = 0; i < 300; i++) {
+			Pos before = pose.pos();
+			pose = follow.frame(FollowMode.CHASE, pose, new Target(new Pos(100, 70, -46), -90, 0), 1 / 60.0, OPEN);
+			most = Math.max(most, distance(before, pose.pos()));
+			assertTrue(distance(pose.pos(), new Pos(100, 70, -46)) > 2.2, "round her and not through her, was " + pose.pos());
+		}
+		assertTrue(most < 0.35, "a step of " + most);
+		assertAt(new Pos(100, 70.2, -43), pose.pos(), 0.1);
+	}
+
+	/** A camera beside a runner comes in before the corner of a wall is in its way. */
+	@Test
+	void chaseFromBelowTiltsUpNoMoreThanItMust() {
+		var trail = new Trail();
+		for (double y = 65; y <= 70; y += 0.2) {
+			trail.add(new Pos(100 + (y - 65) * 0.3, y, -46));
+		}
+		var target = new Target(new Pos(101.5, 70, -46), -90, 0);
+		follow.setStyle(new Follow.Style(0, 3, 0.2));
+		follow.setTrail(trail, 1, 32, 0);
+		run(FollowMode.CHASE, 2, 60, OPEN, t -> target);
+		double up = Math.toDegrees(Math.atan2(target.head().y() - pose.pos().y(), Math.hypot(target.head().x() - pose.pos().x(), target.head().z() - pose.pos().z())));
+		assertTrue(up > 45, "it is far below, by " + up);
+		assertTrue(-pose.pitch() < up - 20, "looks up by " + -pose.pitch() + " of " + up);
+		assertTrue(offCentre(pose, target.head()) < 24.5, "still in the picture");
+	}
+
+	@Test
+	void chaseDoesNotFlashIntoTheHeadBeforeACut() {
+		follow.setStyle(new Follow.Style(0, 5, 0.5));
+		run(FollowMode.CHASE, 2, 60, OPEN, t -> STILL);
+		Pos before = pose.pos();
+		// She has got off a ride round a corner: a wall is right behind her. The director cuts within a few frames.
+		Follow.Sight wall = (from, to) -> Math.min(0.8, distance(from, to));
+		run(FollowMode.CHASE, 0.1, 60, wall, t -> STILL);
+		assertAt(before, pose.pos(), 0.01);
+		run(FollowMode.CHASE, 0.5, 60, wall, t -> STILL);
+		assertTrue(distance(pose.pos(), EYES) < 0.9, "without a cut it goes there, was " + pose.pos());
+	}
+
+	/** Falls down a shaft right where a chase stands: the floor hides them until the camera is above it. */
+	private double fallsDownAShaft(boolean lid) {
+		Trail trail = chased();
+		Follow.Sight floor = (from, to) -> {
+			if (lid && Math.min(from.x(), to.x()) < 98 && Math.max(from.x(), to.x()) > 98) {
+				return distance(from, to) * (98 - from.x()) / (to.x() - from.x());
+			}
+			if ((from.y() - 69) * (to.y() - 69) >= 0) {
+				return distance(from, to);
+			}
+			double part = (69 - from.y()) / (to.y() - from.y());
+			return Math.abs(from.x() + (to.x() - from.x()) * part - 100) < 0.6 ? distance(from, to) : distance(from, to) * part;
+		};
+		double most = 0;
+		for (int i = 0; i < 120; i++) {
+			Pos eyes = new Pos(100, Math.max(66, 70 - 20 * Math.pow(i / 60.0, 2)), -46);
+			trail.add(eyes);
+			follow.setTrail(trail, 1, eyes.y() > 66 ? 0 : 3.6, 0);
+			Pos before = pose.pos();
+			pose = follow.frame(FollowMode.CHASE, pose, new Target(eyes, -90, 0), 1 / 60.0, floor);
+			most = Math.max(most, distance(before, pose.pos()));
+		}
+		assertTrue(Math.abs(pose.pos().x() - 100) < 0.6, "it got above her, was " + pose.pos());
+		return most;
+	}
+
+	@Test
+	void chaseThatLostItsTargetFliesAfterThem() {
+		double most = fallsDownAShaft(false);
+		assertTrue(most < 0.6, "a step of " + most);
+	}
+
+	@Test
+	void chaseDoesNotFlyThroughAWall() {
+		assertTrue(fallsDownAShaft(true) > 1.5);
+	}
+
+	@Test
+	void cameraBesideARunnerComesInBeforeTheCorner() {
+		follow.setStyle(new Follow.Style(90, 4, 0.5));
+		double[] most = {0};
+		// From x = 110 on there is a wall 1.5 blocks beside the way.
+		Follow.Sight corner = (from, to) -> {
+			double side = Math.abs(to.z() + 46);
+			return to.x() < 110 || side <= 1.5 ? distance(from, to) : distance(from, to) * 1.5 / side;
+		};
+		Pos[] before = {null};
+		run(FollowMode.CHASE, 4, 60, corner, t -> {
+			if (before[0] != null && t > 0.5) {
+				most[0] = Math.max(most[0], distance(before[0], pose.pos()));
+			}
+			before[0] = pose.pos();
+			return new Target(new Pos(100 + 5 * t, 70, -46), -90, 0);
+		});
+		assertTrue(most[0] < 0.45, "a step of " + most[0]);
 	}
 }

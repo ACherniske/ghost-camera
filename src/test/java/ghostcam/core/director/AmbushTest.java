@@ -113,4 +113,22 @@ class AmbushTest {
 		ambush.walks(mob, 0, 3, 3);
 		assertTrue(ambush.comes(mob, 3), "it is there already");
 	}
+
+	@Test
+	void whoOnlyTakesAStepDoesNotKeepComing() {
+		var ambush = new Ambush();
+		var mob = new java.util.UUID(0, 7);
+		ambush.start(0);
+		ambush.walks(mob, 2, 10, 5);
+		assertTrue(ambush.comes(mob, 5.1));
+		assertFalse(ambush.keepsComing(mob, 5.1));
+		for (double t = 5.1; t < 6; t += 0.05) {
+			ambush.walks(mob, 2, 10, t);
+		}
+		assertTrue(ambush.keepsComing(mob, 6));
+		assertTrue(ambush.justCame(mob, 7) && !ambush.comes(mob, 7) && !ambush.justCame(mob, 8));
+		// After a pause it begins anew.
+		ambush.walks(mob, 2, 10, 8);
+		assertFalse(ambush.keepsComing(mob, 8));
+	}
 }
