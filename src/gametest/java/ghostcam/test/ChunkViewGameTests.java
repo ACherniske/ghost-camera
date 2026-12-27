@@ -498,7 +498,7 @@ public class ChunkViewGameTests {
 	}
 
 	/** Loaded but waiting for light: nothing would queue the chunk again, so it must stay queued. */
-	@GameTest(maxTicks = 200)
+	@GameTest(maxTicks = GhostTestKit.LOAD_TICKS)
 	public void chunkWaitingForLightStaysPendingForGhostViewer(GameTestHelper helper) {
 		GhostSessions sessions = GhostTestKit.sessions(helper);
 		Zone zone = GhostTestKit.zoneOverTest(helper, new Access.Everyone());

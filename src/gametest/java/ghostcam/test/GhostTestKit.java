@@ -93,6 +93,12 @@ final class GhostTestKit {
 		return zone;
 	}
 
+	/**
+	 * For tests that wait for a chunk of their own. It takes a moment to load, and in that time an idle
+	 * test server runs many thousands of ticks.
+	 */
+	static final int LOAD_TICKS = 1_000_000;
+
 	/** Per chunk: how many running tests asked for it, and whether we forced it (not the framework). */
 	private static final Map<Long, ForcedChunk> FORCED = new HashMap<>();
 

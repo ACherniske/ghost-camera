@@ -63,8 +63,6 @@ import net.minecraft.world.phys.Vec3;
  */
 public class EntityGameTests {
 	private static final double BODY_OFFSET = 300;
-	/** Force-loaded chunks far from the tests are generated first: allow for it. */
-	private static final int LOAD_TICKS = 200;
 
 	private static void enter(GhostSessions sessions, ServerPlayer player, Zone zone) {
 		submit(sessions, player, centerX(zone), centerY(zone), centerZ(zone), true);
@@ -128,7 +126,7 @@ public class EntityGameTests {
 				.anyMatch(p -> p instanceof ClientboundRemoveEntitiesPacket rm && rm.entityIds().contains(entity.getId()));
 	}
 
-	@GameTest(maxTicks = LOAD_TICKS)
+	@GameTest(maxTicks = GhostTestKit.LOAD_TICKS)
 	public void mobNearCameraIsSentToGhost(GameTestHelper helper) {
 		GhostSessions sessions = GhostTestKit.sessions(helper);
 		Zone zone = GhostTestKit.zoneOverTest(helper, new Access.Everyone());
@@ -149,7 +147,7 @@ public class EntityGameTests {
 	}
 
 	/** The camera is submitted once and nothing moves: only the server's own re-check can find the stand. */
-	@GameTest(maxTicks = LOAD_TICKS)
+	@GameTest(maxTicks = GhostTestKit.LOAD_TICKS)
 	public void stillCameraGetsEntitiesOfLateChunks(GameTestHelper helper) {
 		GhostSessions sessions = GhostTestKit.sessions(helper);
 		Zone zone = GhostTestKit.zoneOverTest(helper, new Access.Everyone());
@@ -168,7 +166,7 @@ public class EntityGameTests {
 				.thenSucceed();
 	}
 
-	@GameTest(maxTicks = LOAD_TICKS)
+	@GameTest(maxTicks = GhostTestKit.LOAD_TICKS)
 	public void mobNearCameraNotSentWithoutGhost(GameTestHelper helper) {
 		GhostTestKit.sessions(helper);
 		Zone zone = GhostTestKit.zoneOverTest(helper, new Access.Everyone());
@@ -185,7 +183,7 @@ public class EntityGameTests {
 				.thenSucceed();
 	}
 
-	@GameTest(maxTicks = LOAD_TICKS)
+	@GameTest(maxTicks = GhostTestKit.LOAD_TICKS)
 	public void exitRemovesCameraEntities(GameTestHelper helper) {
 		GhostSessions sessions = GhostTestKit.sessions(helper);
 		Zone zone = GhostTestKit.zoneOverTest(helper, new Access.Everyone());
@@ -211,7 +209,7 @@ public class EntityGameTests {
 	}
 
 	/** Entering the zone takes away what the body could see: the body's chunks are forgotten too. */
-	@GameTest(maxTicks = LOAD_TICKS)
+	@GameTest(maxTicks = GhostTestKit.LOAD_TICKS)
 	public void grantRemovesBodyEntities(GameTestHelper helper) {
 		GhostSessions sessions = GhostTestKit.sessions(helper);
 		Zone zone = GhostTestKit.zoneOverTest(helper, new Access.Everyone());
@@ -239,7 +237,7 @@ public class EntityGameTests {
 	 * client's own setting (a mock player asks for 2: 32 blocks). A 64-block line zone 120 blocks above
 	 * the test (no other test's zone is at that height), the stand 48 blocks along it from the camera.
 	 */
-	@GameTest(maxTicks = LOAD_TICKS)
+	@GameTest(maxTicks = GhostTestKit.LOAD_TICKS)
 	public void entityRangeIsSentRadius(GameTestHelper helper) {
 		GhostSessions sessions = GhostTestKit.sessions(helper);
 		BlockPos o = helper.absolutePos(BlockPos.ZERO);
@@ -267,7 +265,7 @@ public class EntityGameTests {
 	 * Moving the camera alone (the body stays put) brings an entity into range. A 200-block line zone
 	 * 130 blocks above the test, whole-zone (radius 10, so 160 blocks); the stand 190 blocks along it.
 	 */
-	@GameTest(maxTicks = LOAD_TICKS)
+	@GameTest(maxTicks = GhostTestKit.LOAD_TICKS)
 	public void cameraMoveBringsEntityIntoRange(GameTestHelper helper) {
 		GhostSessions sessions = GhostTestKit.sessions(helper);
 		BlockPos o = helper.absolutePos(BlockPos.ZERO);
@@ -300,7 +298,7 @@ public class EntityGameTests {
 	 * Owner's ruling: a viewer is sent every player in the zone, however far from the camera, to be able to follow
 	 * them, and what they ride. As in {@link #cameraMoveBringsEntityIntoRange}, 190 blocks away with a range of 160.
 	 */
-	@GameTest(maxTicks = LOAD_TICKS)
+	@GameTest(maxTicks = GhostTestKit.LOAD_TICKS)
 	public void everyPlayerInTheZoneIsSent(GameTestHelper helper) {
 		GhostSessions sessions = GhostTestKit.sessions(helper);
 		BlockPos o = helper.absolutePos(BlockPos.ZERO);
@@ -340,7 +338,7 @@ public class EntityGameTests {
 	}
 
 	/** Owner's ruling: the body's own vehicle stays on the client, or the client would dismount the body. */
-	@GameTest(maxTicks = LOAD_TICKS)
+	@GameTest(maxTicks = GhostTestKit.LOAD_TICKS)
 	public void ownVehicleKeptWhileGhosting(GameTestHelper helper) {
 		GhostSessions sessions = GhostTestKit.sessions(helper);
 		Zone zone = GhostTestKit.zoneOverTest(helper, new Access.Everyone());
@@ -368,7 +366,7 @@ public class EntityGameTests {
 	}
 
 	/** An entity that walks from the zone into the ring is taken away (vanilla's per-tick section check). */
-	@GameTest(maxTicks = LOAD_TICKS)
+	@GameTest(maxTicks = GhostTestKit.LOAD_TICKS)
 	public void entityWalkingIntoRingIsRemoved(GameTestHelper helper) {
 		GhostSessions sessions = GhostTestKit.sessions(helper);
 		Zone zone = GhostTestKit.zoneOverTest(helper, new Access.Everyone());
@@ -403,7 +401,7 @@ public class EntityGameTests {
 	 * line zone 140 blocks above the test (too big for whole-zone, so it streams), the camera 600
 	 * blocks along it, then 300 blocks further.
 	 */
-	@GameTest(maxTicks = LOAD_TICKS)
+	@GameTest(maxTicks = GhostTestKit.LOAD_TICKS)
 	public void streamingRecentreRemovesLeftBehindEntities(GameTestHelper helper) {
 		GhostSessions sessions = GhostTestKit.sessions(helper);
 		BlockPos o = helper.absolutePos(BlockPos.ZERO);
@@ -436,7 +434,7 @@ public class EntityGameTests {
 	}
 
 	/** Owner's ruling: the ring past the zone edge carries terrain only, never entities. */
-	@GameTest(maxTicks = LOAD_TICKS)
+	@GameTest(maxTicks = GhostTestKit.LOAD_TICKS)
 	public void ringEntitiesNotSentToGhost(GameTestHelper helper) {
 		GhostSessions sessions = GhostTestKit.sessions(helper);
 		Zone zone = GhostTestKit.zoneOverTest(helper, new Access.Everyone());
@@ -474,7 +472,7 @@ public class EntityGameTests {
 	}
 
 	/** Each tick, though the camera update came only once, and unrounded. */
-	@GameTest(maxTicks = LOAD_TICKS)
+	@GameTest(maxTicks = GhostTestKit.LOAD_TICKS)
 	public void exactViewOfTheFollowedIsSentEveryTick(GameTestHelper helper) {
 		GhostSessions sessions = GhostTestKit.sessions(helper);
 		Zone zone = GhostTestKit.zoneOverTest(helper, new Access.Everyone());
@@ -520,7 +518,7 @@ public class EntityGameTests {
 	}
 
 	/** Minecraft sends the picture of a map only to who holds it. */
-	@GameTest(maxTicks = LOAD_TICKS)
+	@GameTest(maxTicks = GhostTestKit.LOAD_TICKS)
 	public void mapOfTheFollowedPlayerIsSent(GameTestHelper helper) {
 		GhostSessions sessions = GhostTestKit.sessions(helper);
 		Zone zone = GhostTestKit.zoneOverTest(helper, new Access.Everyone());
@@ -560,7 +558,7 @@ public class EntityGameTests {
 	}
 
 	/** A caption for a big kill and an advancement of the followed player, and of nobody else. */
-	@GameTest(maxTicks = LOAD_TICKS)
+	@GameTest(maxTicks = GhostTestKit.LOAD_TICKS)
 	public void newsOfTheFollowedPlayerIsSent(GameTestHelper helper) {
 		GhostSessions sessions = GhostTestKit.sessions(helper);
 		Zone zone = GhostTestKit.zoneOverTest(helper, new Access.Everyone());
@@ -597,7 +595,7 @@ public class EntityGameTests {
 	}
 
 	/** Only when something changes. */
-	@GameTest(maxTicks = LOAD_TICKS)
+	@GameTest(maxTicks = GhostTestKit.LOAD_TICKS)
 	public void whatTheFollowedPlayerHasIsSent(GameTestHelper helper) {
 		GhostSessions sessions = GhostTestKit.sessions(helper);
 		Zone zone = GhostTestKit.zoneOverTest(helper, new Access.Everyone());
@@ -654,7 +652,7 @@ public class EntityGameTests {
 	}
 
 	/** Following must not tell more than the picture does. */
-	@GameTest(maxTicks = LOAD_TICKS)
+	@GameTest(maxTicks = GhostTestKit.LOAD_TICKS)
 	public void noExactViewOfWhatIsNotShown(GameTestHelper helper) {
 		GhostSessions sessions = GhostTestKit.sessions(helper);
 		Zone zone = GhostTestKit.zoneOverTest(helper, new Access.Everyone());
