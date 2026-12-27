@@ -1494,18 +1494,29 @@ public class DirectorClientTests implements FabricClientGameTest {
 	private void craneRises() {
 		join("alice", start.add(0, 0, 8));
 		direct(new Shot(Shot.Kind.CRANE, 0, 30, 3.8, -0.4, 3, 6, new Shot.End(12, 7.5)), "alice", null);
-		double before = camera().pos().y();
+		double[] first = heightAndSeconds();
+		double before = first[0];
+		double shown = first[1];
 		check(before < start.y + 1.6, "low at first, was " + camera());
 		context.takeScreenshot("director-crane-low");
 		for (int i = 0; i < 110; i++) {
 			context.waitTick();
-			double now = camera().pos().y();
-			check(now >= before - 0.01 && now < before + 0.2, "rises gently, from " + before + " to " + now);
+			double[] next = heightAndSeconds();
+			double now = next[0];
+			// A slow computer may show more of the shot in one tick.
+			double seconds = next[1] - shown;
+			check(now >= before - 0.01 && now < before + 4 * seconds + 0.01, "rises gently, from " + before + " to " + now + " in " + seconds + " s");
 			check(offCentre("alice") < 3, "alice in the middle, off by " + offCentre("alice"));
 			before = now;
+			shown = next[1];
 		}
 		check(Math.abs(before - (start.y + 1.62 + 7.5)) < 0.2 && Math.abs(cameraDistance("alice") - Math.hypot(12, 7.5)) < 0.2, "at its end, was " + camera());
 		context.takeScreenshot("director-crane-high");
+	}
+
+	/** How high the camera is, and how many seconds of its shot it has shown by then. */
+	private double[] heightAndSeconds() {
+		return context.computeOnClient(mc -> new double[] {CameraRig.get().pose().pos().y(), CameraRig.get().shown()});
 	}
 
 	private boolean visible(String name) {
