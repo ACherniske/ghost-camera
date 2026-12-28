@@ -2431,12 +2431,21 @@ public class DirectorClientTests implements FabricClientGameTest {
 		double[] turned = {0};
 		CameraPose[] last = {null};
 		int[] ticks = {0};
+		// By the clock and over some ticks: a screenshot or a slow computer makes one longer, and the camera turns on.
+		int over = 5;
+		double[] yaws = new double[over];
+		long[] times = new long[over];
 		boolean some = walkInA(Shot.Kind.PASS_OVER, new Vec3(0, 0, 4), new Vec3(0, 0, 50), 0.2, () -> {
 			ticks[0]++;
 			highest[0] = Math.max(highest[0], camera().pos().y() - start.y - 1.62);
-			if (last[0] != null && ticks[0] > 3) {
-				turned[0] = Math.max(turned[0], Math.abs(Math.IEEEremainder(camera().yaw() - last[0].yaw(), 360)));
+			int slot = ticks[0] % over;
+			long now = System.nanoTime();
+			double yaw = camera().yaw();
+			if (ticks[0] > over + 3) {
+				turned[0] = Math.max(turned[0], Math.abs(Math.IEEEremainder(yaw - yaws[slot], 360)) / Math.max(over * 0.05, (now - times[slot]) / 1e9));
 			}
+			yaws[slot] = yaw;
+			times[slot] = now;
 			last[0] = camera();
 			if (ticks[0] == 5 || ticks[0] == 50 || ticks[0] == 100) {
 				context.takeScreenshot("director-pass-over-" + ticks[0]);
@@ -2445,7 +2454,7 @@ public class DirectorClientTests implements FabricClientGameTest {
 		check(some && ticks[0] > 100, "a pass, for " + ticks[0]);
 		check(highest[0] > 1.1, "over her, was " + highest[0]);
 		check(Math.abs(Math.IEEEremainder(last[0].yaw() - 180, 360)) < 45, "looks back at her, was " + last[0]);
-		check(turned[0] < 9, "no whip, was " + turned[0] + " degrees in a tick");
+		check(turned[0] < 80, "no whip, was " + turned[0] + " degrees a second");
 	}
 
 	private void faceIsACloseUp() {
