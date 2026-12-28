@@ -2,24 +2,35 @@ package ghostcam.client.ui;
 
 import ghostcam.client.camera.CameraFile;
 import ghostcam.client.camera.CameraRig;
+import ghostcam.client.camera.SettingsFile;
 import ghostcam.client.target.Targets;
 import ghostcam.client.ui.ActionList.Action;
 import ghostcam.client.ui.ActionList.Row;
 import ghostcam.client.view.GhostView;
 import ghostcam.client.zone.ZoneEditor;
+import ghostcam.core.camera.ClientSettings;
+import ghostcam.core.camera.ClientSettings.Toggle;
 import ghostcam.core.camera.SavedCameras.Saved;
 import ghostcam.core.geom.Box3i;
+import ghostcam.core.zone.Camera;
 import ghostcam.core.zone.ZoneEdit;
 import ghostcam.core.zone.ZoneInfo;
+import ghostcam.net.StayingMobsPayload;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.EnumMap;
+import java.util.EnumSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
+import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking;
+import net.minecraft.ChatFormatting;
 import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.components.EditBox;
 import net.minecraft.client.gui.components.StringWidget;
+import net.minecraft.client.gui.components.Tooltip;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.input.MouseButtonEvent;
 import net.minecraft.network.chat.Component;
@@ -37,12 +48,14 @@ public class PickerScreen extends Screen {
 	private static final int TAB_HEIGHT = 16;
 	private static final int TAB_GAP = 4;
 	private static final int LIST_Y = 72;
+	/** Only over the mobs, whose list begins that much lower. */
+	private static final int FILTERS_HEIGHT = TAB_HEIGHT + TAB_GAP;
 	private static final int BOTTOM_MARGIN = 20;
-	private static final Component RENAME = Component.translatable("ghostcam.picker.rename");
 	private static final Component EDIT = Component.translatable("ghostcam.picker.edit");
 	private static final Component REMOVE = Component.translatable("ghostcam.picker.remove");
 	private static final Component SETTINGS = Component.translatable("ghostcam.picker.settings");
 	private static final int SETTINGS_WIDTH = 60;
+	private static final int SHOWN_WIDTH = 82;
 	private static final int SETTINGS_HEIGHT = 16;
 	private static final int SETTINGS_Y = 8;
 
@@ -54,18 +67,80 @@ public class PickerScreen extends Screen {
 		private final Component none = Component.translatable("ghostcam.picker.no_" + name().toLowerCase(Locale.ROOT));
 	}
 
+	/** Which mobs are listed: all those that every chosen one lets through. */
+	private enum Filter {
+		HOSTILE, PASSIVE, NAMED, STAYS;
+
+		private final Component title = Component.translatable("ghostcam.picker.filter." + name().toLowerCase(Locale.ROOT));
+		private final Component chosenTitle = title.copy().withStyle(ChatFormatting.YELLOW, ChatFormatting.UNDERLINE);
+		private final Component tip = Component.translatable("ghostcam.picker.filter." + name().toLowerCase(Locale.ROOT) + ".tip");
+	}
+
 	/** The one used last, until the game ends. */
 	private static Tab tab = Tab.PLAYERS;
+	/** The same. */
+	private static final Set<Filter> chosen = EnumSet.noneOf(Filter.class);
 
 	private final Map<Tab, Button> tabs = new EnumMap<>(Tab.class);
+	private final Map<Filter, Button> filters = new EnumMap<>(Filter.class);
+	/** Mobs that never despawn, as the server says. */
+	private Set<Integer> staying = Set.of();
 	private List<ZoneInfo> zones = List.of();
 	private Optional<Box3i> box = Optional.empty();
 	private EditBox search;
 	private ActionList list;
 	private StringWidget message;
+	/** Whether zones or cameras are to be seen in the world. */
+	private Button shown;
 
 	public PickerScreen() {
 		super(Component.translatable("ghostcam.picker.title"));
+	}
+
+	public static void register() {
+		ClientPlayNetworking.registerGlobalReceiver(StayingMobsPayload.TYPE, (payload, context) -> {
+			if (context.client().gui.screen() instanceof PickerScreen screen) {
+				screen.staying = Set.copyOf(payload.mobs());
+				if (tab == Tab.MOBS && wants(Filter.STAYS)) {
+					screen.showRows();
+				}
+			}
+		});
+	}
+
+	/** Without the mod on the server nobody knows which mobs stay. */
+	private static boolean knowsStaying() {
+		return ClientPlayNetworking.canSend(StayingMobsPayload.TYPE);
+	}
+
+	private static boolean wants(Filter filter) {
+		return chosen.contains(filter) && (filter != Filter.STAYS || knowsStaying());
+	}
+
+	private static void askWhichStay() {
+		if (tab == Tab.MOBS && knowsStaying()) {
+			ClientPlayNetworking.send(new StayingMobsPayload(Targets.mobs("").stream().limit(StayingMobsPayload.MOST).map(Entity::getId).toList()));
+		}
+	}
+
+	private void choose(Filter filter) {
+		if (!chosen.remove(filter)) {
+			chosen.add(filter);
+			// Nothing is both.
+			if (filter == Filter.HOSTILE) {
+				chosen.remove(Filter.PASSIVE);
+			} else if (filter == Filter.PASSIVE) {
+				chosen.remove(Filter.HOSTILE);
+			}
+		}
+		askWhichStay();
+		showRows();
+		setFocused(search);
+	}
+
+	private boolean passes(Entity mob) {
+		return (!wants(Filter.HOSTILE) || Targets.hostile(mob)) && (!wants(Filter.PASSIVE) || !Targets.hostile(mob))
+				&& (!wants(Filter.NAMED) || mob.hasCustomName()) && (!wants(Filter.STAYS) || staying.contains(mob.getId()));
 	}
 
 	@Override
@@ -83,11 +158,39 @@ public class PickerScreen extends Screen {
 			tabs.put(t, addRenderableWidget(Button.builder(t.title, b -> show(t))
 					.bounds(left + t.ordinal() * (tabWidth + TAB_GAP), TABS_Y, tabWidth, TAB_HEIGHT).build()));
 		}
+		for (Filter f : Filter.values()) {
+			filters.put(f, addRenderableWidget(Button.builder(f.title, b -> choose(f)).tooltip(Tooltip.create(f.tip))
+					.bounds(left + f.ordinal() * (tabWidth + TAB_GAP), TABS_Y + FILTERS_HEIGHT, tabWidth, TAB_HEIGHT).build()));
+		}
 		addRenderableWidget(Button.builder(SETTINGS, b -> minecraft.gui.setScreen(new SettingsScreen(this)))
 				.bounds(left + WIDTH - SETTINGS_WIDTH, SETTINGS_Y, SETTINGS_WIDTH, SETTINGS_HEIGHT).build());
+		shown = addRenderableWidget(Button.builder(Component.empty(), b -> showOthers()).bounds(left, SETTINGS_Y, SHOWN_WIDTH, SETTINGS_HEIGHT).build());
 		zones = zonesHere();
 		box = ZoneEditor.get().box();
+		askWhichStay();
 		showRows();
+	}
+
+	private static ClientSettings settings() {
+		return SettingsFile.get().settings();
+	}
+
+	/** The next of what can be seen in the world of this tab. */
+	private void showOthers() {
+		var now = settings();
+		var zonesShown = ClientSettings.ZonesShown.values();
+		SettingsFile.get().set(tab == Tab.ZONES ? now.withMarkers(now.markers().withZones(zonesShown[(now.markers().zones().ordinal() + 1) % zonesShown.length]))
+				: now.with(Toggle.SHOW_CAMERAS, !now.on(Toggle.SHOW_CAMERAS)));
+		SettingsFile.get().save();
+		nameShown();
+	}
+
+	private void nameShown() {
+		shown.visible = tab == Tab.ZONES || tab == Tab.CAMERAS;
+		String now = tab == Tab.ZONES ? settings().markers().zones().name().toLowerCase(Locale.ROOT) : settings().on(Toggle.SHOW_CAMERAS) ? "on" : "off";
+		String key = "ghostcam.picker.shown." + tab.name().toLowerCase(Locale.ROOT);
+		shown.setMessage(Component.translatable(key + "." + now));
+		shown.setTooltip(Tooltip.create(Component.translatable(key + ".tip")));
 	}
 
 	@Override
@@ -121,14 +224,15 @@ public class PickerScreen extends Screen {
 	@Override
 	public boolean mouseClicked(MouseButtonEvent event, boolean doubleClick) {
 		boolean handled = super.mouseClicked(event, doubleClick);
-		if (tabs.containsValue(getFocused())) {
+		if (tabs.containsValue(getFocused()) || filters.containsValue(getFocused())) {
 			setFocused(search);
 		}
 		return handled;
 	}
 
-	private void show(Tab chosen) {
-		tab = chosen;
+	private void show(Tab opened) {
+		tab = opened;
+		askWhichStay();
 		showRows();
 		setFocused(search);
 	}
@@ -136,29 +240,37 @@ public class PickerScreen extends Screen {
 	private void showRows() {
 		// The open one cannot be pressed.
 		tabs.forEach((t, button) -> button.active = t != tab);
+		nameShown();
+		int listY = tab == Tab.MOBS ? LIST_Y + FILTERS_HEIGHT : LIST_Y;
+		list.updateSizeAndPosition(width, height - listY - BOTTOM_MARGIN, listY);
+		filters.forEach((f, button) -> {
+			button.visible = tab == Tab.MOBS;
+			button.active = f != Filter.STAYS || knowsStaying();
+			button.setMessage(wants(f) ? f.chosenTitle : f.title);
+		});
 		String wanted = search.getValue().toLowerCase(Locale.ROOT);
 		var rows = new ArrayList<Row>();
 		switch (tab) {
 			case PLAYERS -> Targets.players().forEach(p -> rows.add(follow(p)));
 			case CAMERAS -> {
 				CameraFile.get().cameras().all().forEach(c -> rows.add(own(c)));
-				zones.forEach(z -> z.cameras().forEach(c -> rows.add(new Row(z.name() + ": " + c.name(), then(() -> CameraRig.get().goTo(new Saved(0, z.dimension(), c)))))));
+				zones.forEach(z -> z.cameras().forEach(c -> rows.add(shared(z, c))));
 			}
 			case ZONES -> {
 				ZoneEditor.get().box().ifPresent(box -> rows.add(new Row(Component.translatable("ghostcam.picker.new_zone").getString(), () -> newZone(box))));
 				zones.forEach(z -> rows.add(zone(z)));
 			}
-			case MOBS -> Targets.mobs(wanted).forEach(m -> rows.add(follow(m)));
+			case MOBS -> Targets.mobs(wanted).stream().filter(this::passes).forEach(m -> rows.add(follow(m)));
 		}
 		rows.removeIf(r -> !r.label().toLowerCase(Locale.ROOT).contains(wanted));
 		list.show(rows);
 		list.setScrollAmount(0);
 
-		Component text = wanted.isEmpty() ? tab.none : NO_MATCH;
+		Component text = wanted.isEmpty() && (tab != Tab.MOBS || Arrays.stream(Filter.values()).noneMatch(PickerScreen::wants)) ? tab.none : NO_MATCH;
 		message.visible = rows.isEmpty();
 		message.setMessage(text);
 		message.setWidth(font.width(text));
-		message.setPosition((width - font.width(text)) / 2, LIST_Y + ActionList.ROW_HEIGHT);
+		message.setPosition((width - font.width(text)) / 2, listY + ActionList.ROW_HEIGHT);
 	}
 
 	/** Closes the list first. */
@@ -175,7 +287,13 @@ public class PickerScreen extends Screen {
 
 	private Row own(Saved camera) {
 		return new Row(camera.number() + ": " + camera.camera().name(), then(() -> CameraRig.get().goTo(camera)),
-				new Action(RENAME, () -> rename(camera)), new Action(REMOVE, () -> remove(camera)));
+				new Action(EDIT, () -> minecraft.gui.setScreen(CameraScreen.own(camera.number(), camera.camera().name(), this))), new Action(REMOVE, () -> remove(camera)));
+	}
+
+	private Row shared(ZoneInfo zone, Camera camera) {
+		String label = zone.name() + ": " + camera.name();
+		Runnable show = then(() -> CameraRig.get().goTo(new Saved(0, zone.dimension(), camera)));
+		return zone.rights().isEmpty() ? new Row(label, show) : new Row(label, show, new Action(EDIT, () -> minecraft.gui.setScreen(CameraScreen.shared(zone, camera, this))));
 	}
 
 	private Row zone(ZoneInfo zone) {
@@ -188,11 +306,6 @@ public class PickerScreen extends Screen {
 		String dimension = minecraft.player.level().dimension().identifier().toString();
 		minecraft.gui.setScreen(new NameScreen(Component.translatable("ghostcam.picker.new_zone_name"),
 				Component.translatable("ghostcam.picker.new_zone_default").getString(), this, name -> ZoneEditor.get().ask(new ZoneEdit.Create(name, dimension, box))));
-	}
-
-	private void rename(Saved camera) {
-		minecraft.gui.setScreen(new NameScreen(Component.translatable("ghostcam.name.rename", camera.number()), camera.camera().name(), this,
-				name -> CameraFile.get().rename(camera.number(), name)));
 	}
 
 	/** Asks first, as a shot cannot be brought back. */

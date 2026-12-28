@@ -2,18 +2,26 @@ package ghostcam.core.camera;
 
 import static org.junit.jupiter.api.Assertions.*;
 
+import ghostcam.core.camera.ClientSettings.Panel;
+import ghostcam.core.camera.ClientSettings.Part;
+import ghostcam.core.camera.ClientSettings.Toggle;
+import ghostcam.core.director.Shot.Kind;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.EnumSet;
 import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import java.util.Set;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 class ClientSettingsTest {
-	private static final ClientSettings OTHER = new ClientSettings(25, true, 3, 8, 0.5, false, 0.5, false, true, ClientSettings.Look.NOIR, 0.2, true, ClientSettings.Panel.SIMPLE,
-			new ClientSettings.Info(false, false, false, false, false, false, false, true, false, false, ClientSettings.HeldMap.LOWER_LEFT));
+	private static final ClientSettings OTHER = new ClientSettings(25, 3, 8, 0.5, 0.5, 0.2, 9, ClientSettings.Look.NOIR, ClientSettings.Pace.CALM, ClientSettings.Effects.BRIEF, ClientSettings.HeldMap.LOWER_LEFT,
+			new ClientSettings.Markers(ClientSettings.ZonesShown.ALWAYS, 64), EnumSet.complementOf(EnumSet.copyOf(ClientSettings.DEFAULTS.on())), Set.of(Kind.HUNTER, Kind.TOP), Map.of(Part.CHESTS, Panel.SIMPLE, Part.POPUPS, Panel.PARCHMENT, Part.RUN_TIMER, Panel.INVENTORY, Part.DEATH_CARD, Panel.SIMPLE, Part.MAP, Panel.INVENTORY));
 
 	@TempDir
 	private Path folder;
@@ -39,7 +47,7 @@ class ClientSettingsTest {
 	@Test
 	void missingFileGivesDefaults() {
 		var loaded = ClientSettings.load(file);
-		assertEquals(new ClientSettings(10, false, 1.5, 5, 1.0, true, 1, true, false, ClientSettings.Look.NATURAL, 0.7, false, ClientSettings.Panel.PARCHMENT, ClientSettings.Info.DEFAULTS), loaded.settings());
+		assertEquals(ClientSettings.DEFAULTS, loaded.settings());
 		assertTrue(loaded.problem().isEmpty());
 		assertTrue(loaded.mayReplace());
 	}
@@ -55,16 +63,16 @@ class ClientSettingsTest {
 
 	@Test
 	void leftOutValuesAreDefaults() throws IOException {
-		assertEquals(new ClientSettings(10, false, 1.5, 9, 1, true, 1, true, false, ClientSettings.Look.NATURAL, 0.7, false, ClientSettings.Panel.PARCHMENT, ClientSettings.Info.DEFAULTS), read("{\"followDistance\": 9}"));
+		assertEquals(ClientSettings.DEFAULTS.withFollowDistance(9), read("{\"followDistance\": 9}"));
 		assertTrue(ClientSettings.load(file).problem().isEmpty());
 	}
 
 	@Test
 	void valuesOutOfRangeAreClamped() throws IOException {
-		assertEquals(new ClientSettings(100, true, 10, 32, 3, true, 1, true, false, ClientSettings.Look.NATURAL, 0.7, false, ClientSettings.Panel.PARCHMENT, ClientSettings.Info.DEFAULTS),
+		assertEquals(ClientSettings.DEFAULTS.withStartSpeed(100).with(Toggle.GLIDE, true).withGlideSeconds(10).withFollowDistance(32).withSmoothing(3),
 				read("{\"startSpeed\":1e9,\"glide\":true,\"glideSeconds\":99,\"followDistance\":99,\"smoothing\":99}"));
 		assertTrue(ClientSettings.load(file).problem().isEmpty());
-		assertEquals(new ClientSettings(1, false, 0.5, 2, 0, true, 1, true, false, ClientSettings.Look.NATURAL, 0.7, false, ClientSettings.Panel.PARCHMENT, ClientSettings.Info.DEFAULTS),
+		assertEquals(ClientSettings.DEFAULTS.withStartSpeed(1).withGlideSeconds(0.5).withFollowDistance(2).withSmoothing(0),
 				read("{\"startSpeed\":-1,\"glide\":false,\"glideSeconds\":0,\"followDistance\":0,\"smoothing\":-1}"));
 	}
 
@@ -99,20 +107,81 @@ class ClientSettingsTest {
 
 	@Test
 	void mapPositionIsRead() throws IOException {
-		assertEquals(ClientSettings.HeldMap.UPPER_LEFT, read("{\"heldMap\": \"upper_left\"}").info().heldMap());
+		assertEquals(ClientSettings.HeldMap.UPPER_LEFT, read("{\"heldMap\": \"upper_left\"}").heldMap());
 		assertEquals(ClientSettings.DEFAULTS, read("{\"heldMap\": \"middle\"}"));
 		assertTrue(ClientSettings.load(file).problem().orElseThrow().contains("heldMap must be off, upper_left"));
 	}
 
 	@Test
-	void opponentIsOffUntilWanted() {
-		assertEquals(new ClientSettings.Info(true, true, true, true, true, true, true, false, true, true, ClientSettings.HeldMap.OFF), ClientSettings.DEFAULTS.info());
+	void mostIsOnAtFirst() {
+		assertEquals(EnumSet.of(Toggle.GLIDE, Toggle.CINEMA_BARS, Toggle.FOLLOW_ACTION, Toggle.OPPONENT, Toggle.SHOW_CAMERAS, Toggle.MARKERS_THROUGH_WALLS), EnumSet.complementOf(EnumSet.copyOf(ClientSettings.DEFAULTS.on())));
+		assertEquals(4, ClientSettings.DEFAULTS.heartsSeconds());
+		assertEquals(Set.of(), ClientSettings.DEFAULTS.shotsOff());
 	}
 
 	@Test
 	void unknownPanelIsAProblem() throws IOException {
-		assertEquals(ClientSettings.Panel.INVENTORY, read("{\"panel\": \"inventory\"}").panel());
+		assertEquals(Panel.INVENTORY, read("{\"panel\": \"inventory\"}").style(Part.CHESTS));
 		assertEquals(ClientSettings.DEFAULTS, read("{\"panel\": \"wood\"}"));
 		assertTrue(ClientSettings.load(file).problem().orElseThrow().contains("panel must be parchment, inventory or simple"));
+	}
+
+	/** What was one switch and is two now stays off. */
+	@Test
+	void olderFilesKeepTheirMeaning() throws IOException {
+		var old = read("{\"moments\": false, \"pickups\": false, \"effects\": false, \"panel\": \"simple\"}");
+		for (Toggle off : List.of(Toggle.TOOLS, Toggle.TOTEM, Toggle.PICKUPS, Toggle.RARE_FINDS)) {
+			assertFalse(old.on(off), off.name());
+		}
+		assertEquals(ClientSettings.Effects.OFF, old.effects());
+		assertEquals(Optional.of(Panel.SIMPLE), old.style());
+		assertEquals(ClientSettings.Effects.ALWAYS, read("{\"effects\": true}").effects());
+		assertTrue(read("{\"pickups\": false, \"rareFinds\": true}").on(Toggle.RARE_FINDS));
+	}
+
+	@Test
+	void styleIsOneOnlyIfAllAreTheSame() {
+		var mixed = ClientSettings.DEFAULTS.withStyle(Part.RUN_TIMER, Panel.SIMPLE);
+		assertEquals(Optional.of(Panel.PARCHMENT), ClientSettings.DEFAULTS.style());
+		assertEquals(Optional.empty(), mixed.style());
+		assertEquals(Panel.SIMPLE, mixed.style(Part.RUN_TIMER));
+		assertEquals(Panel.PARCHMENT, mixed.style(Part.POPUPS));
+		assertEquals(Optional.of(Panel.INVENTORY), mixed.withStyle(Panel.INVENTORY).style());
+	}
+
+	@Test
+	void chaseIsAlwaysThere() throws IOException {
+		assertTrue(ClientSettings.DEFAULTS.withShot(Kind.CHASE, false).shot(Kind.CHASE));
+		assertFalse(ClientSettings.DEFAULTS.withShot(Kind.TOP, false).shot(Kind.TOP));
+		assertEquals(ClientSettings.DEFAULTS, ClientSettings.DEFAULTS.withShot(Kind.TOP, false).withShot(Kind.TOP, true));
+		assertEquals(Set.of(Kind.HUNTER), read("{\"shotsOff\": [\"hunter\", \"chase\"]}").shotsOff());
+		read("{\"shotsOff\": [\"selfie\"]}");
+		assertTrue(ClientSettings.load(file).problem().orElseThrow().contains("selfie"));
+	}
+
+	@Test
+	void markersAreKept() throws IOException {
+		var markers = ClientSettings.DEFAULTS.markers();
+		assertEquals(ClientSettings.ZonesShown.EDITING, markers.zones());
+		var other = ClientSettings.DEFAULTS.withMarkers(markers.withZones(ClientSettings.ZonesShown.ALWAYS).withDistance(40));
+		assertEquals(other, ClientSettings.parse(other.text()));
+		assertEquals(ClientSettings.MAX_MARKER_DISTANCE, read("{\"markerDistance\": 9999}").markers().distance());
+		assertTrue(read("{\"showCameras\": true}").on(Toggle.SHOW_CAMERAS));
+	}
+
+	@Test
+	void nothingIsShownWithoutPlayerInfo() {
+		assertTrue(ClientSettings.DEFAULTS.shows(Toggle.HEARTS));
+		assertFalse(ClientSettings.DEFAULTS.with(Toggle.PLAYER_INFO, false).shows(Toggle.HEARTS));
+		assertFalse(ClientSettings.DEFAULTS.with(Toggle.HEARTS, false).shows(Toggle.HEARTS));
+	}
+
+	@Test
+	void exportedTextCanBeImported() {
+		assertEquals(OTHER, ClientSettings.parse(OTHER.text()));
+		for (String wrong : List.of("", "hello", "{}", "[1]", "{\"name\": 3}", "{\"startSpeed\": 20", "null")) {
+			assertEquals("no settings", assertThrows(IllegalArgumentException.class, () -> ClientSettings.parse(wrong), wrong).getMessage());
+		}
+		assertEquals("glide must be true or false", assertThrows(IllegalArgumentException.class, () -> ClientSettings.parse("{\"glide\": 3}")).getMessage());
 	}
 }

@@ -133,10 +133,13 @@ public final class ShotPicker {
 	private boolean stepsOfDanger;
 	/** Whether the current danger has had its sequence. */
 	private boolean dangerTold;
-	/** What the user wants: this shot goes on, another one comes now, and the eyes only where there is nothing else. */
+	/** What the user wants: this shot goes on, or another one comes now. */
 	private boolean held;
 	private boolean skips;
-	private boolean avoidsEyes;
+	/** What is not shown. The eyes still are where nothing else has room. */
+	private Set<Kind> off = Set.of();
+	/** How long shots are, of the normal length. */
+	private double pace = 1;
 	private double side = 1;
 	private double sequenceEnd = Double.NEGATIVE_INFINITY;
 	private double lastSurprise = Double.NEGATIVE_INFINITY;
@@ -185,16 +188,18 @@ public final class ShotPicker {
 		skips = true;
 	}
 
-	/** Whether the target's eyes are only shown where no other shot has room. */
-	public void avoidEyes(boolean avoid) {
-		avoidsEyes = avoid;
-		if (avoid && shot != null && shot.kind() == Kind.FIRST_PERSON) {
+	/**
+	 * What the user has chosen for good.
+	 *
+	 * @param off kinds that are not shown, except the target's eyes where no other shot has room, and a chase
+	 * @param pace how long shots are, of the normal length
+	 */
+	public void wants(Set<Kind> off, double pace) {
+		if (shot != null && off.contains(shot.kind()) && !this.off.contains(shot.kind())) {
 			skip();
 		}
-	}
-
-	public boolean avoidsEyes() {
-		return avoidsEyes;
+		this.off = off;
+		this.pace = pace;
 	}
 
 	/** Whether the shot is nothing without a mob. */
@@ -222,6 +227,11 @@ public final class ShotPicker {
 	 * @param lasts whether a good shot will still do so in a while
 	 */
 	public Shot step(Situation now, double seconds, Predicate<Shot> good, Predicate<Shot> lasts) {
+		Predicate<Shot> wanted = s -> s.kind() == Kind.CHASE || !off.contains(s.kind());
+		return decide(now, seconds, wanted.and(good), wanted.and(lasts));
+	}
+
+	private Shot decide(Situation now, double seconds, Predicate<Shot> good, Predicate<Shot> lasts) {
 		if (!now.spoiled()) {
 			fineAt = seconds;
 		}
@@ -306,7 +316,7 @@ public final class ShotPicker {
 		// Over the shoulder, or else with the target's own eyes, but not again and again.
 		Shot next = now.spotted().yawOffset() == null ? null : new Shot(Kind.SURPRISE, 0, now.spotted().yawOffset(), Ambush.DISTANCE, Ambush.HEIGHT, 0, length);
 		if (next == null || !lasts.test(next)) {
-			if (avoidsEyes || eyes >= EYES_SHARE * EYES_WINDOW || seconds - ended.getOrDefault(Kind.FIRST_PERSON, Double.NEGATIVE_INFINITY) < EYES_PAUSE) {
+			if (off.contains(Kind.FIRST_PERSON) || eyes >= EYES_SHARE * EYES_WINDOW || seconds - ended.getOrDefault(Kind.FIRST_PERSON, Double.NEGATIVE_INFINITY) < EYES_PAUSE) {
 				return null;
 			}
 			next = new Shot(Kind.FIRST_PERSON, 0, 0, 0, 0, 0, length);
@@ -335,7 +345,7 @@ public final class ShotPicker {
 
 	/** A chase is left for a rare shot as soon as there is a place for it: in a while there is none. */
 	private @Nullable Shot chance(Situation now, double seconds, Predicate<Shot> good) {
-		if (shot == null || shot.kind() != Kind.CHASE || seconds - chasing < SETTLED_CHASE || now.near() || now.hunted() || now.speed() < WALKING) {
+		if (shot == null || shot.kind() != Kind.CHASE || seconds - chasing < SETTLED_CHASE * pace || now.near() || now.hunted() || now.speed() < WALKING) {
 			return null;
 		}
 		double way = random.nextBoolean() ? 1 : -1;
@@ -379,7 +389,7 @@ public final class ShotPicker {
 	/** What has just happened, or stairs, seen as they are seen best; null if there is nothing or it would look bad. */
 	private @Nullable Shot reaction(Situation now, double seconds, Predicate<Shot> good) {
 		boolean soon = shot != null && seconds - began < SHORTEST;
-		boolean settled = shot == null || seconds - began >= SETTLED;
+		boolean settled = shot == null || seconds - began >= SETTLED * pace;
 		if (shot != null && ofAMob(shot)) {
 			return null;
 		}
@@ -425,7 +435,7 @@ public final class ShotPicker {
 
 	private List<Shot> room(Situation now, double seconds, double side) {
 		var shots = new ArrayList<Shot>();
-		double length = between(CALM_MIN, CALM_MAX);
+		double length = paced(between(CALM_MIN, CALM_MAX));
 		cameras(now, seconds).forEach(c -> shots.add(new Shot(Kind.CAMERA, c, 0, 0, 0, 0, length)));
 		shots.add(crane(side * between(15, 50), between(4.5, 6.5), side * CRANE_TURN, true, length));
 		shots.add(shape(new Choice(Kind.CHASE, 0, 1), now, Size.WIDE, side, length));
@@ -496,7 +506,7 @@ public final class ShotPicker {
 			}
 		}
 		// A chase that shows the target at all is better than the eyes for a moment: round the next corner it is good again.
-		if (shot != null && !inTheEyes && shot.kind() != Kind.HUNTER && (!now.spoiled() || shot.follows()) && !now.ruined()) {
+		if (shot != null && !inTheEyes && shot.kind() != Kind.HUNTER && (shot.kind() == Kind.CHASE || !off.contains(shot.kind())) && (!now.spoiled() || shot.follows()) && !now.ruined()) {
 			return shot;
 		}
 		// Whoever has turned and comes at the camera is seen from the front.
@@ -566,10 +576,10 @@ public final class ShotPicker {
 		}
 		while (!steps.isEmpty()) {
 			Step step = steps.removeFirst();
-			sequenceEnd = seconds + step.seconds();
+			sequenceEnd = seconds + paced(step.seconds());
 			List<Choice> from = choices(now, seconds, step.kinds());
 			for (int i = 0; i < STEP_TRIES && !from.isEmpty(); i++) {
-				Shot next = shape(choose(from), now, step.size(), side, step.seconds());
+				Shot next = shape(choose(from), now, step.size(), side, paced(step.seconds()));
 				if (good.test(next)) {
 					return next;
 				}
@@ -579,7 +589,11 @@ public final class ShotPicker {
 	}
 
 	private double length(Situation now) {
-		return now.danger() ? between(DANGER_MIN, DANGER_MAX) : between(CALM_MIN, CALM_MAX);
+		return paced(now.danger() ? between(DANGER_MIN, DANGER_MAX) : between(CALM_MIN, CALM_MAX));
+	}
+
+	private double paced(double length) {
+		return Math.max(Math.min(length, SHORTEST), length * pace);
 	}
 
 	private Choice choose(List<Choice> from) {
@@ -597,7 +611,7 @@ public final class ShotPicker {
 	private List<Choice> choices(Situation now, double seconds, List<Kind> kinds) {
 		var choices = new ArrayList<Choice>();
 		for (Kind kind : kinds) {
-			if (kind == Kind.FIRST_PERSON && avoidsEyes) {
+			if (kind != Kind.CHASE && off.contains(kind)) {
 				continue;
 			}
 			if (kind == Kind.CAMERA) {

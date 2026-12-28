@@ -15,6 +15,7 @@ import ghostcam.core.camera.SavedCameras.Saved;
 import ghostcam.core.geom.Box3i;
 import ghostcam.core.geom.Pos;
 import ghostcam.core.rules.ServerConfig;
+import ghostcam.core.zone.Camera;
 import ghostcam.core.zone.CameraKind;
 import ghostcam.core.zone.ZoneEdits;
 import ghostcam.server.GhostSessions;
@@ -103,6 +104,9 @@ public class SavedCameraClientTests implements FabricClientGameTest {
 			kit.test("newModeForgetsTheFlight", this::newModeForgetsTheFlight, this::reset);
 			kit.test("listGoesToTheCamera", this::listGoesToTheCamera, this::reset);
 			kit.test("listRenames", this::listRenames, this::reset);
+			kit.test("cameraCanBeChanged", this::cameraCanBeChanged, this::reset);
+			kit.test("cameraGetsAnotherShot", this::cameraGetsAnotherShot, this::reset);
+			kit.test("cameraGetsAnotherKey", this::cameraGetsAnotherKey, this::reset);
 			kit.test("listRemovesOnceConfirmed", this::listRemovesOnceConfirmed, this::reset);
 			kit.test("brokenFileIsReported", this::brokenFileIsReported, this::reset);
 			kit.test("lookAtCameraElsewhereKeepsItsDirection", this::lookAtCameraElsewhereKeepsItsDirection, this::reset);
@@ -708,14 +712,77 @@ public class SavedCameraClientTests implements FabricClientGameTest {
 	private void listRenames() {
 		add("Tower", pose(start, 0, 0));
 		openList();
-		click("1: Tower", width("Remove") + 12);
+		edit("1: Tower");
+		choose("Name: Tower");
 		checkScreen(NameScreen.class);
 		check(nameInBox().equals("Tower"), "the old name, was " + nameInBox());
 		typeName("Bridge");
 		press(InputConstants.KEY_RETURN);
+		context.takeScreenshot("camera-menu");
+		press(InputConstants.KEY_ESCAPE);
 		checkScreen(PickerScreen.class);
 		check(labels().getFirst().equals("1: Bridge"), "the new name, were " + labels());
 		check(onDisk().equals(saved()) && saved().getFirst().camera().name().equals("Bridge"), "on disk too, were " + onDisk());
+	}
+
+	private void edit(String camera) {
+		click(camera, width("Remove") + 12);
+	}
+
+	private void choose(String row) {
+		click(row, 200);
+	}
+
+	private Camera camera(int number) {
+		return saved().stream().filter(s -> s.number() == number).findFirst().orElseThrow(() -> new AssertionError("expected: camera " + number + ", were " + saved())).camera();
+	}
+
+	private void cameraCanBeChanged() {
+		var before = pose(start.add(3, 5, 0), 30, 20);
+		add("Tower", OVERWORLD, before, 50.0, CameraKind.FIXED);
+		openList();
+		edit("1: Tower");
+		check(labels().contains("Turn the camera on to use another shot"), "no shot without the camera, were " + labels());
+		choose("Field of view: 50");
+		typeName("200");
+		press(InputConstants.KEY_RETURN);
+		check(camera(1).fov() == 50 && context.computeOnClient(mc -> FrameProbe.overlayText).startsWith("The field of view must"), "refused, was " + camera(1));
+		choose("Field of view: 50");
+		typeName("90");
+		press(InputConstants.KEY_RETURN);
+		check(camera(1).fov() == 90, "90 degrees, was " + camera(1));
+		click("Field of view: 90", 5);
+		check(camera(1).fov() == null && labels().contains("Field of view: your own"), "the player's own, was " + camera(1));
+		choose("Turns to the followed player: no");
+		check(camera(1).kind() == CameraKind.LOOK_AT_TARGET && labels().contains("Turns to the followed player: yes"), "it turns, was " + camera(1));
+		check(camera(1).name().equals("Tower") && camera(1).pos().equals(before.pos()), "all else as before, was " + camera(1));
+		check(onDisk().equals(saved()), "on disk too, were " + onDisk());
+	}
+
+	private void cameraGetsAnotherShot() {
+		add("Tower", pose(start.add(3, 5, 0), 30, 20));
+		cameraOn();
+		var now = context.computeOnClient(mc -> CameraRig.get().pose());
+		openList();
+		edit("1: Tower");
+		choose("Use the shot you see now instead");
+		checkScreen(ConfirmScreen.class);
+		context.clickScreenButton("gui.yes");
+		context.waitTicks(2);
+		check(camera(1).pos().equals(now.pos()) && camera(1).yaw() == now.yaw() && camera(1).name().equals("Tower"), "the shot of now, was " + camera(1));
+	}
+
+	private void cameraGetsAnotherKey() {
+		add("Tower", pose(start, 0, 0));
+		add("Bridge", pose(start, 0, 0));
+		openList();
+		edit("1: Tower");
+		choose("Key: 1");
+		check(labels().size() == 9 && labels().get(1).equals("2: Bridge") && labels().get(2).equals("3: free"), "all keys, were " + labels());
+		choose("2: Bridge");
+		check(labels().contains("Key: 2") && labels().contains("Name: Tower"), "the same camera, were " + labels());
+		check(camera(1).name().equals("Bridge") && camera(2).name().equals("Tower"), "swapped, were " + saved());
+		check(onDisk().equals(saved()), "on disk too, were " + onDisk());
 	}
 
 	private void listRemovesOnceConfirmed() {
@@ -803,7 +870,10 @@ public class SavedCameraClientTests implements FabricClientGameTest {
 			save = first.getWorldSave();
 			add("Tower", pose(new Vec3(1, 2, 3), 30, 20));
 			// Renaming writes the file.
-			context.runOnClient(mc -> CameraFile.get().rename(1, "Bridge"));
+			context.runOnClient(mc -> {
+				CameraFile.get().cameras().rename(1, "Bridge");
+				CameraFile.get().change(CameraFile.get().cameras().get(1).orElseThrow());
+			});
 			file = context.computeOnClient(mc -> CameraFile.get().path());
 			before = saved();
 		}

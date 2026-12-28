@@ -3,6 +3,8 @@ package ghostcam.client.ui;
 import ghostcam.client.camera.SettingsFile;
 import ghostcam.client.director.Finish;
 import ghostcam.client.mixin.BossBarsAccess;
+import ghostcam.core.camera.ClientSettings;
+import ghostcam.core.camera.ClientSettings.Toggle;
 import ghostcam.core.run.RunClock;
 import ghostcam.net.TargetRunPayload;
 import net.minecraft.client.Minecraft;
@@ -73,15 +75,11 @@ final class RunDisplay {
 	void extract(GuiGraphicsExtractor graphics, float partialTick) {
 		bottom = 0;
 		var settings = SettingsFile.get().settings();
-		if (in == 0 || state == RunClock.State.NONE || !settings.info().runTimer()) {
+		if (in == 0 || state == RunClock.State.NONE || !settings.shows(Toggle.RUN_TIMER)) {
 			return;
 		}
-		var font = Minecraft.getInstance().font;
-		var look = PanelLook.valueOf(settings.panel().name());
+		var look = PanelLook.valueOf(settings.style(ClientSettings.Part.RUN_TIMER).name());
 		boolean running = state == RunClock.State.RUNNING;
-		String text = running ? time(ticks) : exact(ticks);
-		// Its edges do not move with every second.
-		int width = font.width(text.replaceAll("\\d", "0")) + 2 * EDGE;
 		int bars = ((BossBarsAccess) Minecraft.getInstance().gui.hud.getBossOverlay()).ghostcam$events().size();
 		double top = Math.max(Finish.get().bar(graphics), bars == 0 ? 0 : ABOVE_BARS + bars * BOSS_BAR) + MARGIN + look.border / 2.0;
 		double shown = PlayerInfo.smooth(in / (double) FADE);
@@ -91,12 +89,22 @@ final class RunDisplay {
 		pose.pushMatrix();
 		pose.translate(graphics.guiWidth() / 2f, (float) y + HEIGHT / 2f);
 		pose.scale((float) (1 + 0.35 * jump * jump));
-		pose.translate(-width / 2f, -HEIGHT / 2f);
+		draw(graphics, look, state, ticks);
+		pose.popMatrix();
+		bottom = Math.max(0, y + HEIGHT + look.border / 2.0);
+	}
+
+	/** Around the middle. */
+	static void draw(GuiGraphicsExtractor graphics, PanelLook look, RunClock.State state, int ticks) {
+		var font = Minecraft.getInstance().font;
+		boolean running = state == RunClock.State.RUNNING;
+		String text = running ? time(ticks) : exact(ticks);
+		// Its edges do not move with every second.
+		int width = font.width(text.replaceAll("\\d", "0")) + 2 * EDGE;
+		graphics.pose().translate(-width / 2f, -HEIGHT / 2f);
 		look.panel(graphics, width, HEIGHT, 0, running ? 0x8A6A40 : state == RunClock.State.FINISHED ? Toasts.GOLD : Toasts.RED);
 		int color = running ? look.ink : state == RunClock.State.FINISHED ? Toasts.gold(look) : Toasts.red(look);
 		graphics.text(font, text, EDGE, 4, color, look.shadow);
-		pose.popMatrix();
-		bottom = Math.max(0, y + HEIGHT + look.border / 2.0);
 	}
 
 	/** Hours only if there are any. */

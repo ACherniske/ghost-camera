@@ -958,12 +958,63 @@ class ShotPickerTest {
 	void theEyesCanBeAvoided() {
 		for (Situation situation : List.of(RUNNING, STANDING, HUNTED)) {
 			var picker = new ShotPicker(new Random(6));
-			picker.avoidEyes(true);
+			picker.wants(EnumSet.of(Kind.FIRST_PERSON), 1);
 			assertFalse(kinds(film(6, 0, 1800, situation, picker)).contains(Kind.FIRST_PERSON), "in " + situation);
 			// But they are still better than a wall.
 			picker.reset();
 			assertEquals(Kind.FIRST_PERSON, picker.step(situation, 1801, s -> false).kind());
 		}
+	}
+
+	/** Whatever is left, also only the chase. */
+	@Test
+	void shotsThatAreOffAreNotShown() {
+		var all = EnumSet.complementOf(EnumSet.of(Kind.CHASE));
+		for (Situation situation : List.of(RUNNING, STANDING, HUNTED)) {
+			for (Kind off : all) {
+				var picker = new ShotPicker(new Random(6));
+				picker.wants(EnumSet.of(off), 1);
+				assertFalse(kinds(film(0, 600, situation, picker, s -> true)).contains(off), off + " in " + situation);
+			}
+			var picker = new ShotPicker(new Random(6));
+			picker.wants(all, 1);
+			assertEquals(EnumSet.of(Kind.CHASE), kinds(film(0, 600, situation, picker, s -> true)), "in " + situation);
+		}
+	}
+
+	/** Those that come by themselves too. */
+	@Test
+	void surprisesThatAreOffDoNotCome() {
+		var sneaks = new Situation(0, false, false, List.of(), false, new Surprise(null));
+		var picker = new ShotPicker(new Random(6));
+		picker.step(sneaks, 0);
+		assertEquals(Kind.HUNTER, picker.step(sneaks, 2).kind());
+		picker = new ShotPicker(new Random(6));
+		picker.wants(EnumSet.of(Kind.HUNTER), 1);
+		picker.step(sneaks, 0);
+		assertNotEquals(Kind.HUNTER, picker.step(sneaks, 2).kind());
+	}
+
+	@Test
+	void shotThatIsSwitchedOffEnds() {
+		var picker = new ShotPicker(new Random(6));
+		Kind first = picker.step(RUNNING, 0, s -> s.kind() == Kind.SIDE).kind();
+		assertEquals(Kind.SIDE, first);
+		picker.wants(EnumSet.of(Kind.SIDE), 1);
+		assertNotEquals(Kind.SIDE, picker.step(RUNNING, TICK).kind());
+	}
+
+	@Test
+	void paceDecidesHowOftenItCuts() {
+		int[] cuts = new int[3];
+		for (int seed = 0; seed < 20; seed++) {
+			for (int i = 0; i < 3; i++) {
+				var picker = new ShotPicker(new Random(seed));
+				picker.wants(Set.of(), new double[] {1.5, 1, 0.65}[i]);
+				cuts[i] += film(seed, 0, 300, RUNNING, picker).size();
+			}
+		}
+		assertTrue(cuts[0] * 1.2 < cuts[1] && cuts[1] * 1.2 < cuts[2], "calm, normal, fast: " + java.util.Arrays.toString(cuts));
 	}
 
 	@Test

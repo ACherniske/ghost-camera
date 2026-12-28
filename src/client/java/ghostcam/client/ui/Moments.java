@@ -2,6 +2,7 @@ package ghostcam.client.ui;
 
 import ghostcam.client.camera.SettingsFile;
 import ghostcam.core.camera.ClientSettings;
+import ghostcam.core.camera.ClientSettings.Toggle;
 import ghostcam.net.TargetDeathPayload;
 import java.util.ArrayList;
 import java.util.EnumMap;
@@ -68,22 +69,25 @@ public final class Moments {
 	Moments() {
 	}
 
-	private static ClientSettings.Info wanted() {
-		return SettingsFile.get().settings().info();
+	private static boolean wanted(Toggle toggle) {
+		return SettingsFile.get().settings().shows(toggle);
 	}
 
 	private boolean follows(int entity) {
-		return SettingsFile.get().settings().playerInfo() && PlayerInfo.player().filter(p -> p.getId() == entity).isPresent();
+		return SettingsFile.get().settings().on(Toggle.PLAYER_INFO) && PlayerInfo.player().filter(p -> p.getId() == entity).isPresent();
 	}
 
 	/** Before Minecraft takes it out of the world. */
 	public void pickedUp(int by, @Nullable Entity what, int count) {
-		if (!(what instanceof ItemEntity item) || !follows(by) || !wanted().pickups()) {
+		if (!(what instanceof ItemEntity item) || !follows(by)) {
 			return;
 		}
 		ItemStack stack = item.getItem();
-		if (PlayerInfo.rare(stack)) {
-			PlayerInfo.get().toasts().add("found", stack.getHoverName(), stack, Toasts.Kind.GREAT);
+		if (PlayerInfo.rare(stack) && wanted(Toggle.RARE_FINDS)) {
+			PlayerInfo.get().toasts().add(Toggle.RARE_FINDS, "found", stack.getHoverName(), stack, Toasts.Kind.GREAT);
+			return;
+		}
+		if (!wanted(Toggle.PICKUPS)) {
 			return;
 		}
 		for (Pickup pickup : pickups) {
@@ -101,11 +105,13 @@ public final class Moments {
 
 	/** An event as Minecraft numbers them. */
 	public void event(@Nullable Entity entity, byte event) {
-		if (entity == null || !follows(entity.getId()) || !(entity instanceof Player who) || !wanted().moments()) {
+		if (entity == null || !follows(entity.getId()) || !(entity instanceof Player who)) {
 			return;
 		}
 		if (event == EntityEvent.PROTECTED_FROM_DEATH) {
-			totem.start();
+			if (wanted(Toggle.TOTEM)) {
+				totem.start();
+			}
 			return;
 		}
 		EquipmentSlot slot = switch (event) {
@@ -122,7 +128,7 @@ public final class Moments {
 		}
 		ItemStack broken = who.getItemBySlot(slot).isEmpty() ? worn.getOrDefault(slot, ItemStack.EMPTY) : who.getItemBySlot(slot);
 		if (!broken.isEmpty()) {
-			PlayerInfo.get().toasts().add("broke", broken.getHoverName(), broken, Toasts.Kind.BAD);
+			PlayerInfo.get().toasts().add(Toggle.TOOLS, "broke", broken.getHoverName(), broken, Toasts.Kind.BAD);
 		}
 	}
 
@@ -139,7 +145,7 @@ public final class Moments {
 	}
 
 	void died(TargetDeathPayload payload) {
-		if (SettingsFile.get().settings().playerInfo() && wanted().deathCard()) {
+		if (wanted(Toggle.DEATH_CARD)) {
 			death = payload;
 			deathTicks = 0;
 		}
@@ -171,7 +177,7 @@ public final class Moments {
 		if (opponent != null && opponent.isRemoved()) {
 			fightTicks = 0;
 		}
-		fightIn = Math.clamp(fightIn + (fightTicks > 0 && wanted().opponent() ? 1 : -1), 0, FADE);
+		fightIn = Math.clamp(fightIn + (fightTicks > 0 && wanted(Toggle.OPPONENT) ? 1 : -1), 0, FADE);
 		watchTools(now);
 	}
 
@@ -180,8 +186,8 @@ public final class Moments {
 			ItemStack stack = now.getItemBySlot(slot);
 			ItemStack before = worn.getOrDefault(slot, ItemStack.EMPTY);
 			// Only by using it: who takes up an old tool knows that it is old.
-			if (wanted().moments() && wornOut(stack) && ItemStack.isSameItem(stack, before) && !wornOut(before) && before.getDamageValue() < stack.getDamageValue()) {
-				PlayerInfo.get().toasts().add("breaking", stack.getHoverName(), stack, Toasts.Kind.BAD);
+			if (wornOut(stack) && ItemStack.isSameItem(stack, before) && !wornOut(before) && before.getDamageValue() < stack.getDamageValue()) {
+				PlayerInfo.get().toasts().add(Toggle.TOOLS, "breaking", stack.getHoverName(), stack, Toasts.Kind.BAD);
 			}
 			if (stack.isEmpty()) {
 				worn.remove(slot);
@@ -226,7 +232,7 @@ public final class Moments {
 	/** The newest at the bottom, in a corner without the map. */
 	private void pickups(GuiGraphicsExtractor graphics) {
 		var font = Minecraft.getInstance().font;
-		boolean left = wanted().heldMap() == ClientSettings.HeldMap.LOWER_RIGHT;
+		boolean left = SettingsFile.get().settings().heldMap() == ClientSettings.HeldMap.LOWER_RIGHT;
 		double y = graphics.guiHeight() - MARGIN - 16;
 		for (Pickup pickup : pickups.reversed()) {
 			double part = PlayerInfo.smooth(pickup.in / (double) FADE);
@@ -254,22 +260,51 @@ public final class Moments {
 
 	/** How it ended, how long it lasted and what was lost, in the style of the panels. */
 	private static void card(GuiGraphicsExtractor graphics, TargetDeathPayload death, double shown) {
-		var font = Minecraft.getInstance().font;
-		var look = PanelLook.valueOf(SettingsFile.get().settings().panel().name());
-		String message = font.plainSubstrByWidth(death.message().getString(), CARD_TEXT);
-		var survived = Component.translatable("ghostcam.info.survived", Vitals.time(death.lived()));
-		var more = Component.translatable("ghostcam.info.more", death.more());
-		int rows = (death.carried().size() + COLUMNS - 1) / COLUMNS;
-		int width = Math.max(font.width(message), Math.max(font.width(survived), Math.min(COLUMNS, death.carried().size()) * PITCH)) + 2 * CARD_EDGE;
-		int height = 36 + rows * PITCH + (death.more() > 0 ? 12 : 0) + (rows > 0 ? 6 : 0);
+		var look = PanelLook.valueOf(SettingsFile.get().settings().style(ClientSettings.Part.DEATH_CARD).name());
+		int width = cardWidth(death);
+		int height = cardHeight(death);
 		var pose = graphics.pose();
 		pose.pushMatrix();
 		// Beside the body, and above the chat, which says it too.
 		double wide = width + look.border + CARD_MARGIN;
 		pose.translate((float) (graphics.guiWidth() - wide * shown), (float) Math.max(Math.max(CARD_TOP, (graphics.guiHeight() - height) / 3), PlayerInfo.get().toasts().side() + look.border + 2));
-		look.panel(graphics, width, height, font.width(message), 0xB04038);
+		draw(graphics, look, death);
+		pose.popMatrix();
+	}
+
+	/** Around the middle. */
+	static void example(GuiGraphicsExtractor graphics, PanelLook look, TargetDeathPayload death) {
+		graphics.pose().translate(-cardWidth(death) / 2, -cardHeight(death) / 2);
+		draw(graphics, look, death);
+	}
+
+	private static String message(TargetDeathPayload death) {
+		return Minecraft.getInstance().font.plainSubstrByWidth(death.message().getString(), CARD_TEXT);
+	}
+
+	private static Component survived(TargetDeathPayload death) {
+		return Component.translatable("ghostcam.info.survived", Vitals.time(death.lived()));
+	}
+
+	private static int rows(TargetDeathPayload death) {
+		return (death.carried().size() + COLUMNS - 1) / COLUMNS;
+	}
+
+	private static int cardWidth(TargetDeathPayload death) {
+		var font = Minecraft.getInstance().font;
+		return Math.max(font.width(message(death)), Math.max(font.width(survived(death)), Math.min(COLUMNS, death.carried().size()) * PITCH)) + 2 * CARD_EDGE;
+	}
+
+	private static int cardHeight(TargetDeathPayload death) {
+		return 36 + rows(death) * PITCH + (death.more() > 0 ? 12 : 0) + (rows(death) > 0 ? 6 : 0);
+	}
+
+	private static void draw(GuiGraphicsExtractor graphics, PanelLook look, TargetDeathPayload death) {
+		var font = Minecraft.getInstance().font;
+		String message = message(death);
+		look.panel(graphics, cardWidth(death), cardHeight(death), font.width(message), 0xB04038);
 		graphics.text(font, message, 8, 7, look.ink, look.shadow);
-		graphics.text(font, survived, CARD_EDGE, 21, look.soft, look.shadow);
+		graphics.text(font, survived(death), CARD_EDGE, 21, look.soft, look.shadow);
 		for (int i = 0; i < death.carried().size(); i++) {
 			int x = CARD_EDGE + i % COLUMNS * PITCH;
 			int y = 34 + i / COLUMNS * PITCH;
@@ -278,8 +313,7 @@ public final class Moments {
 			graphics.itemDecorations(font, death.carried().get(i), x + 1, y + 1);
 		}
 		if (death.more() > 0) {
-			graphics.text(font, more, CARD_EDGE, 38 + rows * PITCH, look.soft, look.shadow);
+			graphics.text(font, Component.translatable("ghostcam.info.more", death.more()), CARD_EDGE, 38 + rows(death) * PITCH, look.soft, look.shadow);
 		}
-		pose.popMatrix();
 	}
 }

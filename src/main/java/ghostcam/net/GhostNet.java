@@ -14,6 +14,8 @@ public final class GhostNet {
 		PayloadTypeRegistry.serverboundPlay().register(CameraUpdatePayload.TYPE, CameraUpdatePayload.STREAM_CODEC);
 		PayloadTypeRegistry.serverboundPlay().register(ZoneEditPayload.TYPE, ZoneEditPayload.STREAM_CODEC);
 		PayloadTypeRegistry.serverboundPlay().register(OwnScreenPayload.TYPE, OwnScreenPayload.STREAM_CODEC);
+		PayloadTypeRegistry.serverboundPlay().register(StayingMobsPayload.TYPE, StayingMobsPayload.STREAM_CODEC);
+		PayloadTypeRegistry.clientboundPlay().register(StayingMobsPayload.TYPE, StayingMobsPayload.STREAM_CODEC);
 		PayloadTypeRegistry.clientboundPlay().register(ZoneEditResultPayload.TYPE, ZoneEditResultPayload.STREAM_CODEC);
 		PayloadTypeRegistry.clientboundPlay().register(ViewGrantedPayload.TYPE, ViewGrantedPayload.STREAM_CODEC);
 		PayloadTypeRegistry.clientboundPlay().register(ViewRevokedPayload.TYPE, ViewRevokedPayload.STREAM_CODEC);

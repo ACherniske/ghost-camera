@@ -5,6 +5,7 @@ import ghostcam.client.camera.SettingsFile;
 import ghostcam.client.director.AutoDirector;
 import ghostcam.client.target.Targets;
 import ghostcam.client.view.GhostView;
+import ghostcam.core.camera.ClientSettings.Toggle;
 import ghostcam.core.camera.FollowMode;
 import ghostcam.net.BodyDamagedPayload;
 import java.text.DecimalFormat;
@@ -33,7 +34,6 @@ public final class CameraHud {
 	/** Where the hidden hotbar is, just below the chat. */
 	private static final int ALERT_ABOVE_BOTTOM = 32;
 
-	private boolean cleanView;
 	private int bottom = MARGIN;
 	private double speed;
 	private int speedTicks;
@@ -62,12 +62,13 @@ public final class CameraHud {
 
 	/** Whether only the picture is wanted. */
 	public boolean cleanView() {
-		return cleanView;
+		return !SettingsFile.get().settings().on(Toggle.CAMERA_TEXTS);
 	}
 
 	/** Shows or hides all of this, for a picture without text. */
 	public void toggleCleanView() {
-		cleanView = !cleanView;
+		SettingsFile.get().set(SettingsFile.get().settings().with(Toggle.CAMERA_TEXTS, cleanView()));
+		SettingsFile.get().save();
 	}
 
 	/** Once per game tick, after the camera and the view. */
@@ -116,7 +117,7 @@ public final class CameraHud {
 
 	/** Draws it all, at the top left except for the alert. */
 	public void extract(GuiGraphicsExtractor graphics) {
-		if (cleanView) {
+		if (cleanView()) {
 			bottom = MARGIN;
 			return;
 		}
@@ -127,7 +128,7 @@ public final class CameraHud {
 		if (AutoDirector.get().holds()) {
 			y = line(graphics, font, Component.translatable("ghostcam.hud.held"), y, YELLOW);
 		}
-		if (AutoDirector.get().on() && SettingsFile.get().settings().followAction()) {
+		if (AutoDirector.get().on() && SettingsFile.get().settings().on(Toggle.FOLLOW_ACTION)) {
 			y = line(graphics, font, Component.translatable("ghostcam.hud.follow_action"), y, WHITE);
 		}
 		if (AutoDirector.get().avoidsEyes()) {
@@ -144,7 +145,7 @@ public final class CameraHud {
 			y = line(graphics, font, reason, y, YELLOW);
 		}
 		bottom = y;
-		if (alertTicks > 0) {
+		if (alertTicks > 0 && SettingsFile.get().settings().on(Toggle.BODY_HURT)) {
 			int width = font.width(alert);
 			graphics.textWithBackdrop(font, alert, (graphics.guiWidth() - width) / 2, graphics.guiHeight() - ALERT_ABOVE_BOTTOM, width, RED);
 		}

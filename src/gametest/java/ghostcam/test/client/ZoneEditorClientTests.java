@@ -3,13 +3,17 @@ package ghostcam.test.client;
 import static ghostcam.test.client.ClientTestKit.check;
 
 import com.mojang.blaze3d.platform.InputConstants;
+import ghostcam.client.camera.CameraFile;
 import ghostcam.client.camera.CameraRig;
+import ghostcam.client.camera.SettingsFile;
 import ghostcam.client.director.AutoDirector;
 import ghostcam.client.ui.PickerScreen;
 import ghostcam.client.ui.ZoneScreen;
 import ghostcam.client.view.GhostView;
 import ghostcam.client.zone.ZoneEditor;
 import ghostcam.core.camera.CameraPose;
+import ghostcam.core.camera.ClientSettings;
+import ghostcam.core.camera.ClientSettings.Toggle;
 import ghostcam.core.director.Shot;
 import ghostcam.core.geom.Box3i;
 import ghostcam.core.geom.Pos;
@@ -24,11 +28,17 @@ import ghostcam.core.zone.ZoneInfo;
 import ghostcam.server.GhostSessions;
 import ghostcam.server.ZoneBroadcast;
 import ghostcam.server.ZoneStore;
+import java.io.IOException;
+import java.io.UncheckedIOException;
+import java.nio.file.Path;
 import java.util.List;
+import java.util.Locale;
 import java.util.Optional;
 import java.util.Random;
 import java.util.Set;
 import java.util.function.Predicate;
+import java.util.function.UnaryOperator;
+import javax.imageio.ImageIO;
 import net.fabricmc.fabric.api.client.gametest.v1.FabricClientGameTest;
 import net.fabricmc.fabric.api.client.gametest.v1.context.ClientGameTestContext;
 import net.fabricmc.fabric.api.client.gametest.v1.context.TestSingleplayerContext;
@@ -38,6 +48,7 @@ import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.components.ObjectSelectionList;
 import net.minecraft.client.gui.screens.ConfirmScreen;
 import net.minecraft.client.gui.screens.Screen;
+import net.minecraft.client.input.KeyEvent;
 import net.minecraft.core.BlockPos;
 import net.minecraft.world.entity.Entity;
 
@@ -71,6 +82,12 @@ public class ZoneEditorClientTests implements FabricClientGameTest {
 			kit.test("viewersAndGroupAreSet", this::viewersAndGroupAreSet, this::reset);
 			kit.test("directorUsesSharedCameras", this::directorUsesSharedCameras, this::reset);
 			kit.test("outlinesComeAndGo", this::outlinesComeAndGo, this::reset);
+			kit.test("zonesCanAlwaysBeSeen", this::zonesCanAlwaysBeSeen, this::reset);
+			kit.test("camerasStandInTheWorld", this::camerasStandInTheWorld, this::reset);
+			kit.test("listShowsAndHides", this::listShowsAndHides, this::reset);
+			kit.test("everySectionHasItsRows", this::everySectionHasItsRows, this::reset);
+			kit.test("sharedCameraCanBeChanged", this::sharedCameraCanBeChanged, this::reset);
+			kit.test("ownCameraCanBeShared", this::ownCameraCanBeShared, this::reset);
 		});
 		kit.finish();
 	}
@@ -82,7 +99,8 @@ public class ZoneEditorClientTests implements FabricClientGameTest {
 				AutoDirector.get().toggle();
 			}
 			CameraRig.get().turnOff();
-			ClientTestKit.glide(false);
+			SettingsFile.get().set(ClientSettings.DEFAULTS);
+			CameraFile.get().cameras().all().forEach(c -> CameraFile.get().cameras().remove(c.number()));
 			ZoneEditor.get().forget();
 		});
 		world.getServer().runOnServer(s -> {
@@ -179,6 +197,12 @@ public class ZoneEditorClientTests implements FabricClientGameTest {
 		openTab("zones");
 		click(zone, 5);
 		checkScreen(ZoneScreen.class);
+	}
+
+	private void section(String name) {
+		context.runOnClient(mc -> mc.gui.screen().children().stream().filter(c -> c instanceof Button b && b.getMessage().getString().equals(name)).map(Button.class::cast).findFirst()
+				.orElseThrow(() -> new AssertionError("expected: a tab " + name)).onPress(new KeyEvent(InputConstants.KEY_RETURN, 0, 0)));
+		context.waitTicks(2);
 	}
 
 	private void checkScreen(Class<?> wanted) {
@@ -339,9 +363,10 @@ public class ZoneEditorClientTests implements FabricClientGameTest {
 		BlockPos b = start.offset(45, 5, 5);
 		mark(a, b);
 		edit("Home");
+		section("Boxes");
 		choose("Add the marked box");
 		check(zone().boxes().equals(List.of(homeBox(), box(a, b))), "two boxes, were " + zone().boxes());
-		check(!labels().contains("Add the marked box"), "used up");
+		check(labels().contains("To add a box, mark two corners with U"), "used up, were " + labels());
 		click("Box 1", 5);
 		yes();
 		check(zone().boxes().equals(List.of(box(a, b))), "one left, were " + zone().boxes());
@@ -352,6 +377,7 @@ public class ZoneEditorClientTests implements FabricClientGameTest {
 		BlockPos at = start.offset(2, 6, 3);
 		cameraAt(at, 90);
 		edit("Home");
+		section("Cameras");
 		choose("Share this shot");
 		typeName("Door");
 		Camera shared = zone().cameras().getFirst();
@@ -378,6 +404,7 @@ public class ZoneEditorClientTests implements FabricClientGameTest {
 		ask(new ZoneEdit.AddCamera("home", camera("B", start.offset(3, 5, 0))));
 		mark(start, start.offset(4, 4, 4));
 		edit("Home");
+		section("Areas");
 		choose("New area");
 		typeName("Yard");
 		choose("Area: Yard");
@@ -395,12 +422,15 @@ public class ZoneEditorClientTests implements FabricClientGameTest {
 		makeZone("Home");
 		mark(start, start.offset(4, 4, 4));
 		edit("Home");
+		section("Areas");
 		choose("New area");
 		typeName("Yard");
 		choose("Area: Yard");
 		choose("Part of the timed run: no");
 		check(labels().contains("Part of the timed run: yes") && stored("home").settings().timer().equals(new RunTimer(false, Set.of("yard"))), "the yard, was " + stored("home").settings());
 		press(InputConstants.KEY_ESCAPE);
+		check(labels().contains("Area: Yard (0 cameras, timed)"), "said in the list, were " + labels());
+		section("General");
 		check(labels().contains("Run timer: 1 areas"), "said for the zone, were " + labels());
 		context.takeScreenshot("zone-editor-timer");
 		choose("Run timer: 1 areas");
@@ -410,6 +440,7 @@ public class ZoneEditorClientTests implements FabricClientGameTest {
 	private void viewersAndGroupAreSet() {
 		makeZone("Home");
 		edit("Home");
+		section("Access");
 		choose("Voice group viewers hear: none");
 		typeName("Commentary");
 		check(stored("home").settings().broadcastGroup().equals(Optional.of("Commentary")), "group, was " + stored("home").settings());
@@ -468,14 +499,149 @@ public class ZoneEditorClientTests implements FabricClientGameTest {
 		check(outlines() == 0, "none at first, were " + outlines());
 		edit("Home");
 		choose("Outlines: off");
-		check(outlines() == 1, "the zone's box, were " + outlines());
+		check(outlines() == 2, "the zone's box and name, were " + outlines());
 		choose("Outlines: on");
 		check(outlines() == 0, "none again, were " + outlines());
 		press(InputConstants.KEY_ESCAPE);
 		press(InputConstants.KEY_ESCAPE);
 		cameraAt(start.offset(0, 3, 0), 0);
 		press(InputConstants.KEY_U);
-		check(outlines() == 2, "the zone and the box being marked, were " + outlines());
+		check(outlines() == 3, "the zone with its name and the box being marked, were " + outlines());
 		context.takeScreenshot("zone-editor-marking");
+	}
+
+	private void settings(UnaryOperator<ClientSettings> change) {
+		context.runOnClient(mc -> SettingsFile.get().set(change.apply(SettingsFile.get().settings())));
+		context.waitTicks(3);
+	}
+
+	private void markers(UnaryOperator<ClientSettings.Markers> change) {
+		settings(s -> s.withMarkers(change.apply(s.markers())));
+	}
+
+	private void zonesCanAlwaysBeSeen() {
+		makeZone("Home");
+		ask(new ZoneEdit.PutArea("home", new Area("", "Yard", List.of(box(start, start.offset(4, 4, 4))), List.of())));
+		cameraAt(start.offset(-8, 8, -8), -45);
+		check(outlines() == 0, "none at first, were " + outlines());
+		markers(m -> m.withZones(ClientSettings.ZonesShown.ALWAYS));
+		check(outlines() == 4, "two boxes with names, were " + outlines());
+		context.takeScreenshot("markers-zones");
+		settings(s -> s.with(Toggle.AREAS, false));
+		check(outlines() == 2, "without the area, were " + outlines());
+		settings(s -> s.with(Toggle.MARKER_NAMES, false));
+		check(outlines() == 1, "without its name, were " + outlines());
+		cameraAt(start.offset(60, 8, 0), 90);
+		check(outlines() == 1, "from outside, were " + outlines());
+		markers(m -> m.withDistance(30));
+		check(outlines() == 0, "too far away, were " + outlines());
+		markers(m -> m.withDistance(100));
+		settings(s -> s.with(Toggle.CAMERA_TEXTS, false));
+		check(outlines() == 0, "not in a clean view, were " + outlines());
+	}
+
+	private void camerasStandInTheWorld() {
+		makeZone("Home");
+		// Left one looks at the viewer, the middle one to the right and up, the right one down and away.
+		ask(new ZoneEdit.AddCamera("home", new Camera("", "Door", new Pos(start.getX() + 2.5, start.getY() + 4.5, start.getZ() + 4.5), 180, 0, 50.0, CameraKind.FIXED)));
+		context.runOnClient(mc -> {
+			CameraFile.get().cameras().add("Tower", "minecraft:overworld", new CameraPose(new Pos(start.getX() + 0.5, start.getY() + 4.5, start.getZ() + 4.5), -90, -30), 50.0, CameraKind.FIXED);
+			CameraFile.get().cameras().add("Hall", "minecraft:overworld", new CameraPose(new Pos(start.getX() - 1.5, start.getY() + 4.5, start.getZ() + 4.5), 0, 45), 50.0, CameraKind.FIXED);
+			CameraFile.get().cameras().add("Hell", "minecraft:the_nether", new CameraPose(new Pos(start.getX(), start.getY(), start.getZ()), 0, 0), null, CameraKind.FIXED);
+		});
+		cameraAt(start.offset(0, 4, 0), 0);
+		context.waitTicks(3);
+		check(outlines() == 0, "none at first, were " + outlines());
+		var without = context.takeScreenshot("markers-cameras-off");
+		settings(s -> s.with(Toggle.SHOW_CAMERAS, true));
+		check(outlines() == 3 * 9, "three cameras of this world with 8 lines and a name, were " + outlines());
+		context.takeScreenshot("markers-cameras");
+		settings(s -> s.with(Toggle.CAMERA_VIEWS, false).with(Toggle.MARKER_NAMES, false));
+		check(outlines() == 0, "only the heads, were " + outlines());
+		check(changed(without, context.takeScreenshot("markers-only-heads")) > 500, "the heads are seen");
+		settings(s -> s.with(Toggle.CAMERA_VIEWS, true));
+		cameraAt(start.offset(0, 4, 4), 0);
+		check(outlines() == 2 * 8, "not the one looked through, were " + outlines());
+		command("summon pig ~ ~ ~5 {NoAI:1b,CustomName:\"Hamlet\"}");
+		waitUntil(mc -> pig(mc).isPresent(), "a pig");
+		context.runOnClient(mc -> {
+			CameraRig.get().follow(pig(mc).orElseThrow());
+			AutoDirector.get().toggle();
+		});
+		context.waitTicks(3);
+		check(outlines() == 0, "not in the director's picture, were " + outlines());
+	}
+
+	/** How many pixels near the middle are not the same. */
+	private static int changed(Path before, Path after) {
+		try {
+			var a = ImageIO.read(before.toFile());
+			var b = ImageIO.read(after.toFile());
+			int count = 0;
+			for (int x = a.getWidth() / 4; x < a.getWidth() * 3 / 4; x++) {
+				for (int y = a.getHeight() / 4; y < a.getHeight() * 3 / 4; y++) {
+					count += a.getRGB(x, y) == b.getRGB(x, y) ? 0 : 1;
+				}
+			}
+			return count;
+		} catch (IOException e) {
+			throw new UncheckedIOException(e);
+		}
+	}
+
+	private void listShowsAndHides() {
+		makeZone("Home");
+		openTab("zones");
+		context.clickScreenButton("ghostcam.picker.shown.zones.editing");
+		context.waitTicks(3);
+		check(outlines() == 2, "shown at once, were " + outlines());
+		context.takeScreenshot("list-zones");
+		ClientTestKit.tab(context, "cameras");
+		context.clickScreenButton("ghostcam.picker.shown.cameras.off");
+		context.waitTicks(2);
+		check(context.computeOnClient(mc -> SettingsFile.get().settings().on(Toggle.SHOW_CAMERAS)), "cameras too");
+		context.takeScreenshot("list-cameras");
+	}
+
+	private void everySectionHasItsRows() {
+		makeZone("Home");
+		cameraAt(start.offset(2, 6, 3), 90);
+		edit("Home");
+		for (String name : List.of("General", "Boxes", "Cameras", "Areas", "Access")) {
+			section(name);
+			check(!labels().isEmpty() && labels().stream().noneMatch(l -> l.contains("ghostcam.")), name + " has texts, were " + labels());
+			context.takeScreenshot("zone-" + name.toLowerCase(Locale.ROOT));
+		}
+	}
+
+	private void sharedCameraCanBeChanged() {
+		makeZone("Home");
+		ask(new ZoneEdit.AddCamera("home", camera("Door", start.offset(0, 5, 0))));
+		cameraAt(start.offset(2, 6, 3), 90);
+		openTab("cameras");
+		click("Home: Door", 5);
+		choose("Turns to the followed player: no");
+		check(zone().cameras().getFirst().kind() == CameraKind.LOOK_AT_TARGET, "it turns, was " + zone().cameras());
+		choose("Name: Door");
+		typeName("Gate");
+		check(zone().cameras().getFirst().name().equals("Gate") && zone().cameras().getFirst().id().equals("door"), "renamed, was " + zone().cameras());
+		choose("Use the shot you see now instead");
+		yes();
+		check(zone().cameras().getFirst().yaw() == 90 && zone().cameras().size() == 1, "the shot of now, was " + zone().cameras());
+		choose("Remove this camera");
+		yes();
+		check(zone().cameras().isEmpty(), "gone, was " + zone().cameras());
+		context.waitTicks(3);
+		checkScreen(PickerScreen.class);
+	}
+
+	private void ownCameraCanBeShared() {
+		makeZone("Home");
+		context.runOnClient(mc -> CameraFile.get().cameras().add("Tower", "minecraft:overworld", new CameraPose(new Pos(start.getX(), start.getY() + 5, start.getZ()), 10, 20), 50.0, CameraKind.FIXED));
+		openTab("cameras");
+		int remove = context.computeOnClient(mc -> mc.font.width("Remove"));
+		click("1: Tower", remove + 12);
+		choose("Share it in the zone Home");
+		check(zone().cameras().size() == 1 && zone().cameras().getFirst().name().equals("Tower") && zone().cameras().getFirst().yaw() == 10, "shared, were " + zone().cameras());
 	}
 }

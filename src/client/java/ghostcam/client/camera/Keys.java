@@ -8,6 +8,7 @@ import ghostcam.client.ui.NameScreen;
 import ghostcam.client.ui.PickerScreen;
 import ghostcam.client.ui.SettingsScreen;
 import ghostcam.client.zone.ZoneEditor;
+import ghostcam.core.camera.ClientSettings.Toggle;
 import java.util.HashSet;
 import java.util.Set;
 import net.fabricmc.fabric.api.client.keymapping.v1.KeyMappingHelper;
@@ -109,9 +110,9 @@ public final class Keys {
 		}
 		if (pressed(FOLLOW_ACTION)) {
 			var settings = SettingsFile.get().settings();
-			SettingsFile.get().set(settings.withFollowAction(!settings.followAction()));
+			SettingsFile.get().set(settings.with(Toggle.FOLLOW_ACTION, !settings.on(Toggle.FOLLOW_ACTION)));
 			SettingsFile.get().save();
-			CameraFile.tell(Component.translatable(settings.followAction() ? "ghostcam.director.one_player" : "ghostcam.director.follows_action"));
+			CameraFile.tell(Component.translatable(settings.on(Toggle.FOLLOW_ACTION) ? "ghostcam.director.one_player" : "ghostcam.director.follows_action"));
 		}
 		if (pressed(ZONE_CORNER)) {
 			ZoneEditor.get().markCorner();

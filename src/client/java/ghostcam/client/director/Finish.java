@@ -3,6 +3,7 @@ package ghostcam.client.director;
 import ghostcam.client.camera.CameraRig;
 import ghostcam.client.camera.SettingsFile;
 import ghostcam.core.camera.ClientSettings.Look;
+import ghostcam.core.camera.ClientSettings.Toggle;
 import ghostcam.core.director.Exposure;
 import ghostcam.core.director.Shot;
 import ghostcam.core.geom.Pos;
@@ -38,7 +39,7 @@ public final class Finish {
 	/** Once per game tick. */
 	public void tick() {
 		on = AutoDirector.get().on() && CameraRig.get().active();
-		bars = Math.clamp(bars + (on && SettingsFile.get().settings().cinemaBars() ? 1 : -1), 0, BAR_TICKS);
+		bars = Math.clamp(bars + (on && SettingsFile.get().settings().on(Toggle.CINEMA_BARS) ? 1 : -1), 0, BAR_TICKS);
 		if (!CameraRig.get().active()) {
 			bars = 0;
 		}

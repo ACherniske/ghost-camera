@@ -1,6 +1,9 @@
 package ghostcam.client.ui;
 
 import ghostcam.client.camera.SettingsFile;
+import ghostcam.core.camera.ClientSettings;
+import ghostcam.core.camera.ClientSettings.Effects;
+import ghostcam.core.camera.ClientSettings.Toggle;
 import ghostcam.net.TargetInfoPayload;
 import java.util.HashMap;
 import java.util.List;
@@ -21,8 +24,7 @@ import org.jspecify.annotations.Nullable;
 /** Hearts, food, air and effects of the followed player: each only while it matters. */
 final class Vitals {
 	private static final int TICKS = 20;
-	/** How long hearts stay after the last change, food after a meal, and the time of an effect after it has begun. */
-	private static final int HEARTS_TICKS = 4 * TICKS;
+	/** How long food stays after a meal, and the time of an effect after it has begun. */
 	private static final int FOOD_TICKS = 3 * TICKS;
 	private static final int CLOCK_TICKS = 4 * TICKS;
 	/** The time is there again for the last seconds. */
@@ -43,6 +45,7 @@ final class Vitals {
 	private static final class Shown {
 		private int age;
 		private int clock;
+		private int in;
 		private int amplifier;
 		private int left;
 	}
@@ -69,11 +72,12 @@ final class Vitals {
 	/** Once per game tick. */
 	void tick(Player player, @Nullable TargetInfoPayload info) {
 		this.info = info;
-		var wanted = SettingsFile.get().settings().info();
+		var wanted = SettingsFile.get().settings();
+		boolean always = wanted.heartsSeconds() == ClientSettings.ALWAYS;
 		heartsTicks--;
 		foodTicks--;
 		if (player.getHealth() != health || low(player)) {
-			heartsTicks = HEARTS_TICKS;
+			heartsTicks = (int) (wanted.heartsSeconds() * TICKS);
 		}
 		health = player.getHealth();
 		if (info != null) {
@@ -85,10 +89,10 @@ final class Vitals {
 				foodTicks = Math.max(foodTicks, FADE);
 			}
 		}
-		heartsIn = step(heartsIn, wanted.hearts() && heartsTicks > 0);
-		foodIn = step(foodIn, wanted.airAndHunger() && foodTicks > 0);
-		airIn = step(airIn, wanted.airAndHunger() && shortOfAir(player));
-		List<MobEffectInstance> now = info == null || !wanted.effects() ? List.of() : info.effects();
+		heartsIn = step(heartsIn, wanted.on(Toggle.HEARTS) && (always || heartsTicks > 0));
+		foodIn = step(foodIn, wanted.on(Toggle.AIR_AND_HUNGER) && (always && info != null || foodTicks > 0));
+		airIn = step(airIn, wanted.on(Toggle.AIR_AND_HUNGER) && shortOfAir(player));
+		List<MobEffectInstance> now = info == null || wanted.effects() == Effects.OFF ? List.of() : info.effects();
 		effects.keySet().removeIf(e -> now.stream().noneMatch(n -> n.is(e)));
 		for (MobEffectInstance effect : now) {
 			var shown = effects.computeIfAbsent(effect.getEffect(), e -> new Shown());
@@ -99,6 +103,8 @@ final class Vitals {
 			shown.left = effect.getDuration();
 			shown.age++;
 			shown.clock = step(shown.clock, !effect.isInfiniteDuration() && (shown.age < CLOCK_TICKS || shown.left < LAST_TICKS));
+			boolean matters = shown.age < CLOCK_TICKS || !effect.isInfiniteDuration() && shown.left < LAST_TICKS;
+			shown.in = wanted.effects() == Effects.ALWAYS ? FADE : step(shown.in, matters);
 		}
 	}
 
@@ -119,7 +125,7 @@ final class Vitals {
 	}
 
 	boolean nothing() {
-		return heartsIn + foodIn + airIn == 0 && effects.isEmpty();
+		return heartsIn + foodIn + airIn == 0 && effects.values().stream().allMatch(e -> e.in == 0);
 	}
 
 	/** From the top down, beside the player: from {@code edge} to the right, or to the left. */
@@ -143,18 +149,19 @@ final class Vitals {
 		var font = Minecraft.getInstance().font;
 		for (MobEffectInstance effect : info.effects()) {
 			var shown = effects.get(effect.getEffect());
-			if (shown == null) {
+			if (shown == null || shown.in == 0) {
 				continue;
 			}
 			// Small as long as there is no more to say than that it lasts.
 			double clock = part(shown.clock);
+			double there = part(shown.in);
 			int size = 9 + (int) Math.round(3 * clock);
-			graphics.blitSprite(RenderPipelines.GUI_TEXTURED, Hud.getMobEffectSprite(effect.getEffect()), right ? edge : edge - size, (int) y, size, size, white((0.75 + 0.25 * clock) * alpha));
-			if (clock * alpha > 0.05) {
+			graphics.blitSprite(RenderPipelines.GUI_TEXTURED, Hud.getMobEffectSprite(effect.getEffect()), right ? edge : edge - size, (int) y, size, size, white((0.75 + 0.25 * clock) * there * alpha));
+			if (clock * there * alpha > 0.05) {
 				String time = time(effect.getDuration());
-				graphics.text(font, time, right ? edge + 15 : edge - 15 - font.width(time), (int) y + 2, white(clock * alpha));
+				graphics.text(font, time, right ? edge + 15 : edge - 15 - font.width(time), (int) y + 2, white(clock * there * alpha));
 			}
-			y += size + 2;
+			y += (size + 2) * there;
 		}
 	}
 

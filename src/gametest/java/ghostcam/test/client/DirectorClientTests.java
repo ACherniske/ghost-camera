@@ -1,12 +1,5 @@
 package ghostcam.test.client;
 
-import ghostcam.net.TargetInfoPayload;
-import java.util.Collections;
-import net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking;
-import net.minecraft.world.item.ItemStack;
-import net.minecraft.world.item.Items;
-import static ghostcam.test.client.ClientTestKit.check;
-
 import com.mojang.authlib.GameProfile;
 import com.mojang.blaze3d.platform.InputConstants;
 import ghostcam.client.camera.CameraFile;
@@ -17,13 +10,16 @@ import ghostcam.client.director.Finish;
 import ghostcam.client.ui.PlayerInfo;
 import ghostcam.core.camera.CameraPose;
 import ghostcam.core.camera.ClientSettings;
+import ghostcam.core.camera.ClientSettings.Toggle;
 import ghostcam.core.camera.FollowMode;
 import ghostcam.core.director.Framing;
 import ghostcam.core.director.Shot;
 import ghostcam.core.geom.Pos;
 import ghostcam.core.zone.Camera;
 import ghostcam.core.zone.CameraKind;
+import ghostcam.net.TargetInfoPayload;
 import io.netty.channel.embedded.EmbeddedChannel;
+import java.util.Collections;
 import java.util.EnumSet;
 import java.util.HashSet;
 import java.util.List;
@@ -38,10 +34,11 @@ import java.util.random.RandomGenerator;
 import net.fabricmc.fabric.api.client.gametest.v1.FabricClientGameTest;
 import net.fabricmc.fabric.api.client.gametest.v1.context.ClientGameTestContext;
 import net.fabricmc.fabric.api.client.gametest.v1.context.TestSingleplayerContext;
+import net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking;
 import net.minecraft.client.Minecraft;
 import net.minecraft.core.BlockPos;
-import net.minecraft.network.chat.Component;
 import net.minecraft.network.Connection;
+import net.minecraft.network.chat.Component;
 import net.minecraft.network.protocol.PacketFlow;
 import net.minecraft.network.protocol.game.ServerboundPlayerLoadedPacket;
 import net.minecraft.resources.Identifier;
@@ -51,11 +48,14 @@ import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.Mob;
 import net.minecraft.world.entity.item.ItemEntity;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
 import net.minecraft.world.level.ClipContext;
 import net.minecraft.world.level.GameType;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.phys.HitResult;
 import net.minecraft.world.phys.Vec3;
+import static ghostcam.test.client.ClientTestKit.check;
 
 /** The camera that films by itself. */
 public class DirectorClientTests implements FabricClientGameTest {
@@ -459,7 +459,7 @@ public class DirectorClientTests implements FabricClientGameTest {
 			context.waitTicks(2);
 		}
 		press(InputConstants.KEY_I);
-		check(!context.computeOnClient(mc -> AutoDirector.get().avoidsEyes()), "allowed again");
+		check(!context.computeOnClient(mc -> !SettingsFile.get().settings().shot(Shot.Kind.FIRST_PERSON)), "allowed again");
 	}
 
 	/** Pixels, as the light of the game is computed on the graphics card. */
@@ -511,7 +511,7 @@ public class DirectorClientTests implements FabricClientGameTest {
 			context.waitTicks(20);
 			check(subject().equals("bob"), "goes on to bob, was " + subject());
 		} finally {
-			settings(s -> s.withFollowAction(false));
+			settings(s -> s.with(Toggle.FOLLOW_ACTION, false));
 		}
 	}
 
@@ -551,7 +551,7 @@ public class DirectorClientTests implements FabricClientGameTest {
 		join("alice", start.add(0, 0, 8));
 		join("bob", start.add(12, 0, 8));
 		join("carol", start.add(30, 0, 8));
-		settings(s -> s.withFollowAction(true));
+		settings(s -> s.with(Toggle.FOLLOW_ACTION, true));
 		try {
 			film("alice");
 			summon("ravager", "Beast", start.add(30, 0, 14), 180);
@@ -560,7 +560,7 @@ public class DirectorClientTests implements FabricClientGameTest {
 			waitUntil(mc -> AutoDirector.get().subject().filter(e -> !e.getName().getString().equals("alice")).isPresent(), "somebody else's film begins");
 			check(subject().equals("carol"), "carol is hunted, was " + subject());
 		} finally {
-			settings(s -> s.withFollowAction(false));
+			settings(s -> s.with(Toggle.FOLLOW_ACTION, false));
 		}
 	}
 
@@ -797,7 +797,7 @@ public class DirectorClientTests implements FabricClientGameTest {
 	}
 
 	private void looksBack() {
-		settings(s -> s.withLook(ClientSettings.Look.NATURAL).withCinemaBars(false));
+		settings(s -> s.withLook(ClientSettings.Look.NATURAL).with(Toggle.CINEMA_BARS, false));
 		reset();
 	}
 
@@ -813,7 +813,7 @@ public class DirectorClientTests implements FabricClientGameTest {
 		context.waitTicks(3);
 		check(applied("natural"), "the natural look");
 		for (var look : List.of(ClientSettings.Look.WARM, ClientSettings.Look.COLD, ClientSettings.Look.NOIR)) {
-			settings(s -> s.withLook(look).withCinemaBars(true));
+			settings(s -> s.withLook(look).with(Toggle.CINEMA_BARS, true));
 			context.waitTicks(15);
 			check(applied(look.name().toLowerCase(Locale.ROOT)), "the look " + look);
 			check(!applied("natural"), "and no other");

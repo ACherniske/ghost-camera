@@ -186,6 +186,40 @@ class SavedCamerasTest {
 	}
 
 	@Test
+	void replacingKeepsNumberAndName() {
+		var cameras = new SavedCameras();
+		add(cameras, "a");
+		add(cameras, "b");
+		var pose = new CameraPose(new Pos(1, 2, 3), 4, 5);
+		cameras.replace(2, "minecraft:the_nether", pose, 50.0, CameraKind.LOOK_AT_TARGET);
+		cameras.replace(7, OVERWORLD, pose, null, CameraKind.FIXED);
+		assertEquals(List.of(1, 2), numbers(cameras));
+		assertEquals(POSE.pos(), cameras.get(1).orElseThrow().camera().pos());
+		var changed = cameras.get(2).orElseThrow();
+		assertEquals("minecraft:the_nether", changed.dimension());
+		assertEquals("b", changed.camera().name());
+		assertEquals(pose.pos(), changed.camera().pos());
+		assertEquals(50.0, changed.camera().fov());
+		assertEquals(CameraKind.LOOK_AT_TARGET, changed.camera().kind());
+	}
+
+	@Test
+	void movingToAUsedNumberSwaps() {
+		var cameras = new SavedCameras();
+		add(cameras, "a");
+		add(cameras, "b");
+		cameras.move(1, 2);
+		assertEquals("b", cameras.get(1).orElseThrow().camera().name());
+		assertEquals("a", cameras.get(2).orElseThrow().camera().name());
+		assertEquals(2, cameras.get(2).orElseThrow().number());
+		cameras.move(2, 9);
+		assertEquals(List.of(1, 9), numbers(cameras));
+		cameras.move(1, 10);
+		cameras.move(5, 6);
+		assertEquals(List.of(1, 9), numbers(cameras));
+	}
+
+	@Test
 	void firstInAZoneHasTheLowestNumber() {
 		var cameras = new SavedCameras();
 		var in = new CameraPose(new Pos(5, 5, 5), 0, 0);

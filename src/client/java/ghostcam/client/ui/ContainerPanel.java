@@ -71,6 +71,14 @@ final class ContainerPanel {
 		return new ContainerPanel(graphics, open, PanelLook.valueOf(panel.name())).measure().reach();
 	}
 
+	/** Around the middle, without a note. */
+	static void example(GuiGraphicsExtractor graphics, OpenContainer open, ClientSettings.Panel style) {
+		var panel = new ContainerPanel(graphics, open, PanelLook.valueOf(style.name()));
+		var size = panel.measure();
+		graphics.pose().translate(-size.width / 2, -size.height / 2);
+		panel.inside(size);
+	}
+
 	private record Size(PanelLayout layout, int width, int height, int border, int noteTop, float scale) {
 		private double reach() {
 			return (width + border) * scale + MARGIN;
@@ -99,7 +107,6 @@ final class ContainerPanel {
 	private void extract(boolean left, double in) {
 		boolean book = book();
 		var size = measure();
-		var layout = size.layout;
 		int width = size.width;
 		int height = size.height;
 		int border = size.border;
@@ -120,19 +127,25 @@ final class ContainerPanel {
 			look.book(graphics);
 			page();
 		} else {
-			look.panel(graphics, width, height, font.width(open.title()), accent());
-			text(open.title(), TITLE_X, TITLE_Y, look.ink);
-			// What is narrower than its title is in the middle.
-			pose.translate((width - layout.width()) / 2, 0);
-			layout.slots().forEach(this::slot);
-			layout.marks().forEach(this::mark);
-			pose.translate(-((width - layout.width()) / 2), 0);
+			inside(size);
 		}
 		if (note != null) {
 			pose.translate(left ? 0 : width - note.width(), noteTop);
 			note.extract(graphics, look, most, accent());
 		}
 		pose.popMatrix();
+	}
+
+	private void inside(Size size) {
+		var layout = size.layout;
+		look.panel(graphics, size.width, size.height, font.width(open.title()), accent());
+		text(open.title(), TITLE_X, TITLE_Y, look.ink);
+		// What is narrower than its title is in the middle.
+		int aside = (size.width - layout.width()) / 2;
+		graphics.pose().translate(aside, 0);
+		layout.slots().forEach(this::slot);
+		layout.marks().forEach(this::mark);
+		graphics.pose().translate(-aside, 0);
 	}
 
 	/** Softly there, except in a panel that has just opened. */

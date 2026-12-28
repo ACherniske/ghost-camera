@@ -2,7 +2,6 @@ package ghostcam.client.zone;
 
 import ghostcam.client.camera.CameraFile;
 import ghostcam.client.camera.CameraRig;
-import ghostcam.client.ui.CameraHud;
 import ghostcam.client.view.GhostView;
 import ghostcam.core.geom.Box3i;
 import ghostcam.core.view.ChunkPlanner;
@@ -16,20 +15,14 @@ import net.fabricmc.fabric.api.client.networking.v1.ClientPlayConnectionEvents;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking;
 import net.minecraft.client.Minecraft;
 import net.minecraft.core.BlockPos;
-import net.minecraft.gizmos.GizmoStyle;
-import net.minecraft.gizmos.Gizmos;
 import net.minecraft.network.chat.Component;
-import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.HitResult;
 import org.jspecify.annotations.Nullable;
 
-/** Marks a box by two corners, outlines zones, and asks the server for changes to them. */
+/** Marks a box by two corners, and asks the server for changes to them. */
 public final class ZoneEditor {
 	private static final ZoneEditor INSTANCE = new ZoneEditor();
-	private static final int MARK = 0xFFFFD040;
-	private static final int ZONE = 0xFF40C0FF;
-	private static final int AREA = 0xFF60E060;
 	private static final String OVERLAPS = "overlaps ";
 
 	private @Nullable BlockPos first;
@@ -97,12 +90,12 @@ public final class ZoneEditor {
 				ChunkPlanner.chunkCount(box));
 	}
 
-	private static String here() {
+	static String here() {
 		return Minecraft.getInstance().level.dimension().identifier().toString();
 	}
 
 	/** The zones of this dimension that the player may edit. */
-	private static List<ZoneInfo> own() {
+	public static List<ZoneInfo> editable() {
 		return GhostView.get().state().zones().stream().filter(z -> z.rights().isPresent() && z.dimension().equals(here())).toList();
 	}
 
@@ -149,27 +142,17 @@ public final class ZoneEditor {
 		return Component.translatableWithFallback("ghostcam.edit.refused." + reason.replace(' ', '_'), reason);
 	}
 
-	/** Once per game tick, which is also how long an outline lasts. */
+	/** Once per game tick. */
 	public void tick() {
-		Minecraft minecraft = Minecraft.getInstance();
-		if (minecraft.level == null || CameraHud.get().cleanView()) {
-			return;
-		}
-		boolean marking = first != null && dimension.equals(here());
-		for (ZoneInfo zone : own()) {
-			// The others too while marking, as zones may not overlap.
-			if (marking || outlined(zone.id())) {
-				zone.boxes().forEach(b -> draw(b, ZONE));
-				zone.areas().forEach(a -> a.boxes().forEach(b -> draw(b, AREA)));
-			}
-		}
-		if (marking) {
-			BlockPos to = second != null ? second : corner();
-			draw(Box3i.of(first.getX(), first.getY(), first.getZ(), to.getX(), to.getY(), to.getZ()), MARK);
-		}
+		Markers.tick(this);
 	}
 
-	private static void draw(Box3i box, int colour) {
-		Gizmos.cuboid(new AABB(box.minX(), box.minY(), box.minZ(), box.maxX() + 1, box.maxY() + 1, box.maxZ() + 1), GizmoStyle.stroke(colour));
+	/** The box so far, up to where the second corner would be. */
+	Optional<Box3i> marking() {
+		if (first == null || !dimension.equals(here())) {
+			return Optional.empty();
+		}
+		BlockPos to = second != null ? second : corner();
+		return Optional.of(Box3i.of(first.getX(), first.getY(), first.getZ(), to.getX(), to.getY(), to.getZ()));
 	}
 }

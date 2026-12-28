@@ -11,6 +11,7 @@ import java.util.Locale;
 import net.minecraft.client.Minecraft;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.Mob;
+import net.minecraft.world.entity.monster.Enemy;
 import net.minecraft.world.phys.Vec3;
 
 /** What the camera can follow: the living players and mobs the client knows, inside the zone while one is viewed. */
@@ -42,6 +43,10 @@ public final class Targets {
 		Vec3 from = rig.active() ? new Vec3(camera.x(), camera.y(), camera.z()) : minecraft.player.getEyePosition();
 		mobs.sort(Comparator.comparingDouble(m -> m.distanceToSqr(from)));
 		return mobs;
+	}
+
+	public static boolean hostile(Entity mob) {
+		return mob instanceof Enemy;
 	}
 
 	/** The name, with the type of a mob that has a name tag. */
