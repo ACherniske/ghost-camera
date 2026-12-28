@@ -85,14 +85,4 @@ final class RunDisplay {
 		pose.popMatrix();
 		bottom = Math.max(0, y + face.height);
 	}
-
-	/** Hours only if there are any. */
-	static String time(int ticks) {
-		int seconds = ticks / TICKS;
-		return seconds < 3600 ? "%d:%02d".formatted(seconds / 60, seconds % 60) : "%d:%02d:%02d".formatted(seconds / 3600, seconds / 60 % 60, seconds % 60);
-	}
-
-	static String exact(int ticks) {
-		return "%s.%02d".formatted(time(ticks), ticks % TICKS * 100 / TICKS);
-	}
 }

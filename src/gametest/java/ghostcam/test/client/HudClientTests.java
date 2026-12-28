@@ -23,6 +23,7 @@ import ghostcam.core.zone.ZoneEdit;
 import ghostcam.core.zone.ZoneEdits;
 import ghostcam.net.OwnScreenPayload;
 import ghostcam.net.TargetInfoPayload;
+import ghostcam.net.TargetRunPayload;
 import ghostcam.server.GhostSessions;
 import ghostcam.server.MenuMemory;
 import ghostcam.server.ZoneBroadcast;
@@ -176,6 +177,7 @@ public class HudClientTests implements FabricClientGameTest {
 			kit.test("findIsToldOnce", this::findIsToldOnce, this::reset);
 			kit.test("runIsTimedFromRoomToRoom", this::runIsTimedFromRoomToRoom, this::resetRooms);
 			kit.test("timerHasManyLooks", this::timerHasManyLooks, this::resetRooms);
+			kit.test("timerGrowsLittleByLittle", this::timerGrowsLittleByLittle, this::reset);
 			kit.test("signIsOfAnyWood", this::signIsOfAnyWood, this::resetRooms);
 			kit.test("deathEndsTheRun", this::deathEndsTheRun, this::resetRooms);
 			kit.test("runTimerIsUnderBossBarsAndCanBeOff", this::runTimerIsUnderBossBarsAndCanBeOff, this::resetRooms);
@@ -683,6 +685,38 @@ public class HudClientTests implements FabricClientGameTest {
 			context.takeScreenshot("timer-" + name + "-finished");
 			// Whoever is back sooner goes on with the same run.
 			context.waitTicks(RunClock.SHOWN);
+		}
+	}
+
+	/** Tells the viewer of a run that alice does not do. */
+	private void tellRun(RunClock.State state, int ticks) {
+		world.getServer().runOnServer(s -> {
+			var viewer = s.getPlayerList().getPlayers().stream().filter(p -> !p.getGameProfile().name().equals("alice")).findFirst().orElseThrow();
+			ServerPlayNetworking.send(viewer, new TargetRunPayload(s.getPlayerList().getPlayerByName("alice").getId(), state, ticks));
+		});
+	}
+
+	/** Where the right chain of the sign is, in less than half a pixel. */
+	private double chain() {
+		return context.computeOnClient(mc -> Math.round(FrameProbe.spriteAt.get("panel/chain") * 1000) / 1000.0);
+	}
+
+	private void timerGrowsLittleByLittle() {
+		followAlice();
+		for (int longer : new int[] {10 * 60 * 20, 60 * 60 * 20}) {
+			tellRun(RunClock.State.RUNNING, longer - 80);
+			context.waitTicks(60);
+			double before = chain();
+			var places = new ArrayList<Double>();
+			for (int i = 0; i < 50; i++) {
+				context.waitTick();
+				places.add(chain());
+			}
+			double after = places.getLast();
+			check(after > before, "longer, was " + before + " and then " + places);
+			check(places.stream().filter(x -> x > before && x < after).distinct().count() >= 2, "little by little from " + before + ", was " + places);
+			check(places.stream().sorted().toList().equals(places), "and never back, was " + places);
+			check(says(longer == 12000 ? "10:0\\d" : "1:00:0\\d"), "it goes on, were " + allTexts());
 		}
 	}
 
