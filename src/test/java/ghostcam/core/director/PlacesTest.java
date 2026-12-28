@@ -96,6 +96,15 @@ class PlacesTest {
 		assertNull(Places.hand(EYES, hand, 1, room(p -> corridor(p, 0.7))));
 	}
 
+	/** A row of blocks along the way hides her legs. */
+	@Test
+	void aWallAsHighAsTheHipsIsNotFilmedOver() {
+		Pos at = Places.flyBy(EYES, 0, 5, 1, room(p -> p.y() < 0 || p.x() > 0.8 && p.x() < 1.2 && p.y() < 0.95));
+		assertNotNull(at);
+		assertTrue(at.x() < 0, "from the other side, was " + at);
+		assertNull(Places.flyBy(EYES, 0, 5, 1, room(p -> p.y() < 0 || Math.abs(p.x()) > 0.8 && Math.abs(p.x()) < 1.2 && p.y() < 0.95)));
+	}
+
 	@Test
 	void whoRunsOffALedgeIsNotWaitedFor() {
 		assertNull(Places.flyBy(EYES, 0, 5, 1, room(p -> p.y() < 0 && p.z() < 4)));

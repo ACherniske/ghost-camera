@@ -27,6 +27,8 @@ public final class Places {
 
 	private static final double[] BY_HAND = {2.3, 1.8};
 	private static final double[] ABOVE_HAND = {0.7, 1.1, 0.4};
+	/** How far below the eyes the knees are: what hides them fills the lower half of a low picture. */
+	public static final double KNEES = 1.1;
 	/** How far below the eyes the shoulder is. */
 	private static final double SHOULDER = 0.35;
 
@@ -56,7 +58,8 @@ public final class Places {
 				for (double way : new double[] {side, -side}) {
 					for (double low : LOW) {
 						Pos at = way(eyes, yaw, ahead, way * beside, low);
-						if (free(eyes, at, room) && free(at, way(eyes, yaw, ahead, 0, 0), room) && free(at, past, room) && lens(at, room)) {
+						if (free(eyes, at, room) && free(at, way(eyes, yaw, ahead, 0, 0), room) && free(at, past, room) && lens(at, room)
+								&& free(at, way(eyes, yaw, ahead / 2, 0, -KNEES), room) && free(at, way(eyes, yaw, ahead, 0, -KNEES), room) && free(at, way(past, yaw, 0, 0, -KNEES), room)) {
 							return at;
 						}
 					}

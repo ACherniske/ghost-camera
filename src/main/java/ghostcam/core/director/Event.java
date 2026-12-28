@@ -8,7 +8,7 @@ public enum Event {
 	FOUND,
 	/** It has little health left. */
 	WEAK,
-	/** It opens a chest or a door, or pulls a lever. */
+	/** It opens a chest. */
 	USES,
 	/** Something has hurt it. */
 	HURT

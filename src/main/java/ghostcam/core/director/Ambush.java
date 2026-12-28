@@ -29,6 +29,7 @@ public final class Ambush {
 	static final double HEIGHT = 0.8;
 	/** Degrees from the middle of the picture at which the mob is still well inside. */
 	private static final double FRAME = 45;
+	private static final double FRAME_HIGH = 28;
 
 	/** The cosine of how far from the middle of its view the target looks at a mob, how far away, and seconds until it sees it anew. */
 	private static final double LOOKS = 0.8;
@@ -138,6 +139,7 @@ public final class Ambush {
 		double ax = eyes.x() - camera.x(), ay = eyes.y() - camera.y(), az = eyes.z() - camera.z();
 		double bx = mob.x() - camera.x(), by = mob.y() - camera.y(), bz = mob.z() - camera.z();
 		double lengths = Math.sqrt((ax * ax + ay * ay + az * az) * (bx * bx + by * by + bz * bz));
-		return lengths > 0 && (ax * bx + ay * by + az * bz) / lengths >= Math.cos(Math.toRadians(FRAME));
+		double higher = Math.toDegrees(Math.atan2(by, Math.hypot(bx, bz)) - Math.atan2(ay, Math.hypot(ax, az)));
+		return lengths > 0 && Math.abs(higher) <= FRAME_HIGH && (ax * bx + ay * by + az * bz) / lengths >= Math.cos(Math.toRadians(FRAME));
 	}
 }

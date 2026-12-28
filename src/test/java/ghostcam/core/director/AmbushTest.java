@@ -89,6 +89,17 @@ class AmbushTest {
 		assertFalse(Ambush.framed(Ambush.camera(eyes, Ambush.yaw(eyes, mob, 90), 3.5), eyes, mob));
 	}
 
+	/** The picture is not as high as it is wide. */
+	@Test
+	void aMobFarAboveOrBelowIsNotInThePicture() {
+		var eyes = new Pos(0, 65, 0);
+		for (double y : new double[] {70, 58}) {
+			var mob = new Pos(0, y, 5);
+			assertFalse(Ambush.framed(Ambush.camera(eyes, Ambush.yaw(eyes, mob, 25), 3.5), eyes, mob), "at " + y);
+		}
+		assertTrue(Ambush.framed(Ambush.camera(eyes, 25, 3.5), eyes, new Pos(0, 66.5, 8)));
+	}
+
 	@Test
 	void aMobIsSpottedOnceAndAnewAfterAWhile() {
 		Ambush ambush = new Ambush();
