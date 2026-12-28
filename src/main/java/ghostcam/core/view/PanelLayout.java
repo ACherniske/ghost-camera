@@ -22,8 +22,8 @@ public record PanelLayout(int width, int height, List<Slot> slots, List<Mark> ma
 	private static final int ARROW_WIDTH = 22;
 	private static final int ARROW_HEIGHT = 15;
 	private static final int LINE = 9;
-	/** For most enchantments with their level. */
-	private static final int OFFER_WIDTH = 146;
+	/** Enough for Projectile Protection IV. */
+	private static final int OFFER_WIDTH = 160;
 	/** What Minecraft's book has room for. */
 	private static final int PAGE_WIDTH = 114;
 	private static final int PAGE_LINES = 14;

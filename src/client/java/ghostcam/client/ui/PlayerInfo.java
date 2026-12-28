@@ -10,7 +10,6 @@ import ghostcam.core.director.Alarm;
 import ghostcam.core.geom.Pos;
 import ghostcam.net.TargetInfoPayload;
 import ghostcam.net.TargetNewsPayload;
-import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -54,12 +53,6 @@ public final class PlayerInfo {
 
 	private static final int WHITE = 0xFFFFFF;
 	private static final int RED = 0xB01010;
-	private static final int PANEL = 0xB0101014;
-	private static final int SLOT = 0x30FFFFFF;
-	private static final int CELL = 18;
-	private static final int COLUMNS = 9;
-	private static final int PADDING = 7;
-	private static final int MOST_ROWS = 6;
 
 	private @Nullable TargetInfoPayload info;
 	private @Nullable UUID shownFor;
@@ -232,7 +225,7 @@ public final class PlayerInfo {
 				besidePlayer(graphics, player, partialTick);
 			}
 			if (containerIn > 0 && container != null) {
-				container(graphics, container, smooth((containerIn + (info != null && info.container().isPresent() ? partialTick : -partialTick)) / FADE));
+				ContainerPanel.extract(graphics, container, SettingsFile.get().settings().panel(), smooth((containerIn + (info != null && info.container().isPresent() ? partialTick : -partialTick)) / FADE));
 			}
 		});
 		if (captionTicks > 0 && caption != null) {
@@ -364,30 +357,6 @@ public final class PlayerInfo {
 		if (!stack.isEmpty()) {
 			graphics.fakeItem(stack, x, y);
 			graphics.itemDecorations(Minecraft.getInstance().font, stack, x, y);
-		}
-	}
-
-	/** Slides in from the right. {@code in} is how far, from 0 to 1. */
-	private static void container(GuiGraphicsExtractor graphics, TargetInfoPayload.OpenContainer open, double in) {
-		var font = Minecraft.getInstance().font;
-		List<ItemStack> items = new ArrayList<>(open.items());
-		int columns = Math.clamp(items.size(), 1, COLUMNS);
-		int rows = Math.min(MOST_ROWS, (items.size() + columns - 1) / columns);
-		int width = Math.max(columns * CELL, font.width(open.title())) + 2 * PADDING;
-		int height = rows * CELL + 2 * PADDING + 12;
-		int left = graphics.guiWidth() - (int) Math.round((width + 10) * in);
-		int top = (graphics.guiHeight() - height) / 2;
-		graphics.fill(left, top, left + width, top + height, PANEL);
-		graphics.text(font, open.title(), left + PADDING, top + PADDING, argb(1, WHITE));
-		for (int i = 0; i < Math.min(items.size(), rows * columns); i++) {
-			int x = left + PADDING + i % columns * CELL;
-			int y = top + PADDING + 12 + i / columns * CELL;
-			graphics.fill(x, y, x + CELL - 1, y + CELL - 1, SLOT);
-			item(graphics, items.get(i), x, y);
-		}
-		if (!open.carried().isEmpty()) {
-			// Nobody tells the server where the mouse is.
-			item(graphics, open.carried(), left + width - PADDING - 16, top + height + 3);
 		}
 	}
 }

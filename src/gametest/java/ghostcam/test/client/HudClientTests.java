@@ -9,6 +9,7 @@ import ghostcam.client.camera.Keys;
 import ghostcam.client.camera.SettingsFile;
 import ghostcam.client.view.GhostView;
 import ghostcam.core.camera.CameraPose;
+import ghostcam.core.camera.ClientSettings;
 import ghostcam.core.camera.FollowMode;
 import ghostcam.core.geom.Box3i;
 import ghostcam.core.geom.Pos;
@@ -20,9 +21,11 @@ import ghostcam.server.ZoneBroadcast;
 import ghostcam.server.ZoneStore;
 import io.netty.channel.embedded.EmbeddedChannel;
 import java.util.List;
+import java.util.Locale;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
+import java.util.function.Consumer;
 import java.util.function.Predicate;
 import net.fabricmc.fabric.api.client.gametest.v1.FabricClientGameTest;
 import net.fabricmc.fabric.api.client.gametest.v1.context.ClientGameTestContext;
@@ -31,21 +34,46 @@ import net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking;
 import net.minecraft.client.KeyMapping;
 import net.minecraft.client.Minecraft;
 import net.minecraft.core.SectionPos;
+import net.minecraft.core.component.DataComponents;
+import net.minecraft.core.registries.Registries;
 import net.minecraft.network.Connection;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.protocol.PacketFlow;
 import net.minecraft.network.protocol.game.ServerboundPlayerLoadedPacket;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.server.network.CommonListenerCookie;
+import net.minecraft.server.network.Filterable;
 import net.minecraft.world.SimpleContainer;
 import net.minecraft.world.SimpleMenuProvider;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.animal.pig.Pig;
+import net.minecraft.world.entity.player.Inventory;
+import net.minecraft.world.inventory.AbstractContainerMenu;
+import net.minecraft.world.inventory.AnvilMenu;
+import net.minecraft.world.inventory.BrewingStandMenu;
+import net.minecraft.world.inventory.CartographyTableMenu;
 import net.minecraft.world.inventory.ChestMenu;
+import net.minecraft.world.inventory.ContainerLevelAccess;
+import net.minecraft.world.inventory.CraftingMenu;
+import net.minecraft.world.inventory.EnchantmentMenu;
+import net.minecraft.world.inventory.FurnaceMenu;
+import net.minecraft.world.inventory.GrindstoneMenu;
+import net.minecraft.world.inventory.LecternMenu;
+import net.minecraft.world.inventory.LoomMenu;
+import net.minecraft.world.inventory.SimpleContainerData;
+import net.minecraft.world.inventory.SmithingMenu;
+import net.minecraft.world.inventory.StonecutterMenu;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
+import net.minecraft.world.item.alchemy.PotionContents;
+import net.minecraft.world.item.alchemy.Potions;
+import net.minecraft.world.item.component.WrittenBookContent;
+import net.minecraft.world.item.enchantment.Enchantments;
 import net.minecraft.world.level.GameType;
+import net.minecraft.world.level.ItemLike;
 import net.minecraft.world.level.Level;
+import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.phys.Vec3;
 
 /** What the camera's own HUD says, read from the drawn frame. */
@@ -91,6 +119,9 @@ public class HudClientTests implements FabricClientGameTest {
 			kit.test("freecamShowsOnlyTheMode", this::freecamShowsOnlyTheMode, this::reset);
 			kit.test("whatAPlayerSuffersFromIsShown", this::whatAPlayerSuffersFromIsShown, this::reset);
 			kit.test("openChestIsShown", this::openChestIsShown, this::reset);
+			kit.test("everyWorkstationIsShown", this::everyWorkstationIsShown, this::reset);
+			kit.test("offersSayTheirLevel", this::offersSayTheirLevel, this::reset);
+			kit.test("lecternPageIsShown", this::lecternPageIsShown, this::reset);
 			kit.test("containerWithoutSlotsIsNoProblem", this::containerWithoutSlotsIsNoProblem, this::reset);
 			kit.test("manyHeartsAreCounted", this::manyHeartsAreCounted, this::reset);
 			kit.test("newsIsACaption", this::newsIsACaption, this::reset);
@@ -121,7 +152,7 @@ public class HudClientTests implements FabricClientGameTest {
 				rig.nextMode();
 			}
 			rig.turnOff();
-			SettingsFile.get().set(SettingsFile.get().settings().withPlayerInfo(true));
+			SettingsFile.get().set(SettingsFile.get().settings().withPlayerInfo(true).withPanel(ClientSettings.Panel.PARCHMENT));
 		});
 		world.getServer().runOnServer(s -> {
 			for (ServerPlayer player : List.copyOf(s.getPlayerList().getPlayers())) {
@@ -270,6 +301,136 @@ public class HudClientTests implements FabricClientGameTest {
 		context.waitTicks(14);
 		context.waitTicks(2);
 		check(!allTexts().contains("Loot"), "closed, was " + allTexts());
+	}
+
+	/** In every style: these texts are in the picture, and here is the picture. */
+	private void checkPanel(String name, String... expected) {
+		for (var panel : ClientSettings.Panel.values()) {
+			context.runOnClient(mc -> SettingsFile.get().set(SettingsFile.get().settings().withPanel(panel)));
+			context.waitTicks(2);
+			waitUntil(mc -> FrameProbe.allTexts.containsAll(List.of(expected)), name + " as " + panel + " with " + List.of(expected) + ", all were " + allTexts());
+			context.takeScreenshot("panel-" + name + "-" + panel.name().toLowerCase(Locale.ROOT));
+		}
+	}
+
+	/** Alice opens it, with a real block at her feet, as its menu closes without one. */
+	private void open(Block block, String title, Station station, Consumer<AbstractContainerMenu> fill) {
+		world.getServer().runOnServer(s -> {
+			var alice = s.getPlayerList().getPlayerByName("alice");
+			var at = alice.blockPosition().east();
+			alice.level().setBlockAndUpdate(at.below(), Blocks.STONE.defaultBlockState());
+			alice.level().setBlockAndUpdate(at, block.defaultBlockState());
+			alice.openMenu(new SimpleMenuProvider((id, inventory, p) -> station.menu(id, inventory, ContainerLevelAccess.create(alice.level(), at)), Component.literal(title)));
+			fill.accept(alice.containerMenu);
+		});
+		waitUntil(mc -> FrameProbe.allTexts.contains(title), title);
+		context.waitTicks(12);
+	}
+
+	private interface Station {
+		AbstractContainerMenu menu(int id, Inventory inventory, ContainerLevelAccess at);
+	}
+
+	private static void put(AbstractContainerMenu menu, ItemLike... items) {
+		for (int i = 0; i < items.length; i++) {
+			if (items[i] != Items.AIR) {
+				menu.getSlot(i).set(new ItemStack(items[i]));
+			}
+		}
+	}
+
+	private static SimpleContainerData numbers(int... numbers) {
+		var data = new SimpleContainerData(numbers.length);
+		for (int i = 0; i < numbers.length; i++) {
+			data.set(i, numbers[i]);
+		}
+		return data;
+	}
+
+	private void everyWorkstationIsShown() {
+		followAlice();
+		command("experience set alice 30 levels");
+		open(Blocks.CRAFTING_TABLE, "Crafting", CraftingMenu::new, m -> {
+			put(m, Items.AIR, Items.IRON_INGOT, Items.IRON_INGOT, Items.IRON_INGOT, Items.AIR, Items.STICK, Items.AIR, Items.AIR, Items.STICK);
+		});
+		checkPanel("crafting", "Crafting");
+		open(Blocks.FURNACE, "Furnace", (id, inventory, at) -> new FurnaceMenu(id, inventory, new SimpleContainer(new ItemStack(Items.RAW_IRON, 12), new ItemStack(Items.COAL, 5), new ItemStack(Items.IRON_INGOT, 4)),
+				numbers(1000, 1600, 120, 200)), m -> { });
+		checkPanel("furnace", "Furnace", "12", "5", "4");
+		open(Blocks.BREWING_STAND, "Brewing Stand", (id, inventory, at) -> new BrewingStandMenu(id, inventory,
+				new SimpleContainer(PotionContents.createItemStack(Items.POTION, Potions.WATER), PotionContents.createItemStack(Items.POTION, Potions.SWIFTNESS), ItemStack.EMPTY, new ItemStack(Items.NETHER_WART, 3), new ItemStack(Items.BLAZE_POWDER, 7)),
+				numbers(150, 12, 400, 20)), m -> { });
+		checkPanel("brewing", "Brewing Stand", "3", "7");
+		open(Blocks.ANVIL, "Anvil", AnvilMenu::new, m -> {
+			var worn = new ItemStack(Items.DIAMOND_SWORD);
+			worn.setDamageValue(1000);
+			m.getSlot(0).set(worn);
+			m.getSlot(1).set(new ItemStack(Items.DIAMOND, 2));
+		});
+		checkPanel("anvil", "Anvil", "Enchantment Cost: 2");
+		open(Blocks.SMITHING_TABLE, "Smithing", SmithingMenu::new, m -> put(m, Items.NETHERITE_UPGRADE_SMITHING_TEMPLATE, Items.DIAMOND_CHESTPLATE, Items.NETHERITE_INGOT));
+		checkPanel("smithing", "Smithing");
+		open(Blocks.GRINDSTONE, "Grindstone", GrindstoneMenu::new, m -> put(m, Items.IRON_SWORD, Items.IRON_SWORD));
+		checkPanel("grindstone", "Grindstone");
+		open(Blocks.STONECUTTER, "Stonecutter", StonecutterMenu::new, m -> {
+			put(m, Items.STONE);
+			m.clickMenuButton(null, 1);
+		});
+		checkPanel("stonecutter", "Stonecutter");
+		open(Blocks.LOOM, "Loom", LoomMenu::new, m -> put(m, Items.BANNER.black(), Items.DYE.white(), Items.SKULL_BANNER_PATTERN));
+		checkPanel("loom", "Loom");
+		open(Blocks.CARTOGRAPHY_TABLE, "Cartography Table", CartographyTableMenu::new, m -> put(m, Items.FILLED_MAP, Items.PAPER));
+		checkPanel("cartography", "Cartography Table");
+		open(Blocks.BARREL, "Barrel", (id, inventory, at) -> ChestMenu.sixRows(id, inventory), m -> {
+			m.getSlot(2).set(new ItemStack(Items.BREAD, 9));
+			m.getSlot(30).set(new ItemStack(Items.LANTERN, 3));
+			m.getSlot(53).set(new ItemStack(Items.ARROW, 41));
+			m.setCarried(new ItemStack(Items.EMERALD, 6));
+		});
+		checkPanel("barrel", "Barrel", "9", "3", "41", "6");
+	}
+
+	/** A name may be too long, the level is always there. */
+	private void offersSayTheirLevel() {
+		followAlice();
+		open(Blocks.ENCHANTING_TABLE, "Enchanting", EnchantmentMenu::new, m -> {
+			put(m, Items.DIAMOND_SWORD);
+			m.getSlot(1).set(new ItemStack(Items.LAPIS_LAZULI, 9));
+			var menu = (EnchantmentMenu) m;
+			var ids = world.getServer().computeOnServer(s -> s.registryAccess().lookupOrThrow(Registries.ENCHANTMENT).asHolderIdMap());
+			var all = List.of(Enchantments.UNBREAKING, Enchantments.PROJECTILE_PROTECTION, Enchantments.INFINITY);
+			for (int i = 0; i < 3; i++) {
+				var wanted = all.get(i);
+				menu.costs[i] = List.of(6, 15, 30).get(i);
+				for (int id = 0; id < ids.size(); id++) {
+					if (ids.byId(id).is(wanted)) {
+						menu.enchantClue[i] = id;
+					}
+				}
+				menu.levelClue[i] = List.of(3, 4, 1).get(i);
+			}
+		});
+		checkPanel("enchanting", "Enchanting", "Unbreaking III", "Projectile Protection IV", "Infinity", "6", "15", "30", "9");
+		world.getServer().runOnServer(s -> ((EnchantmentMenu) s.getPlayerList().getPlayerByName("alice").containerMenu).levelClue[1] = 8);
+		waitUntil(mc -> FrameProbe.allTexts.stream().anyMatch(t -> t.startsWith("Projectile Prot") && t.endsWith("... VIII")), "a name that is too long, with its level, all were " + allTexts());
+	}
+
+	private void lecternPageIsShown() {
+		followAlice();
+		var book = new ItemStack(Items.WRITTEN_BOOK);
+		book.set(DataComponents.WRITTEN_BOOK_CONTENT, new WrittenBookContent(Filterable.passThrough("Rules"), "Tango", 0,
+				List.of(Filterable.<Component>passThrough(Component.literal("The Dungeon Rules\n\n1. Move quietly.\n2. Watch your clank.\n3. Grab the artifact and get out alive.\n\nThe ravagers do not forgive a mistake.")),
+						Filterable.<Component>passThrough(Component.literal("Good luck."))), true));
+		var lectern = new SimpleContainer(book);
+		world.getServer().runOnServer(s -> s.getPlayerList().getPlayerByName("alice").openMenu(new SimpleMenuProvider((id, inventory, p) -> new LecternMenu(id, lectern, new SimpleContainerData(1)), Component.literal("Lectern"))));
+		waitUntil(mc -> FrameProbe.allTexts.contains("1. Move quietly."), "the page");
+		context.waitTicks(12);
+		checkPanel("lectern", "The Dungeon Rules", "2. Watch your clank.", "Page 1 of 2");
+		world.getServer().runOnServer(s -> s.getPlayerList().getPlayerByName("alice").containerMenu.clickMenuButton(s.getPlayerList().getPlayerByName("alice"), LecternMenu.BUTTON_NEXT_PAGE));
+		waitUntil(mc -> FrameProbe.allTexts.containsAll(List.of("Good luck.", "Page 2 of 2")) && !FrameProbe.allTexts.contains("1. Move quietly."), "the next page");
+		world.getServer().runOnServer(s -> lectern.setItem(0, ItemStack.EMPTY));
+		context.waitTicks(4);
+		check(!allTexts().contains("Good luck."), "no page without a book, was " + allTexts());
 	}
 
 	private void containerWithoutSlotsIsNoProblem() {
