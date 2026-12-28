@@ -5,6 +5,7 @@ import static ghostcam.test.client.ClientTestKit.check;
 import ghostcam.client.body.BodyGuard;
 import ghostcam.client.camera.CameraRig;
 import ghostcam.client.view.GhostView;
+import ghostcam.client.view.Replay;
 import ghostcam.core.camera.CameraPose;
 import ghostcam.core.camera.ViewState;
 import ghostcam.core.geom.Box3i;
@@ -70,6 +71,7 @@ public class ViewClientTests implements FabricClientGameTest {
 			kit.test("cameraMayLeaveNearTheBody", this::cameraMayLeaveNearTheBody, this::reset);
 			kit.test("jumpToAnotherZoneIsNotPulledBack", this::jumpToAnotherZoneIsNotPulledBack, this::reset);
 			kit.test("limitUsesTheServersDistance", this::limitUsesTheServersDistance, this::reset);
+			kit.test("inAReplayNobodyIsAsked", this::inAReplayNobodyIsAsked, this::reset);
 			kit.test("cameraOffBringsTheBodysViewBack", this::cameraOffBringsTheBodysViewBack, this::reset);
 			kit.test("emptyZoneKeepsBodyHeld", this::emptyZoneKeepsBodyHeld, this::reset);
 			kit.test("midAirBodyWaitsForTheGround", this::midAirBodyWaitsForTheGround, this::reset);
@@ -168,6 +170,26 @@ public class ViewClientTests implements FabricClientGameTest {
 		cameraTo(camera);
 		waitForView(zone);
 		waitUntil(mc -> hasChunkAt(mc, camera), "chunks of " + zone);
+	}
+
+	/** The viewer goes along instead, as only what is around it is played. */
+	private void inAReplayNobodyIsAsked() {
+		command("gamemode spectator @a");
+		context.waitFor(mc -> mc.player.isSpectator());
+		context.runOnClient(mc -> Replay.setPlayingForTest(true));
+		try {
+			Vec3 at = far.add(0, 5, 0);
+			var reason = endReason();
+			cameraTo(at);
+			waitUntil(mc -> mc.level.getBlockState(BlockPos.containing(far)).is(Blocks.GOLD_BLOCK), "what is there");
+			check(!isViewing("far") && endReason().equals(reason), "no view, and no refusal");
+			check(world.getServer().computeOnServer(s -> s.getPlayerList().getPlayers().getFirst().getEyePosition()).distanceTo(at) < 0.1, "the viewer at the camera");
+			Pos there = pos(at);
+			Pos outside = new Pos(there.x() + 60, there.y(), there.z());
+			check(context.computeOnClient(mc -> GhostView.get().shows(there, outside) && GhostView.get().sameSurroundings(there, outside) && GhostView.get().covers(outside)), "no edge");
+		} finally {
+			context.runOnClient(mc -> Replay.setPlayingForTest(false));
+		}
 	}
 
 	private void viewFar() {

@@ -4,6 +4,7 @@ import ghostcam.core.geom.Box3i;
 import ghostcam.core.zone.Access;
 import ghostcam.core.zone.Zone;
 import ghostcam.core.zone.ZoneInfo;
+import ghostcam.net.ViewGrantedPayload;
 import ghostcam.net.ZoneListPayload;
 import ghostcam.server.GhostSessions;
 import ghostcam.server.ZoneStore;
@@ -16,10 +17,12 @@ import java.util.List;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
+import java.util.stream.IntStream;
 import net.fabricmc.fabric.api.gametest.v1.GameTest;
 import net.fabricmc.loader.api.FabricLoader;
 import net.minecraft.core.BlockPos;
 import net.minecraft.gametest.framework.GameTestHelper;
+import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.phys.Vec3;
 
@@ -76,6 +79,26 @@ public class ZoneInfoGameTests {
 		helper.assertValueEqual(told(player, zone.id()),
 				Optional.of(new ZoneInfo(zone.id(), zone.name(), zone.dimension(), zone.boxes())), "zone told on join");
 		helper.succeed();
+	}
+
+	/** For a recording that began after the player joined. */
+	@GameTest
+	public void viewBringsTheZonesAgain(GameTestHelper helper) {
+		GhostSessions sessions = GhostTestKit.sessions(helper);
+		Zone zone = GhostTestKit.zone(helper, box(helper, 0), new Access.Everyone());
+		ServerPlayer player = player(helper);
+		Vec3 camera = Vec3.atCenterOf(helper.absolutePos(BlockPos.ZERO).above(ZONE_Y + 1));
+		GhostTestKit.submit(sessions, player, camera.x, camera.y, camera.z, true);
+		helper.startSequence()
+				.thenIdle(1)
+				.thenExecute(() -> {
+					// Other tests change their zones too, and everyone is told.
+					var sent = RecordingSink.INSTANCE.sentTo(player, CustomPacketPayload.class);
+					int granted = IntStream.range(0, sent.size()).filter(i -> sent.get(i) instanceof ViewGrantedPayload).findFirst().orElse(0);
+					helper.assertTrue(granted > 0, "granted");
+					helper.assertTrue(sent.get(granted - 1) instanceof ZoneListPayload list && list.zones().stream().anyMatch(z -> z.id().equals(zone.id())), "the zones right before");
+				})
+				.thenSucceed();
 	}
 
 	@GameTest

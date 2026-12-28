@@ -23,6 +23,7 @@ import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.stream.Stream;
+import net.fabricmc.fabric.api.client.networking.v1.ClientPlayConnectionEvents;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking;
 import net.minecraft.client.DeltaTracker;
 import net.minecraft.client.Minecraft;
@@ -49,7 +50,8 @@ import org.jspecify.annotations.Nullable;
  * chest, workstation or inventory, and in first person the hotbar. Hearts come from Minecraft; the rest only from a server with this mod.
  */
 public final class PlayerInfo {
-	private static final PlayerInfo INSTANCE = new PlayerInfo();
+	/** A new one for each world. */
+	private static PlayerInfo instance = new PlayerInfo();
 	private static final int TICKS = 20;
 	private static final int CAPTION_TICKS = 3 * TICKS;
 	private static final int CAPTION_TOP = 40;
@@ -104,15 +106,16 @@ public final class PlayerInfo {
 	}
 
 	public static PlayerInfo get() {
-		return INSTANCE;
+		return instance;
 	}
 
 	public static void register() {
-		ClientPlayNetworking.registerGlobalReceiver(TargetInfoPayload.TYPE, (payload, context) -> INSTANCE.receive(payload));
-		ClientPlayNetworking.registerGlobalReceiver(TargetWinPayload.TYPE, (payload, context) -> INSTANCE.toasts.add(Toggle.BIG_KILLS, "defeated", payload.defeated(), payload.weapon().isEmpty() ? new ItemStack(Items.IRON_SWORD) : payload.weapon(), Toasts.Kind.GOOD));
-		ClientPlayNetworking.registerGlobalReceiver(TargetRunPayload.TYPE, (payload, context) -> INSTANCE.run.receive(payload));
-		ClientPlayNetworking.registerGlobalReceiver(TargetAdvancementPayload.TYPE, (payload, context) -> INSTANCE.toasts.add(payload.display()));
-		ClientPlayNetworking.registerGlobalReceiver(TargetDeathPayload.TYPE, (payload, context) -> INSTANCE.moments.died(payload));
+		ClientPlayConnectionEvents.JOIN.register((handler, sender, client) -> instance = new PlayerInfo());
+		ClientPlayNetworking.registerGlobalReceiver(TargetInfoPayload.TYPE, (payload, context) -> instance.receive(payload));
+		ClientPlayNetworking.registerGlobalReceiver(TargetWinPayload.TYPE, (payload, context) -> instance.toasts.add(Toggle.BIG_KILLS, "defeated", payload.defeated(), payload.weapon().isEmpty() ? new ItemStack(Items.IRON_SWORD) : payload.weapon(), Toasts.Kind.GOOD));
+		ClientPlayNetworking.registerGlobalReceiver(TargetRunPayload.TYPE, (payload, context) -> instance.run.receive(payload));
+		ClientPlayNetworking.registerGlobalReceiver(TargetAdvancementPayload.TYPE, (payload, context) -> instance.toasts.add(payload.display()));
+		ClientPlayNetworking.registerGlobalReceiver(TargetDeathPayload.TYPE, (payload, context) -> instance.moments.died(payload));
 	}
 
 	private void receive(TargetInfoPayload next) {
