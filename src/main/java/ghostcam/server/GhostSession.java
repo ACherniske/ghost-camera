@@ -31,11 +31,16 @@ public record GhostSession(ServerPlayer player, String zoneId, ResourceKey<Level
 
 	/** What the client follows, as long as the viewer can see it anyway: alive and in the zone. */
 	public Optional<Entity> target() {
+		return targetOrBody().filter(Entity::isAlive);
+	}
+
+	/** The same, also in the moment of its death. */
+	Optional<Entity> targetOrBody() {
 		if (followed.isEmpty()) {
 			return Optional.empty();
 		}
 		Entity target = player.level().getEntity(followed.getAsInt());
-		if (target == null || target == player || !target.isAlive() || target.isSpectator()) {
+		if (target == null || target == player || target.isSpectator()) {
 			return Optional.empty();
 		}
 		Vec3 eyes = target.getEyePosition();

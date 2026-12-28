@@ -12,7 +12,8 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 class ClientSettingsTest {
-	private static final ClientSettings OTHER = new ClientSettings(25, true, 3, 8, 0.5, false, 0.5, false, true, ClientSettings.Look.NOIR, 0.2, true, ClientSettings.Panel.SIMPLE, true);
+	private static final ClientSettings OTHER = new ClientSettings(25, true, 3, 8, 0.5, false, 0.5, false, true, ClientSettings.Look.NOIR, 0.2, true, ClientSettings.Panel.SIMPLE,
+			new ClientSettings.Info(false, false, false, false, false, false, true, false, ClientSettings.HeldMap.LOWER_LEFT));
 
 	@TempDir
 	private Path folder;
@@ -38,7 +39,7 @@ class ClientSettingsTest {
 	@Test
 	void missingFileGivesDefaults() {
 		var loaded = ClientSettings.load(file);
-		assertEquals(new ClientSettings(10, false, 1.5, 5, 1.0, true, 1, true, false, ClientSettings.Look.NATURAL, 0.7, false, ClientSettings.Panel.PARCHMENT, false), loaded.settings());
+		assertEquals(new ClientSettings(10, false, 1.5, 5, 1.0, true, 1, true, false, ClientSettings.Look.NATURAL, 0.7, false, ClientSettings.Panel.PARCHMENT, ClientSettings.Info.DEFAULTS), loaded.settings());
 		assertTrue(loaded.problem().isEmpty());
 		assertTrue(loaded.mayReplace());
 	}
@@ -54,16 +55,16 @@ class ClientSettingsTest {
 
 	@Test
 	void leftOutValuesAreDefaults() throws IOException {
-		assertEquals(new ClientSettings(10, false, 1.5, 9, 1, true, 1, true, false, ClientSettings.Look.NATURAL, 0.7, false, ClientSettings.Panel.PARCHMENT, false), read("{\"followDistance\": 9}"));
+		assertEquals(new ClientSettings(10, false, 1.5, 9, 1, true, 1, true, false, ClientSettings.Look.NATURAL, 0.7, false, ClientSettings.Panel.PARCHMENT, ClientSettings.Info.DEFAULTS), read("{\"followDistance\": 9}"));
 		assertTrue(ClientSettings.load(file).problem().isEmpty());
 	}
 
 	@Test
 	void valuesOutOfRangeAreClamped() throws IOException {
-		assertEquals(new ClientSettings(100, true, 10, 32, 3, true, 1, true, false, ClientSettings.Look.NATURAL, 0.7, false, ClientSettings.Panel.PARCHMENT, false),
+		assertEquals(new ClientSettings(100, true, 10, 32, 3, true, 1, true, false, ClientSettings.Look.NATURAL, 0.7, false, ClientSettings.Panel.PARCHMENT, ClientSettings.Info.DEFAULTS),
 				read("{\"startSpeed\":1e9,\"glide\":true,\"glideSeconds\":99,\"followDistance\":99,\"smoothing\":99}"));
 		assertTrue(ClientSettings.load(file).problem().isEmpty());
-		assertEquals(new ClientSettings(1, false, 0.5, 2, 0, true, 1, true, false, ClientSettings.Look.NATURAL, 0.7, false, ClientSettings.Panel.PARCHMENT, false),
+		assertEquals(new ClientSettings(1, false, 0.5, 2, 0, true, 1, true, false, ClientSettings.Look.NATURAL, 0.7, false, ClientSettings.Panel.PARCHMENT, ClientSettings.Info.DEFAULTS),
 				read("{\"startSpeed\":-1,\"glide\":false,\"glideSeconds\":0,\"followDistance\":0,\"smoothing\":-1}"));
 	}
 
@@ -94,6 +95,18 @@ class ClientSettingsTest {
 	void brighteningIsBetweenNothingAndAll() throws IOException {
 		assertEquals(1, read("{\"brightenDark\": 7}").brightenDark());
 		assertEquals(0, read("{\"brightenDark\": -1}").brightenDark());
+	}
+
+	@Test
+	void mapPositionIsRead() throws IOException {
+		assertEquals(ClientSettings.HeldMap.UPPER_LEFT, read("{\"heldMap\": \"upper_left\"}").info().heldMap());
+		assertEquals(ClientSettings.DEFAULTS, read("{\"heldMap\": \"middle\"}"));
+		assertTrue(ClientSettings.load(file).problem().orElseThrow().contains("heldMap must be off, upper_left"));
+	}
+
+	@Test
+	void opponentIsOffUntilWanted() {
+		assertEquals(new ClientSettings.Info(true, true, true, true, true, true, false, true, ClientSettings.HeldMap.OFF), ClientSettings.DEFAULTS.info());
 	}
 
 	@Test

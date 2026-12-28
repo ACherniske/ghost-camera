@@ -45,6 +45,12 @@ abstract class ServerPlayerMixin implements MenuMemory {
 		}
 	}
 
+	@Inject(method = "die", at = @At("HEAD"))
+	private void ghostcam$tellTheEnd(DamageSource source, CallbackInfo ci) {
+		ServerPlayer player = (ServerPlayer) (Object) this;
+		GhostSessions.running(player.level().getServer()).ifPresent(s -> s.died(player));
+	}
+
 	@Inject(method = {"doCloseContainer", "die"}, at = @At("HEAD"))
 	private void ghostcam$closeInventory(CallbackInfo ci) {
 		ghostcam$inventory = false;

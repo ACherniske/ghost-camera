@@ -34,6 +34,7 @@ public final class CameraHud {
 	private static final int ALERT_ABOVE_BOTTOM = 32;
 
 	private boolean cleanView;
+	private int bottom = MARGIN;
 	private double speed;
 	private int speedTicks;
 	private @Nullable Component reason;
@@ -52,6 +53,11 @@ public final class CameraHud {
 
 	public static void register() {
 		ClientPlayNetworking.registerGlobalReceiver(BodyDamagedPayload.TYPE, (payload, context) -> INSTANCE.hurt(payload.amount(), payload.healthAfter()));
+	}
+
+	/** Below the last of the texts at the upper left. */
+	int bottom() {
+		return bottom;
 	}
 
 	/** Whether only the picture is wanted. */
@@ -111,6 +117,7 @@ public final class CameraHud {
 	/** Draws it all, at the top left except for the alert. */
 	public void extract(GuiGraphicsExtractor graphics) {
 		if (cleanView) {
+			bottom = MARGIN;
 			return;
 		}
 		CameraRig rig = CameraRig.get();
@@ -134,8 +141,9 @@ public final class CameraHud {
 			y = line(graphics, font, Component.translatable("ghostcam.hud.speed", number(speed)), y, WHITE);
 		}
 		if (reasonTicks > 0 && GhostView.get().state().endReason().isPresent()) {
-			line(graphics, font, reason, y, YELLOW);
+			y = line(graphics, font, reason, y, YELLOW);
 		}
+		bottom = y;
 		if (alertTicks > 0) {
 			int width = font.width(alert);
 			graphics.textWithBackdrop(font, alert, (graphics.guiWidth() - width) / 2, graphics.guiHeight() - ALERT_ABOVE_BOTTOM, width, RED);

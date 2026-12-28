@@ -7,6 +7,7 @@ import com.mojang.blaze3d.platform.InputConstants;
 import ghostcam.client.camera.CameraRig;
 import ghostcam.client.camera.Keys;
 import ghostcam.client.camera.SettingsFile;
+import ghostcam.client.ui.CameraHud;
 import ghostcam.client.view.GhostView;
 import ghostcam.core.camera.CameraPose;
 import ghostcam.core.camera.ClientSettings;
@@ -30,6 +31,7 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.function.Consumer;
 import java.util.function.Predicate;
+import java.util.function.UnaryOperator;
 import net.fabricmc.fabric.api.client.gametest.v1.FabricClientGameTest;
 import net.fabricmc.fabric.api.client.gametest.v1.context.ClientGameTestContext;
 import net.fabricmc.fabric.api.client.gametest.v1.context.TestSingleplayerContext;
@@ -50,14 +52,18 @@ import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.server.network.CommonListenerCookie;
 import net.minecraft.server.network.Filterable;
+import net.minecraft.world.InteractionHand;
 import net.minecraft.world.SimpleContainer;
 import net.minecraft.world.SimpleMenuProvider;
 import net.minecraft.world.effect.MobEffects;
 import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.EntityEvent;
 import net.minecraft.world.entity.EntitySpawnReason;
 import net.minecraft.world.entity.EntityTypes;
 import net.minecraft.world.entity.EquipmentSlot;
 import net.minecraft.world.entity.animal.pig.Pig;
+import net.minecraft.world.entity.item.ItemEntity;
+import net.minecraft.world.entity.monster.zombie.Zombie;
 import net.minecraft.world.entity.player.Inventory;
 import net.minecraft.world.inventory.AbstractContainerMenu;
 import net.minecraft.world.inventory.AnvilMenu;
@@ -142,6 +148,13 @@ public class HudClientTests implements FabricClientGameTest {
 			kit.test("freecamShowsOnlyTheMode", this::freecamShowsOnlyTheMode, this::reset);
 			kit.test("whatAPlayerSuffersFromIsShown", this::whatAPlayerSuffersFromIsShown, this::reset);
 			kit.test("effectsAreNotUnderThePanel", this::effectsAreNotUnderThePanel, this::reset);
+			kit.test("effectsAreCalm", this::effectsAreCalm, this::reset);
+			kit.test("airAndHungerOnlyInNeed", this::airAndHungerOnlyInNeed, this::reset);
+			kit.test("totemsAndToolsAreTold", this::totemsAndToolsAreTold, this::reset);
+			kit.test("pickupsAreCounted", this::pickupsAreCounted, this::reset);
+			kit.test("deathHasACard", this::deathHasACard, this::reset);
+			kit.test("opponentIsShownIfWanted", this::opponentIsShownIfWanted, this::reset);
+			kit.test("clicksOfTheScreenAreHeard", this::clicksOfTheScreenAreHeard, this::reset);
 			kit.test("openChestIsShown", this::openChestIsShown, this::reset);
 			kit.test("everyWorkstationIsShown", this::everyWorkstationIsShown, this::reset);
 			kit.test("offersSayTheirLevel", this::offersSayTheirLevel, this::reset);
@@ -184,7 +197,7 @@ public class HudClientTests implements FabricClientGameTest {
 				rig.nextMode();
 			}
 			rig.turnOff();
-			SettingsFile.get().set(SettingsFile.get().settings().withPlayerInfo(true).withPanel(ClientSettings.Panel.PARCHMENT));
+			SettingsFile.get().set(SettingsFile.get().settings().withPlayerInfo(true).withPanel(ClientSettings.Panel.PARCHMENT).withInfo(ClientSettings.Info.DEFAULTS));
 		});
 		world.getServer().runOnServer(s -> {
 			for (ServerPlayer player : List.copyOf(s.getPlayerList().getPlayers())) {
@@ -351,6 +364,191 @@ public class HudClientTests implements FabricClientGameTest {
 		context.waitTicks(14);
 		context.waitTicks(2);
 		check(!allTexts().contains("Loot"), "closed, was " + allTexts());
+	}
+
+	private void info(UnaryOperator<ClientSettings.Info> change) {
+		context.runOnClient(mc -> SettingsFile.get().set(SettingsFile.get().settings().withInfo(change.apply(SettingsFile.get().settings().info()))));
+	}
+
+	private boolean drawn(String sprite) {
+		return context.computeOnClient(mc -> FrameProbe.sprites.contains(sprite));
+	}
+
+	private boolean clock() {
+		return allTexts().stream().anyMatch(t -> t.matches("\\d:\\d\\d"));
+	}
+
+	private void effectsAreCalm() {
+		followAlice();
+		command("effect give alice speed 90 0");
+		context.waitTicks(20);
+		check(clock() && drawn("mob_effect/speed"), "its time at first, was " + allTexts());
+		context.waitTicks(90);
+		check(!clock() && drawn("mob_effect/speed"), "then only a sign that it lasts, was " + allTexts());
+		context.takeScreenshot("info-effects-calm");
+		command("effect give alice speed 90 1");
+		context.waitTicks(12);
+		check(clock(), "its time again when it changes");
+		command("effect clear alice");
+		command("effect give alice speed 9 0");
+		context.waitTicks(90);
+		check(clock(), "its time at the end, was " + allTexts());
+		info(i -> i.withEffects(false));
+		context.waitTicks(12);
+		check(!drawn("mob_effect/speed"), "turned off");
+	}
+
+	private void airAndHungerOnlyInNeed() {
+		followAlice();
+		check(!drawn("hud/food_full") && !drawn("hud/air"), "nothing without need");
+		wears(p -> p.getFoodData().setFoodLevel(5));
+		context.waitTicks(15);
+		check(drawn("hud/food_half") && drawn("hud/food_empty"), "hungry");
+		wears(p -> p.setAirSupply(130));
+		context.waitTicks(15);
+		check(drawn("hud/air") && drawn("hud/air_empty"), "short of air");
+		wears(p -> p.hurtServer(p.level(), p.damageSources().generic(), 3));
+		context.waitTicks(12);
+		context.takeScreenshot("info-air-and-hunger");
+		wears(p -> {
+			p.setAirSupply(p.getMaxAirSupply());
+			p.getFoodData().setFoodLevel(16);
+		});
+		context.waitTicks(30);
+		check(!drawn("hud/air") && drawn("hud/food_full"), "eaten: still there for a moment");
+		context.waitTicks(60);
+		check(!drawn("hud/food_full"), "and gone");
+		wears(p -> p.getFoodData().setFoodLevel(3));
+		info(i -> i.withAirAndHunger(false));
+		context.waitTicks(15);
+		check(!drawn("hud/food_empty"), "turned off");
+	}
+
+	private void totemsAndToolsAreTold() {
+		followAlice();
+		wears(p -> p.level().broadcastEntityEvent(p, EntityEvent.PROTECTED_FROM_DEATH));
+		waitUntil(mc -> FrameProbe.allTexts.contains("alice was saved by a totem"), "the totem");
+		context.waitTicks(8);
+		context.takeScreenshot("info-totem");
+		tool(1000);
+		context.waitTicks(10);
+		tool(1500);
+		waitUntil(mc -> FrameProbe.allTexts.contains("alice's Diamond Pickaxe is about to break"), "the warning, was " + allTexts());
+		context.waitTicks(8);
+		context.takeScreenshot("info-tool");
+		wears(p -> p.level().broadcastEntityEvent(p, EntityEvent.MAINHAND_BREAK));
+		waitUntil(mc -> FrameProbe.allTexts.contains("alice's Diamond Pickaxe broke"), "the end of it, was " + allTexts());
+		context.waitTicks(70);
+		info(i -> i.withMoments(false));
+		wears(p -> p.level().broadcastEntityEvent(p, EntityEvent.PROTECTED_FROM_DEATH));
+		context.waitTicks(8);
+		check(!allTexts().contains("alice was saved by a totem"), "turned off");
+	}
+
+	private void tool(int damage) {
+		wears(p -> {
+			var tool = new ItemStack(Items.DIAMOND_PICKAXE);
+			tool.setDamageValue(damage);
+			p.setItemInHand(InteractionHand.MAIN_HAND, tool);
+			p.doTick();
+		});
+	}
+
+	private void finds(ItemStack stack) {
+		wears(p -> {
+			var item = new ItemEntity(p.level(), p.getX() + 1, p.getY(), p.getZ(), stack);
+			item.setDeltaMovement(Vec3.ZERO);
+			item.setPickUpDelay(10);
+			p.level().addFreshEntity(item);
+		});
+		context.waitTicks(14);
+		wears(p -> p.level().getEntitiesOfClass(ItemEntity.class, p.getBoundingBox().inflate(3)).forEach(i -> i.playerTouch(p)));
+		context.waitTicks(6);
+	}
+
+	private void pickupsAreCounted() {
+		followAlice();
+		finds(new ItemStack(Items.EMERALD, 3));
+		check(allTexts().contains("+3 Emerald"), "three, was " + allTexts());
+		finds(new ItemStack(Items.EMERALD, 2));
+		finds(new ItemStack(Items.BREAD));
+		check(allTexts().contains("+5 Emerald") && allTexts().contains("+1 Bread"), "all in one line, was " + allTexts());
+		context.waitTicks(4);
+		context.takeScreenshot("info-pickups");
+		finds(new ItemStack(Items.ENCHANTED_GOLDEN_APPLE));
+		check(!allTexts().contains("+1 Enchanted Golden Apple") && allTexts().contains("alice found Enchanted Golden Apple"), "that is a caption, was " + allTexts());
+		context.waitTicks(80);
+		check(allTexts().stream().noneMatch(t -> t.startsWith("+")), "gone after a while, was " + allTexts());
+		info(i -> i.withPickups(false));
+		finds(new ItemStack(Items.EMERALD));
+		check(allTexts().stream().noneMatch(t -> t.startsWith("+")), "turned off, was " + allTexts());
+	}
+
+	private void deathHasACard() {
+		followAlice();
+		wears(p -> {
+			for (int i = 9; i < 30; i++) {
+				p.getInventory().setItem(i, new ItemStack(Items.EMERALD, i));
+			}
+			p.hurtServer(p.level(), p.damageSources().fall(), 1000);
+		});
+		waitUntil(mc -> FrameProbe.allTexts.stream().anyMatch(t -> t.startsWith("alice hit the ground") || t.startsWith("alice fell")), "how, was " + allTexts());
+		context.waitTicks(12);
+		check(allTexts().stream().anyMatch(t -> t.matches("Survived \\d+:\\d\\d")) && allTexts().contains("17") && allTexts().contains("and 5 more"), "how long and with what, was " + allTexts());
+		for (var panel : ClientSettings.Panel.values()) {
+			context.runOnClient(mc -> SettingsFile.get().set(SettingsFile.get().settings().withPanel(panel)));
+			context.waitTicks(3);
+			context.takeScreenshot("info-death-" + panel.name().toLowerCase(Locale.ROOT));
+		}
+		context.waitTicks(150);
+		check(allTexts().stream().noneMatch(t -> t.startsWith("Survived")), "gone after a while, was " + allTexts());
+	}
+
+	private void opponentIsShownIfWanted() {
+		followAlice();
+		zombieHits();
+		check(!allTexts().contains("Zombie"), "not unless it is wanted, was " + allTexts());
+		info(i -> i.withOpponent(true));
+		zombieHits();
+		check(allTexts().contains("Zombie"), "its name, was " + allTexts());
+		context.takeScreenshot("info-opponent");
+		context.waitTicks(110);
+		check(!allTexts().contains("Zombie"), "gone after the fight, was " + allTexts());
+	}
+
+	private void zombieHits() {
+		wears(p -> {
+			var zombie = EntityTypes.ZOMBIE.create(p.level(), EntitySpawnReason.COMMAND);
+			zombie.setNoAi(true);
+			zombie.snapTo(p.position().add(1.5, 0, 0));
+			zombie.setHealth(12);
+			p.level().addFreshEntity(zombie);
+		});
+		context.waitTicks(25);
+		wears(p -> p.hurtServer(p.level(), p.damageSources().mobAttack(p.level().getEntitiesOfClass(Zombie.class, p.getBoundingBox().inflate(3)).getFirst()), 1));
+		context.waitTicks(12);
+	}
+
+	private void hears(String sound, boolean yes, Consumer<ServerPlayer> what) {
+		context.runOnClient(mc -> FrameProbe.sounds.clear());
+		wears(what);
+		context.waitTicks(6);
+		var heard = context.computeOnClient(mc -> List.copyOf(FrameProbe.sounds));
+		check(heard.contains(sound) == yes, sound + (yes ? "" : " not") + " expected, heard " + heard);
+	}
+
+	private void clicksOfTheScreenAreHeard() {
+		followAlice();
+		open(Blocks.STONECUTTER, "Stonecutter", StonecutterMenu::new, m -> put(m, Items.STONE));
+		hears("ui.stonecutter.select_recipe", true, p -> p.containerMenu.clickMenuButton(p, 1));
+		hears("ui.stonecutter.select_recipe", true, p -> p.containerMenu.clickMenuButton(p, 2));
+		hears("ui.stonecutter.select_recipe", false, p -> { });
+		open(Blocks.LOOM, "Loom", LoomMenu::new, m -> put(m, Items.BANNER.black(), Items.DYE.white()));
+		hears("ui.loom.select_pattern", true, p -> p.containerMenu.clickMenuButton(p, 3));
+		wears(ServerPlayer::closeContainer);
+		info(i -> i.withClicks(false));
+		open(Blocks.STONECUTTER, "Quiet", StonecutterMenu::new, m -> put(m, Items.STONE));
+		hears("ui.stonecutter.select_recipe", false, p -> p.containerMenu.clickMenuButton(p, 1));
 	}
 
 	/** In every style: these texts are in the picture, and here is the picture. */
@@ -749,10 +947,18 @@ public class HudClientTests implements FabricClientGameTest {
 		});
 		context.waitTicks(20);
 		check(!mapDrawn(), "not unless it is wanted");
-		context.runOnClient(mc -> SettingsFile.get().set(SettingsFile.get().settings().withHeldMap(true)));
+		info(i -> i.withHeldMap(ClientSettings.HeldMap.UPPER_LEFT));
 		context.waitTicks(12);
 		check(mapDrawn(), "the map");
 		context.takeScreenshot("panel-held-map-parchment");
+		context.runOnClient(mc -> check(FrameProbe.mapX < 30 && FrameProbe.mapY > 32 && FrameProbe.mapY < 60, "at the upper left, below two lines, was " + FrameProbe.mapX + " " + FrameProbe.mapY));
+		context.runOnClient(mc -> CameraHud.get().toggleCleanView());
+		context.waitTicks(30);
+		context.runOnClient(mc -> check(FrameProbe.mapY < 20, "at the top without them, was " + FrameProbe.mapY));
+		context.runOnClient(mc -> CameraHud.get().toggleCleanView());
+		info(i -> i.withHeldMap(ClientSettings.HeldMap.LOWER_RIGHT));
+		context.waitTicks(3);
+		context.runOnClient(mc -> check(FrameProbe.mapX > mc.getWindow().getGuiScaledWidth() / 2 && FrameProbe.mapY > mc.getWindow().getGuiScaledHeight() / 2, "at the lower right, was " + FrameProbe.mapX + " " + FrameProbe.mapY));
 		wears(p -> p.openMenu(new SimpleMenuProvider((id, inventory, q) -> ChestMenu.threeRows(id, inventory), Component.literal("Chest"))));
 		context.waitTicks(16);
 		check(!mapDrawn(), "not beside an open chest");
@@ -766,7 +972,6 @@ public class HudClientTests implements FabricClientGameTest {
 		});
 		context.waitTicks(12);
 		check(!mapDrawn(), "in first person it is in the hand");
-		context.runOnClient(mc -> SettingsFile.get().set(SettingsFile.get().settings().withHeldMap(false)));
 	}
 
 	private void containerWithoutSlotsIsNoProblem() {

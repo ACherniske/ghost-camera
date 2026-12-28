@@ -52,6 +52,13 @@ public final class FrameProbe {
 	public static final Set<String> allTexts = new LinkedHashSet<>();
 	/** Where each of them begins, from 0 at the left of the window to 1 at the right. Never emptied. */
 	public static final Map<String, Double> textAt = new LinkedHashMap<>();
+	/** The names of all sprites of the last frame. */
+	public static final Set<String> sprites = new LinkedHashSet<>();
+	/** Where the last map began, in pixels of the screen's scale. */
+	public static float mapX;
+	public static float mapY;
+	/** The names of all sounds handed to the sound system, until emptied. */
+	public static final List<String> sounds = new ArrayList<>();
 	/** Counted up for every map drawn on the screen, not in the world. */
 	public static int maps;
 	/** Counted up for every jukebox song handed to the sound system. */

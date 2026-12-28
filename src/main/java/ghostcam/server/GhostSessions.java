@@ -16,6 +16,7 @@ import ghostcam.core.zone.Zone;
 import ghostcam.mixin.ChunkMapAccess;
 import ghostcam.net.BodyDamagedPayload;
 import ghostcam.net.CameraUpdatePayload;
+import ghostcam.net.TargetDeathPayload;
 import ghostcam.net.TargetNewsPayload;
 import ghostcam.net.TargetViewPayload;
 import ghostcam.net.ViewGrantedPayload;
@@ -35,14 +36,17 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.function.Consumer;
 import java.util.function.Supplier;
+import java.util.stream.IntStream;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
 import net.minecraft.network.protocol.game.ClientboundSetChunkCacheCenterPacket;
 import net.minecraft.network.protocol.game.ClientboundSetChunkCacheRadiusPacket;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.stats.Stats;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.phys.Vec3;
 
 /**
@@ -53,6 +57,8 @@ import net.minecraft.world.phys.Vec3;
 public final class GhostSessions {
 	/** How often a viewer's entities are checked again without a camera update. */
 	private static final int ENTITY_CHECK_TICKS = 20;
+	/** Two rows of what a dead player had are told. */
+	private static final int CARRIED = 18;
 
 	/** Voice chat's normal range. */
 	private static final double VOICE_RANGE = 48;
@@ -283,9 +289,21 @@ public final class GhostSessions {
 
 	/** Tells everybody who follows this player. */
 	public void news(ServerPlayer about, Component text) {
+		tell(about, new TargetNewsPayload(text));
+	}
+
+	/** Tells everybody who follows this player how it ended. Before their things are dropped. */
+	public void died(ServerPlayer about) {
+		var inventory = about.getInventory();
+		List<ItemStack> all = IntStream.range(0, inventory.getContainerSize()).mapToObj(inventory::getItem).filter(s -> !s.isEmpty()).map(ItemStack::copy).toList();
+		int shown = Math.min(all.size(), CARRIED);
+		tell(about, new TargetDeathPayload(about.getCombatTracker().getDeathMessage(), about.getStats().getValue(Stats.CUSTOM.get(Stats.TIME_SINCE_DEATH)), all.subList(0, shown), all.size() - shown));
+	}
+
+	private void tell(ServerPlayer about, CustomPacketPayload payload) {
 		for (GhostSession s : sessions.values()) {
-			if (sessionOf(s.player()).isPresent() && s.target().orElse(null) == about) {
-				sink.send(s.player(), new TargetNewsPayload(text));
+			if (sessionOf(s.player()).isPresent() && s.targetOrBody().orElse(null) == about) {
+				sink.send(s.player(), payload);
 			}
 		}
 	}

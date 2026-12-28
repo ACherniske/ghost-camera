@@ -27,9 +27,9 @@ import java.util.Optional;
  * @param brightenDark how much the director lifts dark places: 1 is much, 0 is not at all
  * @param followAction whether the director moves to whichever player has the most going on
  * @param panel how open chests and workstations look
- * @param heldMap whether to show the map that a followed player holds, seen from outside
+ * @param info what of all that there is to say about the followed player is shown
  */
-public record ClientSettings(double startSpeed, boolean glide, double glideSeconds, double followDistance, double smoothing, boolean hearTarget, double cameraMotion, boolean playerInfo, boolean cinemaBars, Look look, double brightenDark, boolean followAction, Panel panel, boolean heldMap) {
+public record ClientSettings(double startSpeed, boolean glide, double glideSeconds, double followDistance, double smoothing, boolean hearTarget, double cameraMotion, boolean playerInfo, boolean cinemaBars, Look look, double brightenDark, boolean followAction, Panel panel, Info info) {
 	/** {@link #NATURAL} only darkens the corners a little. */
 	public enum Look {
 		OFF, NATURAL, WARM, COLD, NOIR
@@ -40,11 +40,64 @@ public record ClientSettings(double startSpeed, boolean glide, double glideSecon
 		PARCHMENT, INVENTORY, SIMPLE
 	}
 
+	/** Where the map is that a followed player holds, seen from outside. */
+	public enum HeldMap {
+		OFF, UPPER_LEFT, UPPER_RIGHT, LOWER_LEFT, LOWER_RIGHT
+	}
+
+	/**
+	 * Counts only with {@link #playerInfo}.
+	 *
+	 * @param moments a totem that saves them, a tool that breaks or soon will
+	 * @param pickups what they pick up from the ground
+	 * @param opponent the health of what they fight
+	 * @param clicks the sounds that their own screen makes
+	 */
+	public record Info(boolean hearts, boolean effects, boolean airAndHunger, boolean moments, boolean pickups, boolean deathCard, boolean opponent, boolean clicks, HeldMap heldMap) {
+		public static final Info DEFAULTS = new Info(true, true, true, true, true, true, false, true, HeldMap.OFF);
+
+		public Info withHearts(boolean hearts) {
+			return new Info(hearts, effects, airAndHunger, moments, pickups, deathCard, opponent, clicks, heldMap);
+		}
+
+		public Info withEffects(boolean effects) {
+			return new Info(hearts, effects, airAndHunger, moments, pickups, deathCard, opponent, clicks, heldMap);
+		}
+
+		public Info withAirAndHunger(boolean airAndHunger) {
+			return new Info(hearts, effects, airAndHunger, moments, pickups, deathCard, opponent, clicks, heldMap);
+		}
+
+		public Info withMoments(boolean moments) {
+			return new Info(hearts, effects, airAndHunger, moments, pickups, deathCard, opponent, clicks, heldMap);
+		}
+
+		public Info withPickups(boolean pickups) {
+			return new Info(hearts, effects, airAndHunger, moments, pickups, deathCard, opponent, clicks, heldMap);
+		}
+
+		public Info withDeathCard(boolean deathCard) {
+			return new Info(hearts, effects, airAndHunger, moments, pickups, deathCard, opponent, clicks, heldMap);
+		}
+
+		public Info withOpponent(boolean opponent) {
+			return new Info(hearts, effects, airAndHunger, moments, pickups, deathCard, opponent, clicks, heldMap);
+		}
+
+		public Info withClicks(boolean clicks) {
+			return new Info(hearts, effects, airAndHunger, moments, pickups, deathCard, opponent, clicks, heldMap);
+		}
+
+		public Info withHeldMap(HeldMap heldMap) {
+			return new Info(hearts, effects, airAndHunger, moments, pickups, deathCard, opponent, clicks, heldMap);
+		}
+	}
+
 	public static final double MIN_GLIDE_SECONDS = 0.5;
 	public static final double MAX_GLIDE_SECONDS = 10;
 	public static final double MAX_SMOOTHING = 3;
 	public static final double MAX_CAMERA_MOTION = 2;
-	public static final ClientSettings DEFAULTS = new ClientSettings(10, false, 1.5, 5, 1, true, 1, true, false, Look.NATURAL, 0.7, false, Panel.PARCHMENT, false);
+	public static final ClientSettings DEFAULTS = new ClientSettings(10, false, 1.5, 5, 1, true, 1, true, false, Look.NATURAL, 0.7, false, Panel.PARCHMENT, Info.DEFAULTS);
 
 	private static final Gson GSON = new GsonBuilder().setPrettyPrinting().create();
 
@@ -65,59 +118,59 @@ public record ClientSettings(double startSpeed, boolean glide, double glideSecon
 	}
 
 	public ClientSettings withStartSpeed(double startSpeed) {
-		return new ClientSettings(startSpeed, glide, glideSeconds, followDistance, smoothing, hearTarget, cameraMotion, playerInfo, cinemaBars, look, brightenDark, followAction, panel, heldMap);
+		return new ClientSettings(startSpeed, glide, glideSeconds, followDistance, smoothing, hearTarget, cameraMotion, playerInfo, cinemaBars, look, brightenDark, followAction, panel, info);
 	}
 
 	public ClientSettings withGlide(boolean glide) {
-		return new ClientSettings(startSpeed, glide, glideSeconds, followDistance, smoothing, hearTarget, cameraMotion, playerInfo, cinemaBars, look, brightenDark, followAction, panel, heldMap);
+		return new ClientSettings(startSpeed, glide, glideSeconds, followDistance, smoothing, hearTarget, cameraMotion, playerInfo, cinemaBars, look, brightenDark, followAction, panel, info);
 	}
 
 	public ClientSettings withGlideSeconds(double glideSeconds) {
-		return new ClientSettings(startSpeed, glide, glideSeconds, followDistance, smoothing, hearTarget, cameraMotion, playerInfo, cinemaBars, look, brightenDark, followAction, panel, heldMap);
+		return new ClientSettings(startSpeed, glide, glideSeconds, followDistance, smoothing, hearTarget, cameraMotion, playerInfo, cinemaBars, look, brightenDark, followAction, panel, info);
 	}
 
 	public ClientSettings withFollowDistance(double followDistance) {
-		return new ClientSettings(startSpeed, glide, glideSeconds, followDistance, smoothing, hearTarget, cameraMotion, playerInfo, cinemaBars, look, brightenDark, followAction, panel, heldMap);
+		return new ClientSettings(startSpeed, glide, glideSeconds, followDistance, smoothing, hearTarget, cameraMotion, playerInfo, cinemaBars, look, brightenDark, followAction, panel, info);
 	}
 
 	public ClientSettings withSmoothing(double smoothing) {
-		return new ClientSettings(startSpeed, glide, glideSeconds, followDistance, smoothing, hearTarget, cameraMotion, playerInfo, cinemaBars, look, brightenDark, followAction, panel, heldMap);
+		return new ClientSettings(startSpeed, glide, glideSeconds, followDistance, smoothing, hearTarget, cameraMotion, playerInfo, cinemaBars, look, brightenDark, followAction, panel, info);
 	}
 
 	public ClientSettings withHearTarget(boolean hearTarget) {
-		return new ClientSettings(startSpeed, glide, glideSeconds, followDistance, smoothing, hearTarget, cameraMotion, playerInfo, cinemaBars, look, brightenDark, followAction, panel, heldMap);
+		return new ClientSettings(startSpeed, glide, glideSeconds, followDistance, smoothing, hearTarget, cameraMotion, playerInfo, cinemaBars, look, brightenDark, followAction, panel, info);
 	}
 
 	public ClientSettings withCameraMotion(double cameraMotion) {
-		return new ClientSettings(startSpeed, glide, glideSeconds, followDistance, smoothing, hearTarget, cameraMotion, playerInfo, cinemaBars, look, brightenDark, followAction, panel, heldMap);
+		return new ClientSettings(startSpeed, glide, glideSeconds, followDistance, smoothing, hearTarget, cameraMotion, playerInfo, cinemaBars, look, brightenDark, followAction, panel, info);
 	}
 
 	public ClientSettings withPlayerInfo(boolean playerInfo) {
-		return new ClientSettings(startSpeed, glide, glideSeconds, followDistance, smoothing, hearTarget, cameraMotion, playerInfo, cinemaBars, look, brightenDark, followAction, panel, heldMap);
+		return new ClientSettings(startSpeed, glide, glideSeconds, followDistance, smoothing, hearTarget, cameraMotion, playerInfo, cinemaBars, look, brightenDark, followAction, panel, info);
 	}
 
 	public ClientSettings withCinemaBars(boolean cinemaBars) {
-		return new ClientSettings(startSpeed, glide, glideSeconds, followDistance, smoothing, hearTarget, cameraMotion, playerInfo, cinemaBars, look, brightenDark, followAction, panel, heldMap);
+		return new ClientSettings(startSpeed, glide, glideSeconds, followDistance, smoothing, hearTarget, cameraMotion, playerInfo, cinemaBars, look, brightenDark, followAction, panel, info);
 	}
 
 	public ClientSettings withLook(Look look) {
-		return new ClientSettings(startSpeed, glide, glideSeconds, followDistance, smoothing, hearTarget, cameraMotion, playerInfo, cinemaBars, look, brightenDark, followAction, panel, heldMap);
+		return new ClientSettings(startSpeed, glide, glideSeconds, followDistance, smoothing, hearTarget, cameraMotion, playerInfo, cinemaBars, look, brightenDark, followAction, panel, info);
 	}
 
 	public ClientSettings withBrightenDark(double brightenDark) {
-		return new ClientSettings(startSpeed, glide, glideSeconds, followDistance, smoothing, hearTarget, cameraMotion, playerInfo, cinemaBars, look, brightenDark, followAction, panel, heldMap);
+		return new ClientSettings(startSpeed, glide, glideSeconds, followDistance, smoothing, hearTarget, cameraMotion, playerInfo, cinemaBars, look, brightenDark, followAction, panel, info);
 	}
 
 	public ClientSettings withFollowAction(boolean followAction) {
-		return new ClientSettings(startSpeed, glide, glideSeconds, followDistance, smoothing, hearTarget, cameraMotion, playerInfo, cinemaBars, look, brightenDark, followAction, panel, heldMap);
+		return new ClientSettings(startSpeed, glide, glideSeconds, followDistance, smoothing, hearTarget, cameraMotion, playerInfo, cinemaBars, look, brightenDark, followAction, panel, info);
 	}
 
 	public ClientSettings withPanel(Panel panel) {
-		return new ClientSettings(startSpeed, glide, glideSeconds, followDistance, smoothing, hearTarget, cameraMotion, playerInfo, cinemaBars, look, brightenDark, followAction, panel, heldMap);
+		return new ClientSettings(startSpeed, glide, glideSeconds, followDistance, smoothing, hearTarget, cameraMotion, playerInfo, cinemaBars, look, brightenDark, followAction, panel, info);
 	}
 
-	public ClientSettings withHeldMap(boolean heldMap) {
-		return new ClientSettings(startSpeed, glide, glideSeconds, followDistance, smoothing, hearTarget, cameraMotion, playerInfo, cinemaBars, look, brightenDark, followAction, panel, heldMap);
+	public ClientSettings withInfo(Info info) {
+		return new ClientSettings(startSpeed, glide, glideSeconds, followDistance, smoothing, hearTarget, cameraMotion, playerInfo, cinemaBars, look, brightenDark, followAction, panel, info);
 	}
 
 	/** A missing file or value gives the default. A file with a mistake is copied first and gives only defaults. */
@@ -152,7 +205,16 @@ public record ClientSettings(double startSpeed, boolean glide, double glideSecon
 				number(o, "brightenDark", DEFAULTS.brightenDark),
 				bool(o, "followAction", DEFAULTS.followAction),
 				choice(o, "panel", Panel.values(), DEFAULTS.panel, "parchment, inventory or simple"),
-				bool(o, "heldMap", DEFAULTS.heldMap));
+				new Info(
+						bool(o, "hearts", Info.DEFAULTS.hearts),
+						bool(o, "effects", Info.DEFAULTS.effects),
+						bool(o, "airAndHunger", Info.DEFAULTS.airAndHunger),
+						bool(o, "moments", Info.DEFAULTS.moments),
+						bool(o, "pickups", Info.DEFAULTS.pickups),
+						bool(o, "deathCard", Info.DEFAULTS.deathCard),
+						bool(o, "opponent", Info.DEFAULTS.opponent),
+						bool(o, "clicks", Info.DEFAULTS.clicks),
+						choice(o, "heldMap", HeldMap.values(), Info.DEFAULTS.heldMap, "off, upper_left, upper_right, lower_left or lower_right")));
 	}
 
 	private static <E extends Enum<E>> E choice(JsonObject o, String key, E[] values, E otherwise, String allowed) {
@@ -202,7 +264,15 @@ public record ClientSettings(double startSpeed, boolean glide, double glideSecon
 		o.addProperty("brightenDark", brightenDark);
 		o.addProperty("followAction", followAction);
 		o.addProperty("panel", panel.name().toLowerCase(Locale.ROOT));
-		o.addProperty("heldMap", heldMap);
+		o.addProperty("hearts", info.hearts);
+		o.addProperty("effects", info.effects);
+		o.addProperty("airAndHunger", info.airAndHunger);
+		o.addProperty("moments", info.moments);
+		o.addProperty("pickups", info.pickups);
+		o.addProperty("deathCard", info.deathCard);
+		o.addProperty("opponent", info.opponent);
+		o.addProperty("clicks", info.clicks);
+		o.addProperty("heldMap", info.heldMap.name().toLowerCase(Locale.ROOT));
 		PlayerFile.write(file, GSON.toJson(o) + "\n");
 	}
 }

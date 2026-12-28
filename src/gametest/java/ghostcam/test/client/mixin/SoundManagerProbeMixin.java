@@ -14,6 +14,7 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 abstract class SoundManagerProbeMixin {
 	@Inject(method = "play", at = @At("HEAD"))
 	private void countSong(SoundInstance instance, CallbackInfoReturnable<SoundEngine.PlayResult> cir) {
+		FrameProbe.sounds.add(instance.getIdentifier().getPath());
 		if (instance.getSource() == SoundSource.RECORDS) {
 			FrameProbe.songs++;
 		}

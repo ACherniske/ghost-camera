@@ -6,6 +6,7 @@ import static ghostcam.test.EntityGameTests.infos;
 import ghostcam.core.zone.Access;
 import ghostcam.core.zone.Zone;
 import ghostcam.net.OwnScreenPayload;
+import ghostcam.net.TargetDeathPayload;
 import ghostcam.net.TargetInfoPayload.OpenContainer;
 import ghostcam.server.GhostSessions;
 import ghostcam.server.MenuMemory;
@@ -24,6 +25,7 @@ import net.minecraft.network.protocol.common.ServerboundCustomPayloadPacket;
 import net.minecraft.network.protocol.game.ServerboundContainerClickPacket;
 import net.minecraft.network.protocol.game.ServerboundContainerClosePacket;
 import net.minecraft.network.protocol.game.ServerboundPlayerInputPacket;
+import net.minecraft.network.protocol.game.ServerboundPlayerLoadedPacket;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.server.network.Filterable;
 import net.minecraft.world.SimpleContainer;
@@ -325,6 +327,29 @@ public class WorkstationGameTests {
 
 	private static void click(ServerPlayer player) {
 		player.connection.handleContainerClick(new ServerboundContainerClickPacket(0, player.inventoryMenu.getStateId(), (short) 9, (byte) 0, ContainerInput.PICKUP, new Int2ObjectOpenHashMap<>(), HashedStack.EMPTY));
+	}
+
+	@GameTest(maxTicks = GhostTestKit.LOAD_TICKS)
+	public void theEndIsToldWithWhatTheyHad(GameTestHelper helper) {
+		Two two = two(helper);
+		helper.startSequence()
+				.thenIdle(2)
+				.thenExecute(() -> {
+					two.runner().getInventory().clearContent();
+					for (int i = 0; i < 20; i++) {
+						two.runner().getInventory().setItem(i, new ItemStack(Items.EMERALD, i + 1));
+					}
+					// Nobody is hurt before their client has loaded.
+					two.runner().connection.handleAcceptPlayerLoad(new ServerboundPlayerLoadedPacket());
+					two.runner().hurtServer(two.runner().level(), two.runner().damageSources().lava(), 1000);
+					var told = GhostTestKit.RecordingSink.INSTANCE.sentTo(two.viewer(), TargetDeathPayload.class);
+					helper.assertValueEqual(told.size(), 1, "once");
+					helper.assertTrue(told.getFirst().message().getString().contains("lava"), "how, was " + told.getFirst().message().getString());
+					helper.assertValueEqual(told.getFirst().carried().size(), 18, "as many as fit");
+					helper.assertValueEqual(told.getFirst().carried().get(4).getCount(), 5, "before they are dropped");
+					helper.assertValueEqual(told.getFirst().more(), 2, "the rest");
+				})
+				.thenSucceed();
 	}
 
 	/** It must not stay in the picture if its end was missed. */
