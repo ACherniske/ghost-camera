@@ -16,9 +16,9 @@ import net.minecraft.resources.Identifier;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.enchantment.Enchantment;
 
-/** What the followed player has open, at the right of the picture: a chest, or a workstation and what it is doing. */
+/** What the followed player has open, at the side of the picture where the player is not: a chest, or a workstation and what it is doing. */
 final class ContainerPanel {
-	/** From the right of the picture. */
+	/** From the edge of the picture. */
 	private static final int MARGIN = 6;
 	/** Half the width of a player who is not far away. */
 	private static final int PLAYER = 12;
@@ -47,16 +47,16 @@ final class ContainerPanel {
 		this.look = look;
 	}
 
-	/** Slides in from the right. {@code in} is how far, from 0 to 1. */
-	static void extract(GuiGraphicsExtractor graphics, OpenContainer open, ClientSettings.Panel panel, double in) {
-		new ContainerPanel(graphics, open, PanelLook.valueOf(panel.name())).extract(in);
+	/** Slides in from its side. {@code in} is how far, from 0 to 1. */
+	static void extract(GuiGraphicsExtractor graphics, OpenContainer open, boolean left, ClientSettings.Panel panel, double in) {
+		new ContainerPanel(graphics, open, PanelLook.valueOf(panel.name())).extract(left, in);
 	}
 
 	private String kind() {
 		return open.kind().map(Identifier::toString).orElse("");
 	}
 
-	private void extract(double in) {
+	private void extract(boolean left, double in) {
 		boolean book = look == PanelLook.INVENTORY && kind().equals("minecraft:lectern");
 		var layout = PanelLayout.of(kind(), open.items().size(), look.roomy, graphics.guiHeight() - 2 * (look.border + MARGIN));
 		int width = book ? BOOK_WIDTH : Math.max(layout.width(), Math.max(font.width(open.title()), font.width(cost())) + 2 * TITLE_X);
@@ -65,7 +65,8 @@ final class ContainerPanel {
 		float scale = scale(width + 2 * border);
 		var pose = graphics.pose();
 		pose.pushMatrix();
-		pose.translate((float) Math.round(graphics.guiWidth() - ((width + border) * scale + MARGIN) * in), Math.round((graphics.guiHeight() - height * scale) / 2));
+		double shown = ((width + border) * scale + MARGIN) * in;
+		pose.translate((float) Math.round(left ? shown - width * scale : graphics.guiWidth() - shown), Math.round((graphics.guiHeight() - height * scale) / 2));
 		pose.scale(scale);
 		if (book) {
 			book();

@@ -25,5 +25,7 @@ abstract class GuiTextProbeMixin {
 			return true;
 		});
 		FrameProbe.allTexts.add(read.toString());
+		var graphics = (GuiGraphicsExtractor) (Object) this;
+		FrameProbe.textAt.put(read.toString(), (double) (graphics.pose().m20() + graphics.pose().m00() * x) / graphics.guiWidth());
 	}
 }

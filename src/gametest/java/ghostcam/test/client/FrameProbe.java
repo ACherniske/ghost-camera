@@ -50,6 +50,8 @@ public final class FrameProbe {
 	public static final Map<String, Integer> texts = new LinkedHashMap<>();
 	/** All texts of the last frame, also those with a backdrop. */
 	public static final Set<String> allTexts = new LinkedHashSet<>();
+	/** Where each of them begins, from 0 at the left of the window to 1 at the right. Never emptied. */
+	public static final Map<String, Double> textAt = new LinkedHashMap<>();
 	/** Counted up for every jukebox song handed to the sound system. */
 	public static int songs;
 

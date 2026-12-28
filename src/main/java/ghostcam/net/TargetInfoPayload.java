@@ -18,7 +18,7 @@ import net.minecraft.world.item.ItemStack;
  *
  * @param food half drumsticks, 0 to 20
  * @param hotbar its nine items
- * @param container what is open in front of the player, except their own inventory: nobody tells the server about that
+ * @param container what is open in front of the player; their own inventory too, if their client says so
  */
 public record TargetInfoPayload(int entityId, int food, List<MobEffectInstance> effects, int selected, List<ItemStack> hotbar, Optional<OpenContainer> container)
 		implements CustomPacketPayload {

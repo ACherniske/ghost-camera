@@ -55,6 +55,9 @@ public final class PlayerInfo {
 	/** More hearts than this are shown as one and a number, or they would cover the picture. */
 	private static final int MOST_HEARTS = 20;
 
+	/** Whose head is further right than this would be behind a panel at the right. */
+	private static final double RIGHT = 0.1;
+
 	private static final int WHITE = 0xFFFFFF;
 	private static final int RED = 0xB01010;
 
@@ -65,6 +68,8 @@ public final class PlayerInfo {
 	/** The last open container, kept while it slides out. */
 	private TargetInfoPayload.@Nullable OpenContainer container;
 	private int containerIn;
+	/** Whether it is at the left, for as long as it is open and the shot lasts; null until it is drawn. */
+	private @Nullable Boolean containerLeft;
 	private @Nullable Component caption;
 	private int captionTicks;
 	private boolean saysName;
@@ -110,8 +115,9 @@ public final class PlayerInfo {
 		return !stack.isEmpty() && stack.getRarity().compareTo(Rarity.RARE) >= 0;
 	}
 
-	/** The director cuts: the name belongs to the shot before. */
+	/** The director cuts: the name belongs to the shot before, and the player may be elsewhere in the picture. */
 	public void cut() {
+		containerLeft = null;
 		if (saysName) {
 			captionTicks = 0;
 		}
@@ -186,6 +192,9 @@ public final class PlayerInfo {
 		}
 		boolean open = info != null && info.container().isPresent();
 		containerIn = Math.clamp(containerIn + (open ? 1 : -1), 0, FADE);
+		if (containerIn == 0) {
+			containerLeft = null;
+		}
 		int color = edge(player);
 		if (color != 0) {
 			tintColor = color;
@@ -229,15 +238,16 @@ public final class PlayerInfo {
 			if (red * (1 - tint) > 0.01) {
 				edges(graphics, RED, red * (1 - tint));
 			}
-			CameraRig rig = CameraRig.get();
-			boolean own = rig.target().filter(t -> t == player).isPresent();
-			if (own && rig.mode() == FollowMode.FIRST_PERSON) {
+			if (own(player)) {
 				hotbar(graphics, player);
 			} else {
 				besidePlayer(graphics, player, partialTick);
 			}
 			if (containerIn > 0 && container != null) {
-				ContainerPanel.extract(graphics, container, SettingsFile.get().settings().panel(), smooth((containerIn + (info != null && info.container().isPresent() ? partialTick : -partialTick)) / FADE));
+				if (containerLeft == null) {
+					containerLeft = !own(player) && onScreen(graphics, player, partialTick).filter(at -> at.x() > RIGHT).isPresent();
+				}
+				ContainerPanel.extract(graphics, container, containerLeft, SettingsFile.get().settings().panel(), smooth((containerIn + (info != null && info.container().isPresent() ? partialTick : -partialTick)) / FADE));
 			}
 		});
 		if (captionTicks > 0 && caption != null) {
@@ -246,6 +256,19 @@ public final class PlayerInfo {
 			// Above the player, as the chat and the hotbar are below; under cinema bars and boss bars.
 			graphics.centeredText(font, caption, graphics.guiWidth() / 2, Math.max(CAPTION_TOP, graphics.guiHeight() / 6), argb(alpha, WHITE));
 		}
+	}
+
+	/** Whether the picture is what this player sees. */
+	private static boolean own(Player player) {
+		CameraRig rig = CameraRig.get();
+		return rig.mode() == FollowMode.FIRST_PERSON && rig.target().filter(t -> t == player).isPresent();
+	}
+
+	/** Where the head is in the picture, from -1 to 1, if it is before the camera. */
+	private static Optional<Projection.Point> onScreen(GuiGraphicsExtractor graphics, Player player, float partialTick) {
+		CameraRig rig = CameraRig.get();
+		var eyes = player.getEyePosition(partialTick);
+		return Projection.of(new Pos(eyes.x, eyes.y, eyes.z), rig.picture(), rig.pictureFov(), graphics.guiWidth() / (double) graphics.guiHeight());
 	}
 
 	private static double smooth(double part) {
@@ -282,7 +305,7 @@ public final class PlayerInfo {
 		var eyes = player.getEyePosition(partialTick);
 		int width = graphics.guiWidth();
 		int height = graphics.guiHeight();
-		var at = Projection.of(new Pos(eyes.x, eyes.y, eyes.z), rig.picture(), rig.pictureFov(), width / (double) height);
+		var at = onScreen(graphics, player, partialTick);
 		if (at.isEmpty() || Math.abs(at.get().x()) > 1 || Math.abs(at.get().y()) > 1) {
 			return;
 		}
