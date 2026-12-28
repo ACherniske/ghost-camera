@@ -53,6 +53,7 @@ import net.minecraft.world.item.Items;
 import net.minecraft.world.level.ClipContext;
 import net.minecraft.world.level.GameType;
 import net.minecraft.world.level.Level;
+import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.HitResult;
 import net.minecraft.world.phys.Vec3;
 import static ghostcam.test.client.ClientTestKit.check;
@@ -154,6 +155,7 @@ public class DirectorClientTests implements FabricClientGameTest {
 			kit.test("flyByStepsAside", this::flyByStepsAside, this::reset);
 			kit.test("powderSnowHidesAMob", this::powderSnowHidesAMob, this::reset);
 			kit.test("chestLidHidesNoHero", this::chestLidHidesNoHero, this::reset);
+			kit.test("bookOnALecternHidesNobody", this::bookOnALecternHidesNobody, this::reset);
 			kit.test("noShotFromTheTopUnderAHighCeiling", this::noShotFromTheTopUnderAHighCeiling, this::reset);
 			kit.test("wanderingMobIsNoHunter", this::wanderingMobIsNoHunter, this::reset);
 			kit.test("revealIsLeftIfOnlyHerEyesShow", this::revealIsLeftIfOnlyHerEyesShow, this::reset);
@@ -2007,6 +2009,33 @@ public class DirectorClientTests implements FabricClientGameTest {
 			check(!picks(Shot.Kind.HERO, 300), "none behind the lid, was " + shot());
 		} finally {
 			command("setblock ~ ~ ~4 air");
+		}
+	}
+
+	/** The book stands up from the lectern, but one can reach through it. */
+	private void bookOnALecternHidesNobody() {
+		join("alice", start.add(0, 0, 2));
+		film("alice");
+		command("setblock ~ ~ ~3 lectern[facing=north,has_book=true]{Book:{id:\"written_book\",count:1}}");
+		try {
+			world.getServer().runOnServer(s -> s.getPlayerList().getPlayers().getLast().setXRot(35));
+			context.waitTicks(10);
+			BlockPos lectern = BlockPos.containing(start.add(0, 0, 3));
+			AABB book = new AABB(lectern).setMaxY(lectern.getY() + 1.3);
+			Vec3 eyes = context.computeOnClient(mc -> AutoDirector.get().subject().orElseThrow().getEyePosition());
+			int[] shots = {0};
+			eachShot(200, shot -> {
+				if (shot.kind() == Shot.Kind.FIRST_PERSON) {
+					return;
+				}
+				shots[0]++;
+				Pos at = camera().pos();
+				Vec3 from = new Vec3(at.x(), at.y(), at.z());
+				check(book.clip(from, eyes).isEmpty() && book.clip(from, eyes.add(0, -0.36, 0)).isEmpty(), "nobody behind the book in " + shot);
+			});
+			check(shots[0] > 15, "shots, was " + shots[0]);
+		} finally {
+			command("setblock ~ ~ ~3 air");
 		}
 	}
 

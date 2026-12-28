@@ -64,6 +64,7 @@ import net.minecraft.world.level.block.BarrelBlock;
 import net.minecraft.world.level.block.BaseFireBlock;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.CampfireBlock;
+import net.minecraft.world.level.block.LecternBlock;
 import net.minecraft.world.level.block.SpeleothemBlock;
 import net.minecraft.world.level.block.entity.LidBlockEntity;
 import net.minecraft.world.level.block.entity.ShulkerBoxBlockEntity;
@@ -153,6 +154,8 @@ public final class AutoDirector {
 	private static final double DUCKS_AFTER = 2;
 	/** How far below the eyes the chest is, as a part of the height. */
 	private static final double CHEST = 0.2;
+	/** How far a book stands up from its lectern. */
+	private static final double BOOK = 0.3;
 	/** The same on every side of a camera that looks straight down. */
 	private static final double TOP_ROOM = 3;
 	private static final double TOP_ROOM_LEFT = 2.2;
@@ -1601,10 +1604,27 @@ public final class AutoDirector {
 		return Math.min(hit.getLocation().distanceTo(from), GhostView.get().reach(eyes, pos(past))) - Follow.WALL_GAP;
 	}
 
-	/** Whether somebody else is before the target or right before the camera. */
+	/** Whether the book that the target reads on a lectern hides it. A look goes through it, as one can reach through it. */
+	private static boolean behindABook(Vec3 from, Entity target) {
+		if (!(target.pick(REACH, 1, false) instanceof BlockHitResult hit) || hit.getType() != HitResult.Type.BLOCK) {
+			return false;
+		}
+		var state = target.level().getBlockState(hit.getBlockPos());
+		if (!(state.getBlock() instanceof LecternBlock) || !state.getValue(LecternBlock.HAS_BOOK)) {
+			return false;
+		}
+		AABB book = new AABB(hit.getBlockPos()).expandTowards(0, BOOK, 0);
+		Vec3 eyes = target.getEyePosition();
+		return book.clip(from, eyes).isPresent() || book.clip(from, eyes.add(0, -target.getBbHeight() * CHEST, 0)).isPresent();
+	}
+
+	/** Whether somebody else, or a book, is before the target or right before the camera. */
 	private static boolean covered(Pos camera, Entity target) {
 		Vec3 from = vec(camera);
 		Vec3 eyes = target.getEyePosition();
+		if (behindABook(from, target)) {
+			return true;
+		}
 		for (Entity other : target.level().getEntities(target, new AABB(from, eyes).inflate(BY_THE_LENS), e -> e instanceof LivingEntity && Targets.canFollow(e))) {
 			AABB box = other.getBoundingBox();
 			if (box.inflate(BY_THE_LENS).contains(from) || box.inflate(BESIDE).clip(from, eyes).isPresent()) {
