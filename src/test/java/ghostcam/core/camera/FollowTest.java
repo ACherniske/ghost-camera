@@ -904,4 +904,37 @@ class FollowTest {
 		assertTrue(step > 0.5, "it does look after her");
 		assertTrue(most < 0.4, "jerks by " + most);
 	}
+
+	/** She jumps, and the camera is this near. The steepest look up, and how much higher the camera went. */
+	private double[] jump(double near) {
+		double wall = EYES.z() - near - 0.3;
+		Follow.Sight sight = (from, to) -> to.z() >= wall ? distance(from, to) : distance(from, to) * (from.z() - wall) / (from.z() - to.z());
+		follow.setStyle(new Follow.Style(0, 4, 0.2));
+		run(FollowMode.CHASE, 2, 60, sight, t -> STILL);
+		double low = pose.pos().y();
+		double steepest = 0;
+		double highest = 0;
+		for (int i = 0; i <= 60; i++) {
+			double part = Math.min(1, i / 36.0);
+			Pos head = new Pos(EYES.x(), EYES.y() + 1.25 * 4 * part * (1 - part), EYES.z());
+			double before = pose.pos().y();
+			pose = follow.frame(FollowMode.CHASE, pose, new Target(EYES, 0, 0, head), 1.0 / 60, sight);
+			steepest = Math.max(steepest, -pose.pitch());
+			highest = Math.max(highest, pose.pos().y() - low);
+			assertTrue(Math.abs(pose.pos().y() - before) < 0.16, "no hop");
+		}
+		assertEquals(low, pose.pos().y(), 0.02, "down again");
+		return new double[] {steepest, highest};
+	}
+
+	@Test
+	void chaseRightBehindHerJumpsWithHer() {
+		double[] near = jump(0.8);
+		assertTrue(near[0] < 15, "looks up by " + near[0]);
+	}
+
+	@Test
+	void chaseWithRoomStaysLevelInAJump() {
+		assertEquals(0, jump(3.5)[1], 0.01);
+	}
 }

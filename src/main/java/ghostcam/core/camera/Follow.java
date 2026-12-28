@@ -57,6 +57,10 @@ public final class Follow {
 	/** From here on it already turns a little after it, so that it does not start with a jerk. */
 	private static final double NEARLY_OUT = 10;
 	private static final double STEEP = 35;
+	/** This near a chase jumps with its target, or it would look at the legs; from further off it stays level. And how quickly it changes between that. */
+	private static final double JUMPS_WITH = 1.3;
+	private static final double STAYS_LEVEL = 2.3;
+	private static final double JUMP_EASE = 0.08;
 	/** How many degrees up a chase looks at most, unless the head would be out of the picture. */
 	private static final double UPWARDS = 12;
 	/** With less in sight the head is in a block, or a door has closed right behind it. For so many seconds a chase waits before it goes that near. */
@@ -152,6 +156,10 @@ public final class Follow {
 	private Pos flightSpeed = NONE;
 	private double hopeless;
 	private boolean lost;
+	/** How much of a jump the camera goes along with, how much higher it is by that, and where it is then. */
+	private double jumps;
+	private double raised;
+	private Pos raisedTo = NONE;
 	/** For how many more seconds a chase stays down on the trail. */
 	private double down;
 	/** Whether the last picture was turned to keep the head in it, so that its angles are not those of the chase. */
@@ -204,7 +212,8 @@ public final class Follow {
 	}
 
 	/** Where the camera is {@code seconds} after {@code current}. */
-	public CameraPose frame(FollowMode mode, CameraPose current, Target target, double seconds, Sight sight) {
+	public CameraPose frame(FollowMode mode, CameraPose shownLast, Target target, double seconds, Sight sight) {
+		CameraPose current = raised > 0 && shownLast.pos().equals(raisedTo) ? higher(shownLast, -raised) : shownLast;
 		Pos moved = style != null && mode == FollowMode.CHASE && lastMode == mode && lastEyes != null && distance(lastEyes, target.eyes()) <= JUMP ? minus(target.eyes(), lastEyes) : null;
 		Pos off = moved == null ? null : minus(current.pos(), lastEyes);
 		boolean waits = waits(mode, current, target.eyes(), seconds, sight);
@@ -218,9 +227,30 @@ public final class Follow {
 		}
 		wasOff = off;
 		wasFor = seconds;
-		CameraPose shown = style != null && mode == FollowMode.CHASE ? inPicture(next.pitch() >= -UPWARDS ? next : new CameraPose(next.pos(), next.yaw(), (float) -UPWARDS), target.head()) : next;
-		turned = shown != next;
+		if (style == null || mode != FollowMode.CHASE) {
+			jumps = raised = 0;
+			turned = false;
+			return next;
+		}
+		CameraPose level = next.pitch() >= -UPWARDS ? next : new CameraPose(next.pos(), next.yaw(), (float) -UPWARDS);
+		CameraPose up = higher(level, raise(next.pos(), target, moved == null, seconds, sight));
+		CameraPose shown = inPicture(up, target.head());
+		turned = level != next || shown != up;
 		return shown;
+	}
+
+	/** How much higher the camera is because the target jumps right before it. */
+	private double raise(Pos at, Target target, boolean cut, double seconds, Sight sight) {
+		double near = Math.clamp((STAYS_LEVEL - distance(at, target.eyes())) / (STAYS_LEVEL - JUMPS_WITH), 0, 1);
+		jumps = cut ? near : near + (jumps - near) * Math.exp(-seconds / JUMP_EASE);
+		double wanted = Math.max(0, target.head().y() - target.eyes().y()) * jumps;
+		raised = wanted < SAME ? 0 : Math.clamp(sight.clearDistance(at, new Pos(at.x(), at.y() + wanted + WALL_GAP, at.z())) - WALL_GAP, 0, wanted);
+		raisedTo = new Pos(at.x(), at.y() + raised, at.z());
+		return raised;
+	}
+
+	private static CameraPose higher(CameraPose pose, double by) {
+		return by == 0 ? pose : new CameraPose(new Pos(pose.pos().x(), pose.pos().y() + by, pose.pos().z()), pose.yaw(), pose.pitch());
 	}
 
 	/** Whether a chase has no way to where it should be. It soon hops there, so that a cut now is better. */
@@ -588,7 +618,7 @@ public final class Follow {
 		aimed = stands = turned = glides = false;
 		flight = wasOff = null;
 		lost = false;
-		hopeless = 0;
+		hopeless = jumps = raised = 0;
 		reach = tight = Double.POSITIVE_INFINITY;
 	}
 
