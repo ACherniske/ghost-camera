@@ -3,26 +3,26 @@ package ghostcam.client.ui;
 import ghostcam.client.camera.CameraRig;
 import ghostcam.client.camera.SettingsFile;
 import ghostcam.client.director.AutoDirector;
+import ghostcam.client.target.TargetHands;
 import ghostcam.client.target.Targets;
+import ghostcam.core.camera.ClientSettings;
 import ghostcam.core.camera.FollowMode;
 import ghostcam.core.camera.Projection;
 import ghostcam.core.director.Alarm;
 import ghostcam.core.geom.Pos;
-import ghostcam.net.InventoryOpenPayload;
 import ghostcam.net.TargetInfoPayload;
 import ghostcam.net.TargetNewsPayload;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.stream.Stream;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking;
-import net.fabricmc.fabric.api.client.screen.v1.ScreenEvents;
 import net.minecraft.client.DeltaTracker;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.Hud;
-import net.minecraft.client.gui.screens.Screen;
-import net.minecraft.client.gui.screens.inventory.InventoryScreen;
 import net.minecraft.client.renderer.RenderPipelines;
+import net.minecraft.client.renderer.state.MapRenderState;
 import net.minecraft.core.Holder;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.Identifier;
@@ -58,6 +58,14 @@ public final class PlayerInfo {
 	/** Whose head is further right than this would be behind a panel at the right. */
 	private static final double RIGHT = 0.1;
 
+	private static final Identifier MAP_BACKGROUND = Identifier.withDefaultNamespace("textures/map/map_background.png");
+	/** A map with the paper around it. */
+	private static final int MAP_PAPER = 142;
+	private static final int MAP_EDGE = 7;
+	private static final int MAP_MARGIN = 6;
+	/** Of the picture. */
+	private static final float MAP_HEIGHT = 0.36f;
+
 	private static final int WHITE = 0xFFFFFF;
 	private static final int RED = 0xB01010;
 
@@ -70,6 +78,8 @@ public final class PlayerInfo {
 	private int containerIn;
 	/** Whether it is at the left, for as long as it is open and the shot lasts; null until it is drawn. */
 	private @Nullable Boolean containerLeft;
+	private int mapIn;
+	private final MapRenderState map = new MapRenderState();
 	private @Nullable Component caption;
 	private int captionTicks;
 	private boolean saysName;
@@ -90,14 +100,6 @@ public final class PlayerInfo {
 	public static void register() {
 		ClientPlayNetworking.registerGlobalReceiver(TargetInfoPayload.TYPE, (payload, context) -> INSTANCE.receive(payload));
 		ClientPlayNetworking.registerGlobalReceiver(TargetNewsPayload.TYPE, (payload, context) -> INSTANCE.say(payload.text()));
-		ScreenEvents.AFTER_INIT.register((client, screen, width, height) -> tellInventoryOpened(screen));
-	}
-
-	/** The server hears from Minecraft only when it closes. */
-	private static void tellInventoryOpened(Screen screen) {
-		if (screen instanceof InventoryScreen && ClientPlayNetworking.canSend(InventoryOpenPayload.TYPE)) {
-			ClientPlayNetworking.send(new InventoryOpenPayload());
-		}
 	}
 
 	private void receive(TargetInfoPayload next) {
@@ -151,7 +153,7 @@ public final class PlayerInfo {
 			shownFor = null;
 			heartsTicks = 0;
 			captionTicks = 0;
-			containerIn = 0;
+			containerIn = mapIn = 0;
 			tint = red = 0;
 			alarm.reset();
 			return;
@@ -161,7 +163,7 @@ public final class PlayerInfo {
 			health = player.getHealth();
 			alarm.reset();
 			heartsTicks = 0;
-			containerIn = 0;
+			containerIn = mapIn = 0;
 		}
 		if (!AutoDirector.get().on()) {
 			named = null;
@@ -195,6 +197,7 @@ public final class PlayerInfo {
 		if (containerIn == 0) {
 			containerLeft = null;
 		}
+		mapIn = Math.clamp(mapIn + (SettingsFile.get().settings().heldMap() && !open && !own(player) && holdsMap(player) ? 1 : -1), 0, FADE);
 		int color = edge(player);
 		if (color != 0) {
 			tintColor = color;
@@ -243,6 +246,9 @@ public final class PlayerInfo {
 			} else {
 				besidePlayer(graphics, player, partialTick);
 			}
+			if (mapIn > 0 && !own(player)) {
+				heldMap(graphics, player);
+			}
 			if (containerIn > 0 && container != null) {
 				if (containerLeft == null) {
 					containerLeft = !own(player) && onScreen(graphics, player, partialTick).filter(at -> at.x() > RIGHT).isPresent();
@@ -256,6 +262,30 @@ public final class PlayerInfo {
 			// Above the player, as the chat and the hotbar are below; under cinema bars and boss bars.
 			graphics.centeredText(font, caption, graphics.guiWidth() / 2, Math.max(CAPTION_TOP, graphics.guiHeight() / 6), argb(alpha, WHITE));
 		}
+	}
+
+	private boolean holdsMap(Player player) {
+		return Stream.of(player.getMainHandItem(), player.getOffhandItem()).anyMatch(s -> TargetHands.map(player, s, map));
+	}
+
+	/** In the corner, always the same: it may be there for a whole run. */
+	private void heldMap(GuiGraphicsExtractor graphics, Player player) {
+		if (!holdsMap(player)) {
+			return;
+		}
+		float scale = graphics.guiHeight() * MAP_HEIGHT / MAP_PAPER;
+		var pose = graphics.pose();
+		pose.pushMatrix();
+		pose.translate((float) (graphics.guiWidth() - (MAP_PAPER * scale + MAP_MARGIN) * smooth(mapIn / (double) FADE)), graphics.guiHeight() - MAP_MARGIN - MAP_PAPER * scale);
+		pose.scale(scale);
+		if (SettingsFile.get().settings().panel() == ClientSettings.Panel.SIMPLE) {
+			graphics.fill(0, 0, MAP_PAPER, MAP_PAPER, 0xCD101014);
+		} else {
+			graphics.blit(RenderPipelines.GUI_TEXTURED, MAP_BACKGROUND, 0, 0, 0, 0, MAP_PAPER, MAP_PAPER, 64, 64, 64, 64);
+		}
+		pose.translate(MAP_EDGE, MAP_EDGE);
+		graphics.map(map);
+		pose.popMatrix();
 	}
 
 	/** Whether the picture is what this player sees. */

@@ -1,5 +1,6 @@
 package ghostcam.mixin;
 
+import ghostcam.net.OwnScreenPayload;
 import ghostcam.server.MenuMemory;
 import net.minecraft.network.protocol.game.ServerboundContainerClickPacket;
 import net.minecraft.network.protocol.game.ServerboundPlayerInputPacket;
@@ -30,7 +31,7 @@ abstract class ServerGamePacketListenerImplMixin {
 	private void ghostcam$walked(ServerboundPlayerInputPacket packet, CallbackInfo ci) {
 		var input = packet.input();
 		if (input.forward() || input.backward() || input.left() || input.right() || input.jump()) {
-			((MenuMemory) player).ghostcam$setInventoryOpen(false);
+			((MenuMemory) player).ghostcam$setOwnScreen(OwnScreenPayload.NOTHING);
 		}
 	}
 }

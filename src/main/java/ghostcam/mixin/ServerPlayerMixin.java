@@ -1,6 +1,7 @@
 package ghostcam.mixin;
 
 import com.llamalad7.mixinextras.injector.ModifyExpressionValue;
+import ghostcam.net.OwnScreenPayload;
 import ghostcam.server.GhostSessions;
 import ghostcam.server.MenuMemory;
 import net.minecraft.network.chat.Component;
@@ -25,6 +26,8 @@ abstract class ServerPlayerMixin implements MenuMemory {
 	private Component ghostcam$title = Component.empty();
 	@Unique
 	private boolean ghostcam$inventory;
+	@Unique
+	private OwnScreenPayload ghostcam$screen = OwnScreenPayload.NOTHING;
 
 	@ModifyExpressionValue(method = "openMenu", at = @At(value = "INVOKE", target = "Lnet/minecraft/world/MenuProvider;getDisplayName()Lnet/minecraft/network/chat/Component;"))
 	private Component ghostcam$remember(Component title) {
@@ -45,6 +48,7 @@ abstract class ServerPlayerMixin implements MenuMemory {
 	@Inject(method = {"doCloseContainer", "die"}, at = @At("HEAD"))
 	private void ghostcam$closeInventory(CallbackInfo ci) {
 		ghostcam$inventory = false;
+		ghostcam$screen = OwnScreenPayload.NOTHING;
 	}
 
 	@Override
@@ -55,6 +59,17 @@ abstract class ServerPlayerMixin implements MenuMemory {
 	@Override
 	public void ghostcam$setInventoryOpen(boolean open) {
 		ghostcam$inventory = open;
+	}
+
+	@Override
+	public OwnScreenPayload ghostcam$ownScreen() {
+		return ghostcam$screen;
+	}
+
+	@Override
+	public void ghostcam$setOwnScreen(OwnScreenPayload screen) {
+		ghostcam$screen = screen;
+		ghostcam$inventory = screen.inventory();
 	}
 
 	@Override

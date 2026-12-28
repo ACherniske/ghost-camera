@@ -25,22 +25,24 @@ public record TargetInfoPayload(int entityId, int food, List<MobEffectInstance> 
 	/**
 	 * @param items in the order of its slots
 	 * @param carried what the mouse holds
+	 * @param pointed what the mouse rests on, if the player has this mod too
 	 * @param kind which kind of menu, as Minecraft calls it; empty if it has no name for it
 	 * @param numbers what the menu shows besides: see {@code OpenScreen}
 	 * @param page the open page of the book on a lectern
 	 */
-	public record OpenContainer(Component title, List<ItemStack> items, ItemStack carried, Optional<Identifier> kind, List<Integer> numbers, Optional<Component> page) {
+	public record OpenContainer(Component title, List<ItemStack> items, ItemStack carried, ItemStack pointed, Optional<Identifier> kind, List<Integer> numbers, Optional<Component> page) {
 		static final StreamCodec<RegistryFriendlyByteBuf, OpenContainer> STREAM_CODEC = StreamCodec.composite(
 				ComponentSerialization.STREAM_CODEC, OpenContainer::title,
 				ItemStack.OPTIONAL_LIST_STREAM_CODEC, OpenContainer::items,
 				ItemStack.OPTIONAL_STREAM_CODEC, OpenContainer::carried,
+				ItemStack.OPTIONAL_STREAM_CODEC, OpenContainer::pointed,
 				Identifier.STREAM_CODEC.apply(ByteBufCodecs::optional), OpenContainer::kind,
 				ByteBufCodecs.VAR_INT.apply(ByteBufCodecs.list()), OpenContainer::numbers,
 				ComponentSerialization.OPTIONAL_STREAM_CODEC, OpenContainer::page,
 				OpenContainer::new);
 
 		private boolean same(OpenContainer other) {
-			return title.equals(other.title) && ItemStack.listMatches(items, other.items) && ItemStack.matches(carried, other.carried)
+			return title.equals(other.title) && ItemStack.listMatches(items, other.items) && ItemStack.matches(carried, other.carried) && ItemStack.matches(pointed, other.pointed)
 					&& kind.equals(other.kind) && numbers.equals(other.numbers) && page.equals(other.page);
 		}
 	}

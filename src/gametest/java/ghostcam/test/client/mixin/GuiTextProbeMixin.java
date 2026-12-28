@@ -28,4 +28,9 @@ abstract class GuiTextProbeMixin {
 		var graphics = (GuiGraphicsExtractor) (Object) this;
 		FrameProbe.textAt.put(read.toString(), (double) (graphics.pose().m20() + graphics.pose().m00() * x) / graphics.guiWidth());
 	}
+
+	@Inject(method = "map", at = @At("HEAD"))
+	private void countMap(CallbackInfo ci) {
+		FrameProbe.maps++;
+	}
 }

@@ -30,7 +30,9 @@ class PanelLayoutTest {
 		KINDS.put("minecraft:enchantment", 2);
 		KINDS.put("minecraft:stonecutter", 2);
 		KINDS.put("minecraft:loom", 4);
-		KINDS.put("minecraft:lectern", 0);
+		KINDS.put("minecraft:beacon", 1);
+		KINDS.put("minecraft:merchant", 3 + 3 * 10);
+		KINDS.put("ghostcam:mount", 17);
 		KINDS.put("minecraft:generic_9x3", 27);
 		KINDS.put("minecraft:generic_9x6", 54);
 		KINDS.put("minecraft:generic_3x3", 9);
@@ -91,9 +93,39 @@ class PanelLayoutTest {
 		assertEquals(1, marks(anvil, MarkKind.PLUS).size());
 		assertEquals(1, marks(anvil, MarkKind.COST).size());
 		assertEquals(List.of(0, 1, 2), marks(PanelLayout.of("minecraft:enchantment", 2, true, HIGH), MarkKind.OFFER).stream().map(Mark::number).toList());
-		var lectern = PanelLayout.of("minecraft:lectern", 0, true, HIGH);
-		assertEquals(1, marks(lectern, MarkKind.PAGE).size());
-		assertEquals(1, marks(lectern, MarkKind.PAGE_NUMBER).size());
+		var beacon = PanelLayout.of("minecraft:beacon", 1, true, HIGH);
+		assertEquals(1, marks(beacon, MarkKind.PYRAMID).size());
+		assertEquals(List.of(1, 2), marks(beacon, MarkKind.POWER).stream().map(Mark::number).toList());
+	}
+
+	@Test
+	void everyTradeIsARow() {
+		for (boolean roomy : new boolean[] {false, true}) {
+			var few = PanelLayout.of("minecraft:merchant", 3 + 3 * 4, roomy, HIGH);
+			assertEquals(List.of(0, 1, 2, 3), marks(few, MarkKind.TRADE).stream().map(Mark::number).toList());
+			assertEquals(slot(few, 3).x(), slot(few, 12).x(), "one below the other");
+			assertEquals(slot(few, 3).y(), slot(few, 5).y(), "price and goods");
+			assertTrue(slot(few, 5).x() > slot(few, 4).x() && slot(few, 4).x() > slot(few, 3).x());
+			assertTrue(slot(few, 0).y() > slot(few, 14).y(), "what is paid now is below");
+			var many = PanelLayout.of("minecraft:merchant", 3 + 3 * 10, roomy, HIGH);
+			assertTrue(slot(many, 3 + 3 * 5).x() > slot(many, 5).x(), "the second half beside the first");
+			assertTrue(many.height() < 180, "was " + many.height());
+			var low = PanelLayout.of("minecraft:merchant", 3 + 3 * 10, roomy, 120);
+			assertTrue(low.height() <= 120, "was " + low.height());
+			assertTrue(low.slots().stream().anyMatch(s -> s.index() == 2), "still with what is paid now");
+		}
+		assertEquals(3, PanelLayout.of("minecraft:merchant", 3, true, HIGH).slots().size());
+	}
+
+	@Test
+	void aMountHasItsChestBeside() {
+		var donkey = PanelLayout.of("ghostcam:mount", 17, true, HIGH);
+		assertEquals(slot(donkey, 0).x(), slot(donkey, 1).x());
+		assertTrue(slot(donkey, 1).y() > slot(donkey, 0).y());
+		assertTrue(slot(donkey, 2).x() > slot(donkey, 0).x() + 20);
+		assertEquals(slot(donkey, 2).x(), slot(donkey, 7).x(), "five beside each other");
+		assertEquals(slot(donkey, 2).x(), slot(donkey, 12).x(), "three rows");
+		assertEquals(2, PanelLayout.of("ghostcam:mount", 2, true, HIGH).slots().size());
 	}
 
 	@Test

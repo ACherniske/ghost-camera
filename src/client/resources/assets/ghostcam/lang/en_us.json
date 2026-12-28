@@ -125,6 +125,7 @@
 	"ghostcam.settings.follow_action": "Follow the Action",
 	"ghostcam.settings.brighten_dark": "Brighten Dark Places: %s",
 	"ghostcam.settings.player_info": "Player Info",
+	"ghostcam.settings.held_map": "Held Map",
 	"ghostcam.settings.camera_motion": "Camera Motion: %s",
 	"ghostcam.settings.not_saved": "Could not save the settings. The log tells why",
 	"ghostcam.settings.problem": "Camera settings: %s",

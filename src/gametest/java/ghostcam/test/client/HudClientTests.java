@@ -15,12 +15,14 @@ import ghostcam.core.geom.Box3i;
 import ghostcam.core.geom.Pos;
 import ghostcam.core.rules.ServerConfig;
 import ghostcam.core.zone.ZoneEdits;
+import ghostcam.net.OwnScreenPayload;
 import ghostcam.net.TargetInfoPayload;
 import ghostcam.server.GhostSessions;
 import ghostcam.server.MenuMemory;
 import ghostcam.server.ZoneBroadcast;
 import ghostcam.server.ZoneStore;
 import io.netty.channel.embedded.EmbeddedChannel;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import java.util.Optional;
@@ -34,6 +36,7 @@ import net.fabricmc.fabric.api.client.gametest.v1.context.TestSingleplayerContex
 import net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking;
 import net.minecraft.client.KeyMapping;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.screens.inventory.BookViewScreen;
 import net.minecraft.client.gui.screens.inventory.InventoryScreen;
 import net.minecraft.core.SectionPos;
 import net.minecraft.core.component.DataComponents;
@@ -42,22 +45,30 @@ import net.minecraft.network.Connection;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.protocol.PacketFlow;
 import net.minecraft.network.protocol.game.ServerboundPlayerLoadedPacket;
+import net.minecraft.resources.ResourceKey;
+import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.server.network.CommonListenerCookie;
 import net.minecraft.server.network.Filterable;
 import net.minecraft.world.SimpleContainer;
 import net.minecraft.world.SimpleMenuProvider;
+import net.minecraft.world.effect.MobEffects;
 import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.EntitySpawnReason;
+import net.minecraft.world.entity.EntityTypes;
 import net.minecraft.world.entity.EquipmentSlot;
 import net.minecraft.world.entity.animal.pig.Pig;
 import net.minecraft.world.entity.player.Inventory;
 import net.minecraft.world.inventory.AbstractContainerMenu;
 import net.minecraft.world.inventory.AnvilMenu;
+import net.minecraft.world.inventory.BeaconMenu;
 import net.minecraft.world.inventory.BrewingStandMenu;
 import net.minecraft.world.inventory.CartographyTableMenu;
 import net.minecraft.world.inventory.ChestMenu;
 import net.minecraft.world.inventory.ContainerLevelAccess;
+import net.minecraft.world.inventory.CrafterMenu;
 import net.minecraft.world.inventory.CraftingMenu;
+import net.minecraft.world.inventory.DispenserMenu;
 import net.minecraft.world.inventory.EnchantmentMenu;
 import net.minecraft.world.inventory.FurnaceMenu;
 import net.minecraft.world.inventory.GrindstoneMenu;
@@ -67,12 +78,20 @@ import net.minecraft.world.inventory.SimpleContainerData;
 import net.minecraft.world.inventory.SmithingMenu;
 import net.minecraft.world.inventory.StonecutterMenu;
 import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.ItemStackTemplate;
 import net.minecraft.world.item.Items;
+import net.minecraft.world.item.MapItem;
 import net.minecraft.world.item.alchemy.PotionContents;
 import net.minecraft.world.item.alchemy.Potions;
+import net.minecraft.world.item.component.BundleContents;
 import net.minecraft.world.item.component.DyedItemColor;
+import net.minecraft.world.item.component.ItemContainerContents;
+import net.minecraft.world.item.component.ItemLore;
 import net.minecraft.world.item.component.WrittenBookContent;
+import net.minecraft.world.item.enchantment.Enchantment;
 import net.minecraft.world.item.enchantment.Enchantments;
+import net.minecraft.world.item.trading.ItemCost;
+import net.minecraft.world.item.trading.MerchantOffer;
 import net.minecraft.world.level.GameType;
 import net.minecraft.world.level.ItemLike;
 import net.minecraft.world.level.Level;
@@ -127,6 +146,12 @@ public class HudClientTests implements FabricClientGameTest {
 			kit.test("offersSayTheirLevel", this::offersSayTheirLevel, this::reset);
 			kit.test("lecternPageIsShown", this::lecternPageIsShown, this::reset);
 			kit.test("ownInventoryIsShown", this::ownInventoryIsShown, this::reset);
+			kit.test("beaconTradesAndMountsAreShown", this::beaconTradesAndMountsAreShown, this::reset);
+			kit.test("lockedSlotsAreShown", this::lockedSlotsAreShown, this::reset);
+			kit.test("itemsHaveANote", this::itemsHaveANote, this::reset);
+			kit.test("bundlesShowWhatIsInThem", this::bundlesShowWhatIsInThem, this::reset);
+			kit.test("slotAndPageAreToldToTheServer", this::slotAndPageAreToldToTheServer, this::reset);
+			kit.test("heldMapIsShownFromOutside", this::heldMapIsShownFromOutside, this::reset);
 			kit.test("openInventoryIsToldToTheServer", this::openInventoryIsToldToTheServer, this::reset);
 			kit.test("containerWithoutSlotsIsNoProblem", this::containerWithoutSlotsIsNoProblem, this::reset);
 			kit.test("manyHeartsAreCounted", this::manyHeartsAreCounted, this::reset);
@@ -498,6 +523,7 @@ public class HudClientTests implements FabricClientGameTest {
 		waitUntil(mc -> FrameProbe.allTexts.contains("1. Move quietly."), "the page");
 		context.waitTicks(12);
 		checkPanel("lectern", "The Dungeon Rules", "2. Watch your clank.", "Page 1 of 2");
+		check(!allTexts().contains("Lectern"), "a book needs no name over it, was " + allTexts());
 		world.getServer().runOnServer(s -> s.getPlayerList().getPlayerByName("alice").containerMenu.clickMenuButton(s.getPlayerList().getPlayerByName("alice"), LecternMenu.BUTTON_NEXT_PAGE));
 		waitUntil(mc -> FrameProbe.allTexts.containsAll(List.of("Good luck.", "Page 2 of 2")) && !FrameProbe.allTexts.contains("1. Move quietly."), "the next page");
 		world.getServer().runOnServer(s -> lectern.setItem(0, ItemStack.EMPTY));
@@ -505,11 +531,230 @@ public class HudClientTests implements FabricClientGameTest {
 		check(!allTexts().contains("Good luck."), "no page without a book, was " + allTexts());
 	}
 
+	private void beaconTradesAndMountsAreShown() {
+		followAlice();
+		int speed = BeaconMenu.encodeEffect(MobEffects.SPEED);
+		int healing = BeaconMenu.encodeEffect(MobEffects.REGENERATION);
+		open(Blocks.BEACON, "Beacon", (id, inventory, at) -> new BeaconMenu(id, inventory, numbers(4, speed, healing), at), m -> put(m, Items.EMERALD));
+		checkPanel("beacon", "Beacon", "Speed", "Regeneration");
+		open(Blocks.BEACON, "Strong", (id, inventory, at) -> new BeaconMenu(id, inventory, numbers(4, speed, speed), at), m -> { });
+		checkPanel("beacon-strong", "Strong", "Speed II");
+		check(!allTexts().contains("Regeneration"), "one strong power, was " + allTexts());
+		open(Blocks.BEACON, "Small", (id, inventory, at) -> new BeaconMenu(id, inventory, numbers(1, 0, 0), at), m -> { });
+		checkPanel("beacon-small", "Small");
+		world.getServer().runOnServer(s -> {
+			var alice = s.getPlayerList().getPlayerByName("alice");
+			var villager = EntityTypes.VILLAGER.create(alice.level(), EntitySpawnReason.COMMAND);
+			villager.snapTo(alice.position());
+			villager.setVillagerData(villager.getVillagerData().withLevel(3));
+			var offers = villager.getOffers();
+			offers.clear();
+			offers.add(new MerchantOffer(new ItemCost(Items.PAPER, 24), new ItemStack(Items.EMERALD), 16, 2, 0.05f));
+			offers.add(new MerchantOffer(new ItemCost(Items.EMERALD, 9), new ItemStack(Items.BOOKSHELF), 12, 1, 0.05f));
+			offers.add(new MerchantOffer(new ItemCost(Items.EMERALD, 31), Optional.of(new ItemCost(Items.BOOK)), enchanted(s, Items.ENCHANTED_BOOK, Enchantments.MENDING, 1), 0, 12, 5, 0.2f));
+			offers.add(new MerchantOffer(new ItemCost(Items.BOOK, 4), new ItemStack(Items.EMERALD), 12, 10, 0.05f));
+			offers.add(new MerchantOffer(new ItemCost(Items.EMERALD), new ItemStack(Items.LANTERN), 12, 5, 0.05f));
+			offers.add(new MerchantOffer(new ItemCost(Items.EMERALD, 5), new ItemStack(Items.CLOCK), 12, 15, 0.05f));
+			offers.add(new MerchantOffer(new ItemCost(Items.EMERALD, 20), new ItemStack(Items.NAME_TAG), 12, 30, 0.05f));
+			offers.get(3).setToOutOfStock();
+			villager.setTradingPlayer(alice);
+			villager.openTradingScreen(alice, Component.literal("Librarian"), 3);
+			alice.containerMenu.getSlot(0).set(new ItemStack(Items.EMERALD, 40));
+			alice.containerMenu.getSlot(1).set(new ItemStack(Items.BOOK, 2));
+		});
+		waitUntil(mc -> FrameProbe.allTexts.contains("Librarian - Journeyman"), "the trades");
+		context.waitTicks(12);
+		checkPanel("trades", "24", "9", "31", "40", "Mending");
+		world.getServer().runOnServer(s -> {
+			var alice = s.getPlayerList().getPlayerByName("alice");
+			var donkey = EntityTypes.DONKEY.create(alice.level(), EntitySpawnReason.COMMAND);
+			donkey.snapTo(alice.position());
+			donkey.setTamed(true);
+			donkey.setCustomName(Component.literal("Muffin"));
+			donkey.getSlot(499).set(new ItemStack(Items.CHEST));
+			donkey.openCustomInventoryScreen(alice);
+			alice.containerMenu.getSlot(2).set(new ItemStack(Items.BREAD, 7));
+			alice.containerMenu.getSlot(16).set(new ItemStack(Items.ARROW, 53));
+		});
+		waitUntil(mc -> FrameProbe.allTexts.contains("Muffin"), "the donkey");
+		context.waitTicks(12);
+		checkPanel("donkey", "Muffin", "7", "53");
+		world.getServer().runOnServer(s -> {
+			var alice = s.getPlayerList().getPlayerByName("alice");
+			var horse = EntityTypes.HORSE.create(alice.level(), EntitySpawnReason.COMMAND);
+			horse.snapTo(alice.position());
+			horse.setTamed(true);
+			horse.setItemSlot(EquipmentSlot.SADDLE, new ItemStack(Items.SADDLE));
+			horse.openCustomInventoryScreen(alice);
+		});
+		waitUntil(mc -> FrameProbe.allTexts.contains("Horse"), "the horse");
+		context.waitTicks(12);
+		checkPanel("horse", "Horse");
+	}
+
+	private void lockedSlotsAreShown() {
+		followAlice();
+		open(Blocks.CRAFTER, "Crafter", (id, inventory, at) -> new CrafterMenu(id, inventory), m -> {
+			put(m, Items.IRON_INGOT, Items.IRON_INGOT);
+			((CrafterMenu) m).setSlotState(2, false);
+			((CrafterMenu) m).setSlotState(6, false);
+		});
+		checkPanel("crafter", "Crafter");
+	}
+
+	private static ItemStack enchanted(MinecraftServer server, ItemLike item, ResourceKey<Enchantment> enchantment, int level) {
+		var stack = new ItemStack(item);
+		stack.enchant(server.registryAccess().lookupOrThrow(Registries.ENCHANTMENT).getOrThrow(enchantment), level);
+		return stack;
+	}
+
+	/** As if alice had the mod and her mouse there. */
+	private void alicePoints(int slot) {
+		wears(p -> ((MenuMemory) p).ghostcam$setOwnScreen(new OwnScreenPayload(false, p.containerMenu.containerId, slot, -1)));
+		context.waitTicks(4);
+	}
+
+	private void itemsHaveANote() {
+		followAlice();
+		open(Blocks.BARREL, "Loot", (id, inventory, at) -> ChestMenu.threeRows(id, inventory), m -> {
+			m.getSlot(3).set(new ItemStack(Items.BREAD, 9));
+			m.getSlot(6).set(PotionContents.createItemStack(Items.POTION, Potions.LONG_SWIFTNESS));
+		});
+		wears(p -> {
+			var sword = enchanted(p.level().getServer(), Items.DIAMOND_SWORD, Enchantments.SHARPNESS, 5);
+			sword.enchant(p.registryAccess().lookupOrThrow(Registries.ENCHANTMENT).getOrThrow(Enchantments.VANISHING_CURSE), 1);
+			sword.setDamageValue(1000);
+			sword.set(DataComponents.CUSTOM_NAME, Component.literal("Clanker"));
+			sword.set(DataComponents.LORE, new ItemLore(List.of(Component.literal("It has seen things"))));
+			p.containerMenu.getSlot(4).set(sword);
+			var pick = new ItemStack(Items.IRON_PICKAXE);
+			pick.setDamageValue(240);
+			p.containerMenu.getSlot(5).set(pick);
+		});
+		context.waitTicks(4);
+		check(!allTexts().contains("Clanker"), "nothing without the mouse, was " + allTexts());
+		alicePoints(3);
+		check(!allTexts().contains("Bread"), "nothing to say about bread, was " + allTexts());
+		alicePoints(4);
+		checkPanel("note-sword", "Loot", "Clanker", "Sharpness V", "Curse of Vanishing", "It has seen things", "Durability: 561 / 1561");
+		check(allTexts().stream().noneMatch(t -> t.contains("Attack")), "not what every sword does, was " + allTexts());
+		alicePoints(5);
+		checkPanel("note-worn", "Iron Pickaxe", "Durability: 10 / 250");
+		alicePoints(6);
+		checkPanel("note-potion", "Potion of Swiftness", "Speed (08:00)");
+		alicePoints(-1);
+		wears(p -> p.containerMenu.setCarried(new ItemStack(Items.EMERALD, 6)));
+		context.waitTicks(4);
+		checkPanel("note-carried", "Emerald", "6");
+	}
+
+	private void bundlesShowWhatIsInThem() {
+		followAlice();
+		open(Blocks.BARREL, "Loot", (id, inventory, at) -> ChestMenu.sixRows(id, inventory), m -> {
+			var bundle = new ItemStack(Items.BUNDLE);
+			bundle.set(DataComponents.BUNDLE_CONTENTS, new BundleContents(List.of(ItemStackTemplate.fromNonEmptyStack(new ItemStack(Items.ARROW, 23)), ItemStackTemplate.fromNonEmptyStack(new ItemStack(Items.EMERALD, 11)))));
+			m.setCarried(bundle);
+			var box = new ItemStack(Items.SHULKER_BOX);
+			var all = new ArrayList<ItemStack>();
+			for (int i = 0; i < 27; i++) {
+				all.add(new ItemStack(Items.IRON_INGOT, 30 + i));
+			}
+			box.set(DataComponents.CONTAINER, ItemContainerContents.fromItems(all));
+			m.getSlot(0).set(box);
+		});
+		checkPanel("note-bundle", "Bundle", "23", "11");
+		wears(p -> p.containerMenu.setCarried(ItemStack.EMPTY));
+		alicePoints(0);
+		// Under six rows there is not always room for all of it.
+		checkPanel("note-shulker-small", "Shulker Box", "30", "38");
+		open(Blocks.BARREL, "Dropper", (id, inventory, at) -> new DispenserMenu(id, inventory), m -> { });
+		wears(p -> {
+			var box = new ItemStack(Items.SHULKER_BOX);
+			var all = new ArrayList<ItemStack>();
+			for (int i = 0; i < 27; i++) {
+				all.add(new ItemStack(Items.IRON_INGOT, 30 + i));
+			}
+			box.set(DataComponents.CONTAINER, ItemContainerContents.fromItems(all));
+			p.containerMenu.getSlot(4).set(box);
+		});
+		alicePoints(4);
+		checkPanel("note-shulker", "Shulker Box", "30", "38", "56");
+	}
+
+	private OwnScreenPayload toldToTheServer() {
+		return world.getServer().computeOnServer(s -> ((MenuMemory) s.getPlayerList().getPlayers().getFirst()).ghostcam$ownScreen());
+	}
+
+	/** This game plays the part of a filmed player with the mod. */
+	private void slotAndPageAreToldToTheServer() {
+		context.runOnClient(mc -> mc.gui.setScreen(new InventoryScreen(mc.player)));
+		context.waitTicks(3);
+		int slot = 20;
+		double[] at = context.computeOnClient(mc -> {
+			var screen = (InventoryScreen) mc.gui.screen();
+			var place = screen.getMenu().getSlot(slot);
+			double scale = mc.getWindow().getGuiScale();
+			return new double[] {((screen.width - 176) / 2 + place.x + 8) * scale, ((screen.height - 166) / 2 + place.y + 8) * scale};
+		});
+		context.getInput().setCursorPos(at[0], at[1]);
+		context.waitTicks(8);
+		check(toldToTheServer().equals(new OwnScreenPayload(true, 0, slot, -1)), "the slot under the mouse, was " + toldToTheServer());
+		context.getInput().setCursorPos(1, 1);
+		context.waitTicks(8);
+		check(toldToTheServer().slot() == -1, "none, was " + toldToTheServer());
+		context.getInput().pressKey(InputConstants.KEY_ESCAPE);
+		context.waitTicks(5);
+		context.runOnClient(mc -> {
+			var screen = new BookViewScreen(new BookViewScreen.BookAccess(List.of(Component.literal("One"), Component.literal("Two"))));
+			mc.gui.setScreen(screen);
+			screen.setPage(1);
+		});
+		context.waitTicks(5);
+		check(toldToTheServer().equals(new OwnScreenPayload(false, 0, -1, 1)), "the second page, was " + toldToTheServer());
+		context.getInput().pressKey(InputConstants.KEY_ESCAPE);
+		context.waitTicks(5);
+		check(toldToTheServer().equals(OwnScreenPayload.NOTHING), "closed, was " + toldToTheServer());
+	}
+
+	private boolean mapDrawn() {
+		context.runOnClient(mc -> FrameProbe.maps = 0);
+		context.waitTicks(3);
+		return context.computeOnClient(mc -> FrameProbe.maps) > 0;
+	}
+
+	private void heldMapIsShownFromOutside() {
+		followAlice();
+		wears(p -> {
+			p.setItemSlot(EquipmentSlot.OFFHAND, MapItem.create(p.level(), p.getBlockX(), p.getBlockZ(), (byte) 0, true, false));
+			p.doTick();
+		});
+		context.waitTicks(20);
+		check(!mapDrawn(), "not unless it is wanted");
+		context.runOnClient(mc -> SettingsFile.get().set(SettingsFile.get().settings().withHeldMap(true)));
+		context.waitTicks(12);
+		check(mapDrawn(), "the map");
+		context.takeScreenshot("panel-held-map-parchment");
+		wears(p -> p.openMenu(new SimpleMenuProvider((id, inventory, q) -> ChestMenu.threeRows(id, inventory), Component.literal("Chest"))));
+		context.waitTicks(16);
+		check(!mapDrawn(), "not beside an open chest");
+		wears(ServerPlayer::closeContainer);
+		context.waitTicks(16);
+		check(mapDrawn(), "there again");
+		context.runOnClient(mc -> {
+			while (CameraRig.get().mode() != FollowMode.FIRST_PERSON) {
+				CameraRig.get().nextMode();
+			}
+		});
+		context.waitTicks(12);
+		check(!mapDrawn(), "in first person it is in the hand");
+		context.runOnClient(mc -> SettingsFile.get().set(SettingsFile.get().settings().withHeldMap(false)));
+	}
+
 	private void containerWithoutSlotsIsNoProblem() {
 		followAlice();
 		world.getServer().runOnServer(s -> {
 			var player = s.getPlayerList().getPlayerByName("alice");
-			var info = new TargetInfoPayload(player.getId(), 20, List.of(), 0, List.of(), Optional.of(new TargetInfoPayload.OpenContainer(Component.literal("Nothing"), List.of(), ItemStack.EMPTY, Optional.empty(), List.of(), Optional.empty())));
+			var info = new TargetInfoPayload(player.getId(), 20, List.of(), 0, List.of(), Optional.of(new TargetInfoPayload.OpenContainer(Component.literal("Nothing"), List.of(), ItemStack.EMPTY, ItemStack.EMPTY, Optional.empty(), List.of(), Optional.empty())));
 			s.getPlayerList().getPlayers().stream().filter(p -> p != player).forEach(p -> ServerPlayNetworking.send(p, info));
 		});
 		waitUntil(mc -> FrameProbe.allTexts.contains("Nothing"), "its title");

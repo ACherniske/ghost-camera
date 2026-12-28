@@ -19,6 +19,8 @@ import org.jspecify.annotations.Nullable;
 /** The camera settings. Changes count at once and are saved when the screen goes. */
 public class SettingsScreen extends Screen {
 	private static final int WIDTH = 200;
+	/** Two beside each other. */
+	private static final int HALF = 98;
 	private static final int HEIGHT = 20;
 	private static final int ROW = 24;
 	private static final int TITLE_Y = 12;
@@ -48,8 +50,10 @@ public class SettingsScreen extends Screen {
 		addRenderableWidget(new StringWidget((width - font.width(title)) / 2, TITLE_Y, font.width(title), font.lineHeight, title, font));
 		if (picture) {
 			addRenderableWidget(new Slider(0, "camera_motion", 0, ClientSettings.MAX_CAMERA_MOTION, 0.1, now.cameraMotion(), SettingsScreen::percent, ClientSettings::withCameraMotion));
-			addRenderableWidget(CycleButton.onOffBuilder(now.playerInfo()).create(left, TOP + ROW, WIDTH, HEIGHT, Component.translatable("ghostcam.settings.player_info"),
+			addRenderableWidget(CycleButton.onOffBuilder(now.playerInfo()).create(left, TOP + ROW, HALF, HEIGHT, Component.translatable("ghostcam.settings.player_info"),
 					(button, on) -> change(SettingsFile.get().settings().withPlayerInfo(on))));
+			addRenderableWidget(CycleButton.onOffBuilder(now.heldMap()).create(left + WIDTH - HALF, TOP + ROW, HALF, HEIGHT, Component.translatable("ghostcam.settings.held_map"),
+					(button, on) -> change(SettingsFile.get().settings().withHeldMap(on))));
 			addRenderableWidget(CycleButton.onOffBuilder(now.cinemaBars()).create(left, TOP + 2 * ROW, WIDTH, HEIGHT, Component.translatable("ghostcam.settings.cinema_bars"),
 					(button, on) -> change(SettingsFile.get().settings().withCinemaBars(on))));
 			addRenderableWidget(CycleButton.builder(SettingsScreen::name, now.look()).withValues(ClientSettings.Look.values()).create(left, TOP + 3 * ROW, WIDTH, HEIGHT,

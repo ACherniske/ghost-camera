@@ -2489,7 +2489,7 @@ public class DirectorClientTests implements FabricClientGameTest {
 			});
 			// There is no zone here, so this is said by hand. Before the cut, as in a game.
 			world.getServer().runOnServer(s -> ServerPlayNetworking.send(s.getPlayerList().getPlayers().getFirst(), new TargetInfoPayload(s.getPlayerList().getPlayers().getLast().getId(), 20, List.of(), 0,
-					Collections.nCopies(9, ItemStack.EMPTY), Optional.of(new TargetInfoPayload.OpenContainer(Component.literal("Loot"), Collections.nCopies(27, new ItemStack(Items.BREAD)), ItemStack.EMPTY,
+					Collections.nCopies(9, ItemStack.EMPTY), Optional.of(new TargetInfoPayload.OpenContainer(Component.literal("Loot"), Collections.nCopies(27, new ItemStack(Items.BREAD)), ItemStack.EMPTY, ItemStack.EMPTY,
 							Optional.of(Identifier.withDefaultNamespace("generic_9x3")), List.of(), Optional.empty())))));
 			waitForKind(Shot.Kind.HAND);
 			context.waitTicks(10);

@@ -18,7 +18,9 @@ public record PanelLayout(int width, int height, List<Slot> slots, List<Mark> ma
 
 	/** The player's own inventory, for which Minecraft has no name. */
 	public static final String INVENTORY = "ghostcam:inventory";
-	/** Which items of it are what: before these come helmet to boots. */
+	/** What a horse and others that are ridden wear and carry: Minecraft has no name for it either. */
+	public static final String MOUNT = "ghostcam:mount";
+	/** Which items of the inventory are what: before these come helmet to boots. */
 	public static final int OFFHAND = 4;
 	public static final int HOTBAR = 32;
 	private static final int CRAFTED = 41;
@@ -31,9 +33,15 @@ public record PanelLayout(int width, int height, List<Slot> slots, List<Mark> ma
 	private static final int LINE = 9;
 	/** Enough for Projectile Protection IV. */
 	private static final int OFFER_WIDTH = 160;
-	/** What Minecraft's book has room for. */
-	private static final int PAGE_WIDTH = 114;
-	private static final int PAGE_LINES = 14;
+	private static final int PYRAMID_WIDTH = 38;
+	private static final int PYRAMID_HEIGHT = 31;
+	private static final int POWER_WIDTH = 96;
+	private static final int POWER_HEIGHT = 20;
+	/** The three slots before the trades. */
+	private static final int PAID = 3;
+	private static final int TRADE_ROWS = 5;
+	private static final int TRADE_ARROW = 14;
+	private static final int TRADE_GAP = 7;
 
 	/** @param index in the menu */
 	public record Slot(int index, int x, int y, int size) {
@@ -44,7 +52,7 @@ public record PanelLayout(int width, int height, List<Slot> slots, List<Mark> ma
 	}
 
 	public enum MarkKind {
-		ARROW, PLUS, FLAME, BUBBLES, BREW, FUEL, COST, OFFER, PAGE, PAGE_NUMBER
+		ARROW, PLUS, FLAME, BUBBLES, BREW, FUEL, COST, OFFER, PYRAMID, POWER, TRADE
 	}
 
 	/**
@@ -67,7 +75,9 @@ public record PanelLayout(int width, int height, List<Slot> slots, List<Mark> ma
 			case "minecraft:stonecutter" -> items == 2 && b.inARow(1);
 			case "minecraft:enchantment" -> items == 2 && b.enchanting();
 			case INVENTORY -> (items == HOTBAR + COLUMNS || items == CRAFTED + 5) && b.inventory(items > CRAFTED);
-			case "minecraft:lectern" -> items == 0 && b.lectern();
+			case "minecraft:beacon" -> items == 1 && b.beacon();
+			case "minecraft:merchant" -> items >= PAID && items % 3 == 0 && b.trades(items / 3 - 1, most);
+			case MOUNT -> items >= 2 && (items - 2) % 3 == 0 && b.mount((items - 2) / 3);
 			default -> false;
 		};
 		if (!known) {
@@ -180,9 +190,51 @@ public record PanelLayout(int width, int height, List<Slot> slots, List<Mark> ma
 			return true;
 		}
 
-		boolean lectern() {
-			mark(MarkKind.PAGE, LEFT + 2, top + 1, PAGE_WIDTH + 2, PAGE_LINES * LINE, -1);
-			mark(MarkKind.PAGE_NUMBER, LEFT, bottom + 4, PAGE_WIDTH + 6, LINE, 0);
+		/** What it stands on and what is paid, and beside them its powers. */
+		boolean beacon() {
+			mark(MarkKind.PYRAMID, LEFT, top, PYRAMID_WIDTH, PYRAMID_HEIGHT, 0);
+			slot(0, LEFT + (PYRAMID_WIDTH - size) / 2, bottom + 6, size);
+			int middle = (top + bottom) / 2;
+			int x = right + 8;
+			mark(MarkKind.POWER, x, middle - 2 - POWER_HEIGHT, POWER_WIDTH, POWER_HEIGHT, 1);
+			mark(MarkKind.POWER, x, middle + 2, POWER_WIDTH, POWER_HEIGHT, 2);
+			return true;
+		}
+
+		/** The trades in one column or two, and below what is paid now. */
+		boolean trades(int trades, int most) {
+			int fit = Math.max(1, (most - top - EDGE - TRADE_GAP - size) / pitch);
+			int rows = Math.min(fit, Math.max(Math.min(trades, TRADE_ROWS), (trades + 1) / 2));
+			int row = 0;
+			int left = LEFT;
+			for (int i = 0; i < Math.min(trades, 2 * rows); i++) {
+				if (row == rows) {
+					row = 0;
+					left = right + 12;
+				}
+				trade(PAID + 3 * i, left, top + row * pitch, i);
+				row++;
+			}
+			trade(0, LEFT, trades > 0 ? bottom + TRADE_GAP : top, -1);
+			return true;
+		}
+
+		private void trade(int first, int x, int y, int number) {
+			slot(first, x, y, size);
+			slot(first + 1, x + pitch, y, size);
+			int arrow = x + pitch + size + 3;
+			mark(number < 0 ? MarkKind.ARROW : MarkKind.TRADE, arrow, y + (size - ARROW_HEIGHT) / 2, TRADE_ARROW, ARROW_HEIGHT, number);
+			slot(first + 2, arrow + TRADE_ARROW + 3, y, size);
+		}
+
+		/** Saddle and armor, and beside them its chest. */
+		boolean mount(int columns) {
+			slot(0, LEFT, top, size);
+			slot(1, LEFT, top + pitch, size);
+			int left = right + 8;
+			for (int i = 0; i < 3 * columns; i++) {
+				slot(2 + i, left + i % columns * pitch, top + i / columns * pitch, size);
+			}
 			return true;
 		}
 

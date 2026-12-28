@@ -7,7 +7,7 @@ import net.minecraft.resources.Identifier;
 /** How the panel of an open menu is drawn; named like the settings. Everything is measured from its top left corner. */
 enum PanelLook {
 	/** Torn paper with lines in ink. */
-	PARCHMENT(true, 0xFF3A2618, false, 0x503A2618, 0xFF3A2618, 0xFF2E681C, 0xFFA02A18, 0x78FFFFFF, 0xFFAA3424, 8) {
+	PARCHMENT(true, 0xFF3A2618, 0xFF6B4A2E, false, 0x503A2618, 0xFF3A2618, 0xFF2E681C, 0xFFA02A18, 0x78FFFFFF, 0xFFAA3424, 8) {
 		private static final int FILL = 0x32785832;
 		private static final int LINE = 0xC83A2618;
 
@@ -16,9 +16,10 @@ enum PanelLook {
 			// The paper is 8 wider on every side, and its shadow 4 more.
 			graphics.blitSprite(RenderPipelines.GUI_TEXTURED, sprite("parchment"), -8, -8, width + 20, height + 20);
 			int color = 0xFF000000 | (accent >> 16 & 0xFF) * 3 / 4 << 16 | (accent >> 8 & 0xFF) * 3 / 4 << 8 | (accent & 0xFF) * 3 / 4;
-			for (int x = 0; x < titleWidth + 9; x += 3) {
+			// As long as the title, whose last pixel is a gap.
+			for (int x = 0; x < titleWidth - 1; x += 3) {
 				int y = 16 + x / 3 % 2;
-				graphics.fill(8 + x, y, 8 + Math.min(x + 3, titleWidth + 9), y + 1, color);
+				graphics.fill(8 + x, y, 8 + Math.min(x + 3, titleWidth - 1), y + 1, color);
 			}
 		}
 
@@ -31,9 +32,14 @@ enum PanelLook {
 			graphics.fill(x, y + 1, x + 1, y + height - 1, LINE);
 			graphics.fill(x + width - 1, y + 1, x + width, y + height - 1, LINE);
 		}
+
+		@Override
+		void book(GuiGraphicsExtractor graphics) {
+			graphics.blitSprite(RenderPipelines.GUI_TEXTURED, sprite("book"), 0, 0, BOOK_WIDTH, BOOK_HEIGHT);
+		}
 	},
 	/** Like Minecraft's own windows. */
-	INVENTORY(false, 0xFF404040, false, 0xFF8B8B8B, 0xFFFFFFFF, 0xFF80FF20, 0xFFFF6060, 0xFFFFFFFF, 0xFFFFFFFF, 4) {
+	INVENTORY(false, 0xFF404040, 0xFF5A5A5A, false, 0xFF8B8B8B, 0xFFFFFFFF, 0xFF80FF20, 0xFFFF6060, 0xFFFFFFFF, 0xFFFFFFFF, 4) {
 		@Override
 		void panel(GuiGraphicsExtractor graphics, int width, int height, int titleWidth, int accent) {
 			int left = -4;
@@ -59,9 +65,19 @@ enum PanelLook {
 			graphics.fill(x + 1, y + height - 1, x + width, y + height, 0xFFFFFFFF);
 			graphics.fill(x + width - 1, y + 1, x + width, y + height, 0xFFFFFFFF);
 		}
+
+		@Override
+		void book(GuiGraphicsExtractor graphics) {
+			graphics.blit(RenderPipelines.GUI_TEXTURED, BOOK, 0, 0, 20, 1, BOOK_WIDTH, BOOK_HEIGHT, 256, 256);
+		}
+
+		@Override
+		int dark() {
+			return PARCHMENT.bad;
+		}
 	},
 	/** Dark glass. */
-	SIMPLE(false, 0xFFFFFFFF, true, 0x46FFFFFF, 0xFFFFFFFF, 0xFF80FF20, 0xFFFF6060, 0xFFFFFFFF, 0xFFFFFFFF, 2) {
+	SIMPLE(false, 0xFFFFFFFF, 0xFFB8BCC4, true, 0x46FFFFFF, 0xFFFFFFFF, 0xFF80FF20, 0xFFFF6060, 0xFFFFFFFF, 0xFFFFFFFF, 2) {
 		@Override
 		void panel(GuiGraphicsExtractor graphics, int width, int height, int titleWidth, int accent) {
 			graphics.fill(-2, -2, width + 2, height + 2, 0xCD101014);
@@ -73,6 +89,23 @@ enum PanelLook {
 			graphics.fill(x, y, x + width - 1, y + height - 1, 0x26FFFFFF);
 		}
 
+		/** Its cover, the pages beneath the open one, and the fold. */
+		@Override
+		void book(GuiGraphicsExtractor graphics) {
+			graphics.fill(0, 0, BOOK_WIDTH, BOOK_HEIGHT, 0xFFD6B270);
+			graphics.fill(1, 1, BOOK_WIDTH - 1, BOOK_HEIGHT - 1, 0xF0101014);
+			for (int i = 0; i < 3; i++) {
+				int edge = BOOK_WIDTH - 4 - 2 * i;
+				graphics.fill(edge, 4 + i, edge + 1, BOOK_HEIGHT - 4 - i, 0x60FFFFFF);
+				graphics.fill(8, BOOK_HEIGHT - 4 - 2 * i, edge, BOOK_HEIGHT - 3 - 2 * i, 0x60FFFFFF);
+			}
+			graphics.fill(1, 1, 7, BOOK_HEIGHT - 1, 0xFF7A5C30);
+			graphics.fillGradient(7, 1, 12, BOOK_HEIGHT - 1, 0x50000000, 0x50000000);
+			for (int y = 8; y < BOOK_HEIGHT - 10; y += 12) {
+				graphics.fill(3, y, 5, y + 6, 0xFFD6B270);
+			}
+		}
+
 		@Override
 		int inset(int size) {
 			return (size - 17) / 2;
@@ -80,10 +113,16 @@ enum PanelLook {
 	};
 
 	private static final int BLACK = 0xFF000000;
+	/** Every open book is as big as Minecraft's, with the page in the same place. */
+	static final int BOOK_WIDTH = 146;
+	static final int BOOK_HEIGHT = 180;
+	private static final Identifier BOOK = Identifier.withDefaultNamespace("textures/gui/book.png");
 
 	/** Whether the slots have air around the items. */
 	final boolean roomy;
 	final int ink;
+	/** For what is less important. */
+	final int soft;
 	/** Whether texts have a shadow. */
 	final boolean shadow;
 	/** An arrow before anything is done, and after. */
@@ -98,9 +137,10 @@ enum PanelLook {
 	/** How far it reaches over its edges. */
 	final int border;
 
-	PanelLook(boolean roomy, int ink, boolean shadow, int pale, int full, int good, int bad, int hint, int hand, int border) {
+	PanelLook(boolean roomy, int ink, int soft, boolean shadow, int pale, int full, int good, int bad, int hint, int hand, int border) {
 		this.roomy = roomy;
 		this.ink = ink;
+		this.soft = soft;
 		this.shadow = shadow;
 		this.pale = pale;
 		this.full = full;
@@ -112,6 +152,14 @@ enum PanelLook {
 	}
 
 	abstract void panel(GuiGraphicsExtractor graphics, int width, int height, int titleWidth, int accent);
+
+	/** An open book without words. */
+	abstract void book(GuiGraphicsExtractor graphics);
+
+	/** Red that can be read on the panel itself, not only in a dark box. */
+	int dark() {
+		return bad;
+	}
 
 	/** Also for what is wider than a slot. */
 	abstract void slot(GuiGraphicsExtractor graphics, int x, int y, int width, int height);

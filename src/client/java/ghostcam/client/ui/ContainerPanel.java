@@ -5,16 +5,22 @@ import ghostcam.core.view.PanelLayout;
 import ghostcam.core.view.PanelLayout.Mark;
 import ghostcam.core.view.PanelLayout.Slot;
 import ghostcam.net.TargetInfoPayload.OpenContainer;
+import java.util.Arrays;
 import java.util.List;
+import java.util.stream.Stream;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
+import net.minecraft.client.gui.Hud;
 import net.minecraft.client.renderer.RenderPipelines;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.Identifier;
+import net.minecraft.util.Util;
+import net.minecraft.world.inventory.BeaconMenu;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.enchantment.Enchantment;
+import org.jspecify.annotations.Nullable;
 
 /** What the followed player has open, at the side of the picture where the player is not: a chest, or a workstation and what it is doing. */
 final class ContainerPanel {
@@ -28,13 +34,21 @@ final class ContainerPanel {
 	private static final int TITLE_X = 8;
 	private static final int TITLE_Y = 6;
 
-	/** Minecraft's open book, and where its page is. */
-	private static final Identifier BOOK = Identifier.withDefaultNamespace("textures/gui/book.png");
-	private static final int BOOK_WIDTH = 146;
-	private static final int BOOK_HEIGHT = 180;
-	private static final Mark BOOK_PAGE = new Mark(PanelLayout.MarkKind.PAGE, 16, 30, 114, 14 * LINE, -1);
-	private static final int BOOK_NUMBER_RIGHT = 128;
-	private static final int BOOK_NUMBER_Y = 15;
+	/** Where the page is in an open book. */
+	private static final int PAGE_X = 16;
+	private static final int PAGE_Y = 30;
+	private static final int PAGE_WIDTH = 114;
+	private static final int PAGE_LINES = 14;
+	private static final int PAGE_NUMBER_RIGHT = 128;
+	private static final int PAGE_NUMBER_Y = 15;
+	/** From a panel to the note below it. */
+	private static final int NOTE_GAP = 3;
+
+	/** So that at least a few lines fit. */
+	private static final int NOTE_ROOM = 54;
+
+	private static double lift;
+	private static long liftedAt;
 
 	private final GuiGraphicsExtractor graphics;
 	private final Font font = Minecraft.getInstance().font;
@@ -56,20 +70,33 @@ final class ContainerPanel {
 		return open.kind().map(Identifier::toString).orElse("");
 	}
 
+	private boolean book() {
+		return kind().equals("minecraft:lectern") || kind().equals("ghostcam:book");
+	}
+
 	private void extract(boolean left, double in) {
-		boolean book = look == PanelLook.INVENTORY && kind().equals("minecraft:lectern");
+		boolean book = book();
 		var layout = PanelLayout.of(kind(), open.items().size(), look.roomy, graphics.guiHeight() - 2 * (look.border + MARGIN));
-		int width = book ? BOOK_WIDTH : Math.max(layout.width(), Math.max(font.width(open.title()), font.width(cost())) + 2 * TITLE_X);
-		int height = book ? BOOK_HEIGHT : layout.height();
+		int width = book ? PanelLook.BOOK_WIDTH : Math.max(layout.width(), Math.max(font.width(open.title()), font.width(cost())) + 2 * TITLE_X);
+		int height = book ? PanelLook.BOOK_HEIGHT : layout.height();
 		int border = book ? 0 : look.border;
-		float scale = scale(width + 2 * border);
+		int noteTop = height + border + NOTE_GAP + look.border;
+		// The same with a note and without, or it would change as the mouse moves.
+		float scale = scale(width + 2 * border, book ? 0 : border + noteTop + NOTE_ROOM + look.border);
+		var note = note();
+		int most = (int) ((graphics.guiHeight() - 2 * MARGIN) / scale) - border - noteTop - look.border;
+		double top = (graphics.guiHeight() - height * scale) / 2;
+		double over = note == null ? 0 : top + (noteTop + note.height(most) + look.border) * scale - (graphics.guiHeight() - MARGIN);
+		// Up, if there is no room for it below, but not out of the picture.
+		top -= lift(Math.clamp(over, 0, Math.max(0, top - border * scale - MARGIN)));
 		var pose = graphics.pose();
 		pose.pushMatrix();
 		double shown = ((width + border) * scale + MARGIN) * in;
-		pose.translate((float) Math.round(left ? shown - width * scale : graphics.guiWidth() - shown), Math.round((graphics.guiHeight() - height * scale) / 2));
+		pose.translate((float) Math.round(left ? shown - width * scale : graphics.guiWidth() - shown), Math.round(top));
 		pose.scale(scale);
 		if (book) {
-			book();
+			look.book(graphics);
+			page();
 		} else {
 			look.panel(graphics, width, height, font.width(open.title()), accent());
 			text(open.title(), TITLE_X, TITLE_Y, look.ink);
@@ -79,21 +106,52 @@ final class ContainerPanel {
 			layout.marks().forEach(this::mark);
 			pose.translate(-((width - layout.width()) / 2), 0);
 		}
-		if (!open.carried().isEmpty()) {
-			// Nobody tells the server where the mouse is.
-			item(open.carried(), width - 16, height + border + 4);
+		if (note != null) {
+			pose.translate(left ? 0 : width - note.width(), noteTop);
+			note.extract(graphics, look, most, accent());
 		}
 		pose.popMatrix();
 	}
 
-	/** Smaller if it would cover a player in the middle, but only so that the pixels stay sharp. */
-	private float scale(int width) {
+	/** Softly there, except in a panel that has just opened. */
+	private static double lift(double to) {
+		long now = Util.getMillis();
+		double seconds = (now - liftedAt) / 1000.0;
+		liftedAt = now;
+		lift = seconds > 0.5 ? to : lift + (to - lift) * (1 - Math.exp(-10 * seconds));
+		return lift;
+	}
+
+	/** About what the mouse holds, or what it rests on, or else what it is all about here. */
+	private @Nullable ItemNote note() {
+		if (!open.carried().isEmpty()) {
+			return new ItemNote(open.carried());
+		}
+		int[] main = switch (kind()) {
+			case "minecraft:crafting" -> new int[] {0};
+			case "minecraft:crafter_3x3" -> new int[] {9};
+			case "minecraft:anvil", "minecraft:grindstone", "minecraft:cartography_table" -> new int[] {2, 0};
+			case "minecraft:smithing" -> new int[] {3, 1};
+			case "minecraft:enchantment" -> new int[] {0};
+			case "minecraft:merchant" -> new int[] {2};
+			case PanelLayout.INVENTORY -> new int[] {PanelLayout.HOTBAR + number(0)};
+			default -> new int[0];
+		};
+		return Stream.concat(Stream.of(open.pointed()), Arrays.stream(main).filter(i -> i < open.items().size()).mapToObj(open.items()::get))
+				.filter(s -> !s.isEmpty()).map(ItemNote::new).filter(ItemNote::says).findFirst().orElse(null);
+	}
+
+	/** Smaller if it would cover a player in the middle or be too high, but only so that the pixels stay sharp. */
+	private float scale(int width, int height) {
 		int gui = Math.max(1, (int) Minecraft.getInstance().getWindow().getGuiScale());
 		int room = graphics.guiWidth() / 2 - PLAYER - MARGIN;
 		int pixels = gui;
 		// Not so small that it is hard to read, unless it would hide the player.
 		int least = width + MARGIN > graphics.guiWidth() / 2 ? (gui + 1) / 2 : (2 * gui + 2) / 3;
 		while (pixels > least && width * pixels > room * gui) {
+			pixels--;
+		}
+		while (pixels > (gui + 1) / 2 && height * pixels > (graphics.guiHeight() - 2 * MARGIN) * gui) {
 			pixels--;
 		}
 		return pixels / (float) gui;
@@ -108,8 +166,10 @@ final class ContainerPanel {
 			case "minecraft:anvil", "minecraft:grindstone", "minecraft:stonecutter", "minecraft:smithing" -> 0x969CAA;
 			case "minecraft:loom" -> 0xD8607A;
 			case "minecraft:cartography_table" -> 0x7A9660;
-			case "minecraft:lectern" -> 0xD6B270;
 			case "minecraft:shulker_box" -> 0xA878B0;
+			case "minecraft:beacon" -> 0x5CC8C0;
+			case "minecraft:merchant" -> 0x5FA04E;
+			case PanelLayout.MOUNT -> 0xA87848;
 			case PanelLayout.INVENTORY -> 0x7A9660;
 			default -> 0xC89040;
 		};
@@ -125,18 +185,63 @@ final class ContainerPanel {
 	}
 
 	private void slot(Slot slot) {
-		look.slot(graphics, slot.x(), slot.y(), slot.size(), slot.size());
-		int inset = look.inset(slot.size());
 		ItemStack stack = open.items().get(slot.index());
-		if (kind().equals(PanelLayout.INVENTORY)) {
-			if (stack.isEmpty() && slot.index() < WORN.size()) {
-				graphics.blitSprite(RenderPipelines.GUI_TEXTURED, game("slot/" + WORN.get(slot.index())), slot.x() + inset, slot.y() + inset, 16, 16, look.hint);
+		int inset = look.inset(slot.size());
+		String outline = null;
+		boolean selected = false;
+		switch (kind()) {
+			case PanelLayout.INVENTORY -> {
+				outline = slot.index() < WORN.size() ? WORN.get(slot.index()) : null;
+				selected = slot.index() == PanelLayout.HOTBAR + number(0);
 			}
-			if (slot.index() == PanelLayout.HOTBAR + number(0)) {
-				look.selected(graphics, slot.x(), slot.y(), slot.size());
+			case PanelLayout.MOUNT -> {
+				if (slot.index() < 2 && number(slot.index()) == 0) {
+					return;
+				}
+				// Without a saddle it is a llama.
+				outline = slot.index() == 0 ? "saddle" : slot.index() > 1 ? null : number(0) == 0 ? "llama_armor" : "horse_armor";
 			}
+			case "minecraft:merchant" -> {
+				if (slot.index() >= 3 && slot.index() % 3 == 1 && stack.isEmpty()) {
+					return;
+				}
+				selected = slot.index() % 3 == 2 && slot.index() / 3 - 1 == number(0) && number(0) >= 0;
+			}
+			case "minecraft:crafter_3x3" -> {
+				if (slot.index() < 9 && (number(0) >> slot.index() & 1) != 0) {
+					locked(slot);
+					return;
+				}
+			}
+			default -> { }
+		}
+		look.slot(graphics, slot.x(), slot.y(), slot.size(), slot.size());
+		if (stack.isEmpty() && outline != null) {
+			graphics.blitSprite(RenderPipelines.GUI_TEXTURED, game("slot/" + outline), slot.x() + inset, slot.y() + inset, 16, 16, look.hint);
+		}
+		if (selected) {
+			look.selected(graphics, slot.x(), slot.y(), slot.size());
 		}
 		item(stack, slot.x() + inset, slot.y() + inset);
+	}
+
+	private void locked(Slot slot) {
+		if (look == PanelLook.INVENTORY) {
+			graphics.blitSprite(RenderPipelines.GUI_TEXTURED, game("crafter/disabled_slot"), slot.x(), slot.y(), 18, 18);
+			return;
+		}
+		look.slot(graphics, slot.x(), slot.y(), slot.size(), slot.size());
+		cross(slot.x() + 5, slot.y() + 5, slot.size() - 11, look.pale);
+		cross(slot.x() + 6, slot.y() + 5, slot.size() - 11, look.pale);
+	}
+
+	private void cross(int x, int y, int size, int color) {
+		for (int i = 0; i < size; i++) {
+			graphics.fill(x + i, y + i, x + i + 1, y + i + 1, color);
+			if (i != size - 1 - i) {
+				graphics.fill(x + size - 1 - i, y + i, x + size - i, y + i + 1, color);
+			}
+		}
 	}
 
 	private void item(ItemStack stack, int x, int y) {
@@ -181,17 +286,47 @@ final class ContainerPanel {
 			}
 			case COST -> {
 				// The light colours are for dark boxes, and Minecraft's window has none here.
-				var colors = look == PanelLook.INVENTORY ? PanelLook.PARCHMENT : look;
-				text(cost(), mark.x(), mark.y(), number(1) == 0 ? colors.good : colors.bad);
+				text(cost(), mark.x(), mark.y(), number(1) != 0 ? look.dark() : look == PanelLook.INVENTORY ? PanelLook.PARCHMENT.good : look.good);
 			}
 			case OFFER -> offer(mark);
-			case PAGE -> page(mark, look.ink);
-			case PAGE_NUMBER -> {
-				if (open.page().isPresent()) {
-					text(pageNumber(), mark.x() + (mark.width() - font.width(pageNumber())) / 2, mark.y(), look.ink);
+			case PYRAMID -> pyramid(mark);
+			case POWER -> power(mark);
+			case TRADE -> {
+				boolean soldOut = (number(1) >> mark.number() & 1) != 0;
+				arrow(mark, soldOut || look == PanelLook.INVENTORY ? look.pale : look.full, mark.width());
+				if (soldOut) {
+					cross(mark.x() + 3, mark.y() + 4, 7, look.dark());
 				}
 			}
 		}
+	}
+
+	/** The beacon and what it stands on. */
+	private void pyramid(Mark mark) {
+		int middle = mark.x() + mark.width() / 2;
+		graphics.fill(middle - 3, mark.y(), middle + 3, mark.y() + 6, 0xFF000000 | accent());
+		for (int i = 0; i < 4; i++) {
+			int half = mark.width() / 2 - 4 * (3 - i);
+			int y = mark.y() + 7 + 6 * i;
+			graphics.fill(middle - half, y, middle + half, y + 5, i < number(mark.number()) ? 0xFF000000 | accent() : look.pale);
+		}
+	}
+
+	/** Both powers the same makes it a strong one. */
+	private void power(Mark mark) {
+		int id = number(mark.number());
+		boolean second = mark.number() == 2;
+		if (second && (number(0) < 4 || id != 0 && id == number(1))) {
+			return;
+		}
+		look.slot(graphics, mark.x(), mark.y(), mark.height(), mark.height());
+		var effect = BeaconMenu.decodeEffect(id);
+		if (effect == null) {
+			return;
+		}
+		graphics.blitSprite(RenderPipelines.GUI_TEXTURED, Hud.getMobEffectSprite(effect), mark.x() + 1, mark.y() + 1, 18, 18);
+		String name = effect.value().getDisplayName().getString() + (!second && id == number(2) ? " II" : "");
+		text(Component.literal(name), mark.x() + mark.height() + 4, mark.y() + 6, look.ink);
 	}
 
 	private static Identifier game(String name) {
@@ -257,28 +392,16 @@ final class ContainerPanel {
 		return Component.literal(font.plainSubstrByWidth(name, room - font.width(end)).stripTrailing() + end);
 	}
 
-	private Component pageNumber() {
-		return Component.translatable("book.pageIndicator", number(0) + 1, number(1));
-	}
-
-	private void page(Mark mark, int color) {
+	private void page() {
 		open.page().ifPresent(page -> {
-			int y = mark.y();
-			for (var line : font.split(page, BOOK_PAGE.width())) {
-				if (y + LINE > mark.y() + mark.height()) {
-					return;
-				}
-				graphics.text(font, line, mark.x(), y, color, look.shadow);
-				y += LINE;
+			// Minecraft writes in its books in black.
+			int color = look == PanelLook.INVENTORY ? 0xFF000000 : look.ink;
+			var number = Component.translatable("book.pageIndicator", number(0) + 1, number(1));
+			text(number, PAGE_NUMBER_RIGHT - font.width(number), PAGE_NUMBER_Y, color);
+			var lines = font.split(page, PAGE_WIDTH);
+			for (int i = 0; i < Math.min(lines.size(), PAGE_LINES); i++) {
+				graphics.text(font, lines.get(i), PAGE_X, PAGE_Y + i * LINE, color, look.shadow);
 			}
 		});
-	}
-
-	private void book() {
-		graphics.blit(RenderPipelines.GUI_TEXTURED, BOOK, 0, 0, 20, 1, BOOK_WIDTH, BOOK_HEIGHT, 256, 256);
-		if (open.page().isPresent()) {
-			graphics.text(font, pageNumber(), BOOK_NUMBER_RIGHT - font.width(pageNumber()), BOOK_NUMBER_Y, 0xFF000000, false);
-			page(BOOK_PAGE, 0xFF000000);
-		}
 	}
 }

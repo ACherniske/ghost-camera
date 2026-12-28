@@ -7,6 +7,7 @@ import ghostcam.client.camera.SettingsFile;
 import ghostcam.client.director.AutoDirector;
 import ghostcam.client.director.Finish;
 import ghostcam.client.ui.CameraHud;
+import ghostcam.client.ui.OwnScreen;
 import ghostcam.client.ui.PlayerInfo;
 import ghostcam.client.view.GhostView;
 import ghostcam.client.zone.ZoneEditor;
@@ -22,6 +23,7 @@ public class GhostCamClient implements ClientModInitializer {
 		CameraFile.register();
 		CameraHud.register();
 		PlayerInfo.register();
+		OwnScreen.register();
 		ZoneEditor.register();
 		ClientTickEvents.END_CLIENT_TICK.register(client -> {
 			Keys.tick();
@@ -30,6 +32,7 @@ public class GhostCamClient implements ClientModInitializer {
 			GhostView.get().tick();
 			CameraHud.get().tick();
 			PlayerInfo.get().tick();
+			OwnScreen.tick();
 			Finish.get().tick();
 			ZoneEditor.get().tick();
 		});

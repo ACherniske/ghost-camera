@@ -5,7 +5,7 @@ import static ghostcam.test.EntityGameTests.infos;
 
 import ghostcam.core.zone.Access;
 import ghostcam.core.zone.Zone;
-import ghostcam.net.InventoryOpenPayload;
+import ghostcam.net.OwnScreenPayload;
 import ghostcam.net.TargetInfoPayload.OpenContainer;
 import ghostcam.server.GhostSessions;
 import ghostcam.server.MenuMemory;
@@ -15,6 +15,7 @@ import java.util.Optional;
 import java.util.OptionalInt;
 import java.util.function.Function;
 import net.fabricmc.fabric.api.gametest.v1.GameTest;
+import net.minecraft.core.BlockPos;
 import net.minecraft.core.component.DataComponents;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.network.HashedStack;
@@ -27,14 +28,18 @@ import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.server.network.Filterable;
 import net.minecraft.world.SimpleContainer;
 import net.minecraft.world.SimpleMenuProvider;
+import net.minecraft.world.effect.MobEffects;
+import net.minecraft.world.entity.EntityTypes;
 import net.minecraft.world.entity.EquipmentSlot;
 import net.minecraft.world.entity.player.Input;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.inventory.AbstractContainerMenu;
 import net.minecraft.world.inventory.AnvilMenu;
+import net.minecraft.world.inventory.BeaconMenu;
 import net.minecraft.world.inventory.ChestMenu;
 import net.minecraft.world.inventory.ContainerInput;
 import net.minecraft.world.inventory.ContainerLevelAccess;
+import net.minecraft.world.inventory.CrafterMenu;
 import net.minecraft.world.inventory.CraftingMenu;
 import net.minecraft.world.inventory.EnchantmentMenu;
 import net.minecraft.world.inventory.FurnaceMenu;
@@ -46,6 +51,8 @@ import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.item.component.WritableBookContent;
 import net.minecraft.world.item.component.WrittenBookContent;
+import net.minecraft.world.item.trading.ItemCost;
+import net.minecraft.world.item.trading.MerchantOffer;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.phys.Vec3;
@@ -253,7 +260,7 @@ public class WorkstationGameTests {
 	private static final String INVENTORY = "ghostcam:inventory";
 
 	private static void says(ServerPlayer player) {
-		player.connection.handleCustomPayload(new ServerboundCustomPayloadPacket(new InventoryOpenPayload()));
+		player.connection.handleCustomPayload(new ServerboundCustomPayloadPacket(new OwnScreenPayload(true, 0, -1, -1)));
 	}
 
 	private static void closes(ServerPlayer player) {
@@ -402,6 +409,198 @@ public class WorkstationGameTests {
 					helper.assertTrue(two.open().numbers().isEmpty() && two.open().page().isEmpty(), "nothing else, was " + two.open());
 					two.runner().containerMenu = two.runner().inventoryMenu;
 				})
+				.thenSucceed();
+	}
+
+	/** What the runner's own client tells. */
+	private static void tells(ServerPlayer player, OwnScreenPayload screen) {
+		player.connection.handleCustomPayload(new ServerboundCustomPayloadPacket(screen));
+	}
+
+	@GameTest(maxTicks = GhostTestKit.LOAD_TICKS)
+	public void crafterSaysWhatIsLocked(GameTestHelper helper) {
+		Two two = two(helper);
+		helper.startSequence()
+				.thenIdle(2)
+				.thenExecute(() -> {
+					two.opens((id, inventory, p) -> new CrafterMenu(id, inventory));
+					var menu = (CrafterMenu) two.runner().containerMenu;
+					menu.setSlotState(1, false);
+					menu.setSlotState(8, false);
+				})
+				.thenIdle(2)
+				.thenExecute(() -> {
+					kind(helper, two.open(), "minecraft:crafter_3x3");
+					helper.assertValueEqual(two.open().numbers(), List.of(1 << 1 | 1 << 8), "the second and the last");
+				})
+				.thenSucceed();
+	}
+
+	@GameTest(maxTicks = GhostTestKit.LOAD_TICKS)
+	public void beaconSaysItsLevelAndPowers(GameTestHelper helper) {
+		Two two = two(helper);
+		var data = new SimpleContainerData(3);
+		data.set(0, 4);
+		data.set(1, BeaconMenu.encodeEffect(MobEffects.SPEED));
+		helper.startSequence()
+				.thenIdle(2)
+				.thenExecute(() -> {
+					two.opens((id, inventory, p) -> new BeaconMenu(id, inventory, data, ContainerLevelAccess.NULL));
+					two.runner().containerMenu.getSlot(0).set(new ItemStack(Items.EMERALD));
+				})
+				.thenIdle(2)
+				.thenExecute(() -> {
+					kind(helper, two.open(), "minecraft:beacon");
+					helper.assertValueEqual(two.open().numbers(), List.of(4, BeaconMenu.encodeEffect(MobEffects.SPEED), 0), "level, first and second power");
+					helper.assertTrue(two.open().items().getFirst().is(Items.EMERALD), "what is paid, was " + two.open().items());
+				})
+				.thenSucceed();
+	}
+
+	@GameTest(maxTicks = GhostTestKit.LOAD_TICKS)
+	public void villagerSaysItsTrades(GameTestHelper helper) {
+		Two two = two(helper);
+		helper.startSequence()
+				.thenIdle(2)
+				.thenExecute(() -> {
+					var villager = helper.spawnWithNoFreeWill(EntityTypes.VILLAGER, new BlockPos(1, 2, 1));
+					villager.snapTo(two.runner().position());
+					villager.setVillagerData(villager.getVillagerData().withLevel(3));
+					var offers = villager.getOffers();
+					offers.clear();
+					offers.add(new MerchantOffer(new ItemCost(Items.WHEAT, 20), new ItemStack(Items.EMERALD), 16, 2, 0.05f));
+					offers.add(new MerchantOffer(new ItemCost(Items.EMERALD, 5), Optional.of(new ItemCost(Items.BOOK)), new ItemStack(Items.BOOKSHELF), 0, 12, 5, 0.2f));
+					offers.get(0).setToOutOfStock();
+					villager.setTradingPlayer(two.runner());
+					villager.openTradingScreen(two.runner(), Component.literal("Librarian"), 3);
+				})
+				.thenIdle(2)
+				.thenExecute(() -> {
+					var open = two.open();
+					kind(helper, open, "minecraft:merchant");
+					helper.assertValueEqual(open.items().size(), 3 + 2 * 3, "three slots and two trades");
+					helper.assertTrue(open.items().get(3).is(Items.WHEAT) && open.items().get(3).getCount() == 20 && open.items().get(4).isEmpty() && open.items().get(5).is(Items.EMERALD), "the first, was " + open.items());
+					helper.assertTrue(open.items().get(6).is(Items.EMERALD) && open.items().get(7).is(Items.BOOK) && open.items().get(8).is(Items.BOOKSHELF), "the second, was " + open.items());
+					helper.assertValueEqual(open.numbers(), List.of(-1, 1), "none chosen, the first sold out");
+					helper.assertValueEqual(open.title(), Component.translatable("merchant.title", Component.literal("Librarian"), Component.translatable("merchant.level.3")), "title");
+					two.runner().containerMenu.getSlot(0).set(new ItemStack(Items.EMERALD, 9));
+					two.runner().containerMenu.getSlot(1).set(new ItemStack(Items.BOOK, 2));
+				})
+				.thenIdle(2)
+				.thenExecute(() -> {
+					helper.assertTrue(two.open().items().get(2).is(Items.BOOKSHELF), "what is bought, was " + two.open().items());
+					helper.assertValueEqual(two.open().numbers().getFirst(), 1, "the second is chosen");
+				})
+				.thenSucceed();
+	}
+
+	@GameTest(maxTicks = GhostTestKit.LOAD_TICKS)
+	public void mountSaysWhatItCanWear(GameTestHelper helper) {
+		Two two = two(helper);
+		helper.startSequence()
+				.thenIdle(2)
+				.thenExecute(() -> {
+					two.opens((id, inventory, p) -> ChestMenu.threeRows(id, inventory));
+					var donkey = helper.spawnWithNoFreeWill(EntityTypes.DONKEY, new BlockPos(1, 2, 1));
+					donkey.snapTo(two.runner().position());
+					donkey.setTamed(true);
+					donkey.setCustomName(Component.literal("Muffin"));
+					donkey.setItemSlot(EquipmentSlot.SADDLE, new ItemStack(Items.SADDLE));
+					donkey.getSlot(499).set(new ItemStack(Items.CHEST));
+					donkey.openCustomInventoryScreen(two.runner());
+					two.runner().containerMenu.getSlot(2).set(new ItemStack(Items.BREAD, 7));
+				})
+				.thenIdle(2)
+				.thenExecute(() -> {
+					var open = two.open();
+					kind(helper, open, "ghostcam:mount");
+					helper.assertValueEqual(open.title().getString(), "Muffin", "not the title of the chest before");
+					helper.assertValueEqual(open.items().size(), 2 + 15, "saddle, armor and its chest");
+					helper.assertTrue(open.items().getFirst().is(Items.SADDLE) && open.items().get(2).is(Items.BREAD), "what is in them, was " + open.items());
+					helper.assertValueEqual(open.numbers(), List.of(1, 0), "a donkey has a saddle and no armor");
+				})
+				.thenSucceed();
+	}
+
+	@GameTest(maxTicks = GhostTestKit.LOAD_TICKS)
+	public void whereTheMouseRestsIsSent(GameTestHelper helper) {
+		Two two = two(helper);
+		helper.startSequence()
+				.thenIdle(2)
+				.thenExecute(() -> {
+					two.opens((id, inventory, p) -> ChestMenu.threeRows(id, inventory));
+					two.runner().containerMenu.getSlot(4).set(new ItemStack(Items.TRIDENT));
+					// In the own slots below the chest.
+					two.runner().containerMenu.getSlot(27).set(new ItemStack(Items.BUNDLE));
+					tells(two.runner(), new OwnScreenPayload(false, two.runner().containerMenu.containerId, 4, -1));
+				})
+				.thenIdle(2)
+				.thenExecute(() -> {
+					helper.assertTrue(two.open().pointed().is(Items.TRIDENT), "in the chest, was " + two.open().pointed());
+					tells(two.runner(), new OwnScreenPayload(false, two.runner().containerMenu.containerId, 27, -1));
+				})
+				.thenIdle(2)
+				.thenExecute(() -> {
+					helper.assertTrue(two.open().pointed().is(Items.BUNDLE), "in the own slots, was " + two.open().pointed());
+					tells(two.runner(), new OwnScreenPayload(false, two.runner().containerMenu.containerId + 1, 4, -1));
+				})
+				.thenIdle(2)
+				.thenExecute(() -> {
+					helper.assertTrue(two.open().pointed().isEmpty(), "a slot of another menu, was " + two.open().pointed());
+					tells(two.runner(), new OwnScreenPayload(false, two.runner().containerMenu.containerId, 4000, -1));
+				})
+				.thenIdle(2)
+				.thenExecute(() -> {
+					helper.assertTrue(two.open().pointed().isEmpty(), "no such slot, was " + two.open().pointed());
+					closes(two.runner());
+					two.runner().getInventory().setItem(12, new ItemStack(Items.ELYTRA));
+					tells(two.runner(), new OwnScreenPayload(true, 0, 12, -1));
+				})
+				.thenIdle(2)
+				.thenExecute(() -> helper.assertTrue(two.open().pointed().is(Items.ELYTRA), "in the own inventory, was " + two.open().pointed()))
+				.thenSucceed();
+	}
+
+	@GameTest(maxTicks = GhostTestKit.LOAD_TICKS)
+	public void bookInTheHandIsSent(GameTestHelper helper) {
+		Two two = two(helper);
+		Function<OpenContainer, String> page = open -> open.page().map(Component::getString).orElse("none");
+		helper.startSequence()
+				.thenIdle(2)
+				.thenExecute(() -> {
+					two.runner().setItemSlot(EquipmentSlot.OFFHAND, written("Move quietly", "Watch your clank"));
+					two.runner().getInventory().setItem(3, new ItemStack(Items.BREAD));
+				})
+				.thenIdle(2)
+				.thenExecute(() -> {
+					helper.assertTrue(two.seen().isEmpty(), "only held");
+					tells(two.runner(), new OwnScreenPayload(false, 0, -1, 1));
+				})
+				.thenIdle(2)
+				.thenExecute(() -> {
+					kind(helper, two.open(), "ghostcam:book");
+					helper.assertValueEqual(page.apply(two.open()), "Watch your clank", "the open page");
+					helper.assertValueEqual(two.open().numbers(), List.of(1, 2), "of two");
+					tells(two.runner(), new OwnScreenPayload(false, 0, -1, 7));
+				})
+				.thenIdle(2)
+				.thenExecute(() -> {
+					helper.assertTrue(two.seen().isEmpty(), "a page it has not, was " + two.seen());
+					tells(two.runner(), new OwnScreenPayload(false, 0, -1, 0));
+				})
+				.thenIdle(2)
+				.thenExecute(() -> {
+					helper.assertValueEqual(page.apply(two.open()), "Move quietly", "the first page");
+					two.runner().connection.handlePlayerInput(new ServerboundPlayerInputPacket(new Input(true, false, false, false, false, false, false)));
+				})
+				.thenIdle(2)
+				.thenExecute(() -> {
+					helper.assertTrue(two.seen().isEmpty(), "nobody reads and walks");
+					tells(two.runner(), new OwnScreenPayload(false, 0, -1, 0));
+					two.runner().setItemSlot(EquipmentSlot.OFFHAND, new ItemStack(Items.SHIELD));
+				})
+				.thenIdle(2)
+				.thenExecute(() -> helper.assertTrue(two.seen().isEmpty(), "no book in the hand"))
 				.thenSucceed();
 	}
 }
