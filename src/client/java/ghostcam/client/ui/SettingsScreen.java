@@ -115,9 +115,10 @@ public class SettingsScreen extends Screen {
 		toggle("death_card", left, 4, info.deathCard(), ClientSettings.Info::withDeathCard);
 		toggle("opponent", right, 4, info.opponent(), ClientSettings.Info::withOpponent);
 		toggle("clicks", left, 5, info.clicks(), ClientSettings.Info::withClicks);
+		toggle("run_timer", left, 6, info.runTimer(), ClientSettings.Info::withRunTimer);
 		addRenderableWidget(CycleButton.builder(SettingsScreen::name, info.heldMap()).withValues(ClientSettings.HeldMap.values()).create(right, TOP + 5 * ROW, COLUMN, HEIGHT,
 				Component.translatable("ghostcam.settings.held_map"), (button, place) -> changeInfo(i -> i.withHeldMap(place))));
-		addRenderableWidget(Button.builder(CommonComponents.GUI_DONE, b -> onClose()).bounds((width - WIDTH) / 2, TOP + 6 * ROW + 8, WIDTH, HEIGHT).build());
+		addRenderableWidget(Button.builder(CommonComponents.GUI_DONE, b -> onClose()).bounds((width - WIDTH) / 2, TOP + 7 * ROW + 4, WIDTH, HEIGHT).build());
 	}
 
 	private void toggle(String name, int x, int row, boolean now, BiFunction<ClientSettings.Info, Boolean, ClientSettings.Info> change) {

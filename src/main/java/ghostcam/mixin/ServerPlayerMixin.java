@@ -41,7 +41,7 @@ abstract class ServerPlayerMixin implements MenuMemory {
 	private void ghostcam$tellViewers(Entity victim, DamageSource source, CallbackInfo ci) {
 		ServerPlayer player = (ServerPlayer) (Object) this;
 		if (victim != player && (victim instanceof Player || victim instanceof Enemy && victim instanceof LivingEntity mob && mob.getMaxHealth() >= ghostcam$BIG)) {
-			GhostSessions.running(player.level().getServer()).ifPresent(s -> s.news(player, Component.translatable("ghostcam.info.defeated", player.getDisplayName(), victim.getDisplayName())));
+			GhostSessions.running(player.level().getServer()).ifPresent(s -> s.won(player, victim.getDisplayName()));
 		}
 	}
 

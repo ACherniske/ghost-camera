@@ -100,6 +100,15 @@ public final class ZoneJson {
 		s.addProperty("holdSeconds", z.settings().holdSeconds());
 		s.addProperty("defaultAudioMode", z.settings().defaultAudioMode().name());
 		z.settings().broadcastGroup().ifPresent(g -> s.addProperty("broadcastGroup", g));
+		RunTimer timer = z.settings().timer();
+		if (!timer.equals(RunTimer.OFF)) {
+			JsonObject t = new JsonObject();
+			t.addProperty("everywhere", timer.everywhere());
+			JsonArray timed = new JsonArray();
+			timer.areas().stream().sorted().forEach(timed::add);
+			t.add("areas", timed);
+			s.add("timer", t);
+		}
 		o.add("settings", s);
 		return o;
 	}
@@ -119,10 +128,17 @@ public final class ZoneJson {
 		JsonObject s = o.getAsJsonObject("settings");
 		ZoneSettings settings = new ZoneSettings(s.get("holdSeconds").getAsDouble(),
 				AudioMode.valueOf(s.get("defaultAudioMode").getAsString()),
-				s.has("broadcastGroup") ? Optional.of(s.get("broadcastGroup").getAsString()) : Optional.empty());
+				s.has("broadcastGroup") ? Optional.of(s.get("broadcastGroup").getAsString()) : Optional.empty(),
+				s.has("timer") ? timer(s.getAsJsonObject("timer")) : RunTimer.OFF);
 		return new Zone(o.get("id").getAsString(), o.get("name").getAsString(), o.get("dimension").getAsString(),
 				boxes(o.getAsJsonArray("boxes")), uuids(o.getAsJsonArray("owners")), access(o.getAsJsonObject("viewers")),
 				areas, cams, settings);
+	}
+
+	private static RunTimer timer(JsonObject o) {
+		Set<String> areas = new HashSet<>();
+		o.getAsJsonArray("areas").forEach(a -> areas.add(a.getAsString()));
+		return new RunTimer(o.get("everywhere").getAsBoolean(), areas);
 	}
 
 	public static JsonObject camera(Camera c) {

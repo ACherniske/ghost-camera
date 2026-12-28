@@ -40,6 +40,11 @@ public record Zone(String id, String name, String dimension, List<Box3i> boxes, 
 		return boxes.stream().anyMatch(b -> b.contains(p));
 	}
 
+	/** Whether runs are timed at a place in the zone. */
+	public boolean timed(Pos p) {
+		return settings.timer().counts(areas, p);
+	}
+
 	/** The area's cameras, in the area's priority order. */
 	public List<Camera> camerasFor(Area area) {
 		Map<String, Camera> byId = cameras.stream().collect(Collectors.toMap(Camera::id, Function.identity()));

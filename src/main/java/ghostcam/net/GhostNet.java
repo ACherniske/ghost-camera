@@ -21,7 +21,8 @@ public final class GhostNet {
 		PayloadTypeRegistry.clientboundPlay().register(ZoneListPayload.TYPE, ZoneListPayload.STREAM_CODEC);
 		PayloadTypeRegistry.clientboundPlay().register(TargetViewPayload.TYPE, TargetViewPayload.STREAM_CODEC);
 		PayloadTypeRegistry.clientboundPlay().register(TargetInfoPayload.TYPE, TargetInfoPayload.STREAM_CODEC);
-		PayloadTypeRegistry.clientboundPlay().register(TargetNewsPayload.TYPE, TargetNewsPayload.STREAM_CODEC);
+		PayloadTypeRegistry.clientboundPlay().register(TargetWinPayload.TYPE, TargetWinPayload.STREAM_CODEC);
+		PayloadTypeRegistry.clientboundPlay().register(TargetRunPayload.TYPE, TargetRunPayload.STREAM_CODEC);
 		PayloadTypeRegistry.clientboundPlay().register(TargetAdvancementPayload.TYPE, TargetAdvancementPayload.STREAM_CODEC);
 		PayloadTypeRegistry.clientboundPlay().register(TargetDeathPayload.TYPE, TargetDeathPayload.STREAM_CODEC);
 	}

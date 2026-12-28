@@ -16,7 +16,7 @@ import org.jspecify.annotations.Nullable;
 
 /** One area of a zone: its boxes, and the cameras the director prefers there, the best first. */
 class AreaScreen extends ListScreen {
-	private record Source(Area area, List<Camera> cameras, Optional<Box3i> marked) {
+	private record Source(Area area, List<Camera> cameras, Optional<Box3i> marked, boolean timed) {
 	}
 
 	private final String zone;
@@ -36,9 +36,13 @@ class AreaScreen extends ListScreen {
 		return zone().flatMap(z -> z.areas().stream().filter(a -> a.id().equals(id)).findFirst());
 	}
 
+	private boolean timed() {
+		return zone().flatMap(ZoneInfo::rights).filter(r -> r.timer().areas().contains(id)).isPresent();
+	}
+
 	@Override
 	protected @Nullable Object source() {
-		return area().map(a -> new Source(a, zone().orElseThrow().cameras(), ZoneEditor.get().box())).orElse(null);
+		return area().map(a -> new Source(a, zone().orElseThrow().cameras(), ZoneEditor.get().box(), timed())).orElse(null);
 	}
 
 	@Override
@@ -48,6 +52,8 @@ class AreaScreen extends ListScreen {
 		var rows = new ArrayList<Row>();
 		rows.add(new Row(ZoneScreen.line("name", area.name()), () -> minecraft.gui.setScreen(new NameScreen(ZoneScreen.text("name_area"), area.name(), this,
 				name -> put(name, area.boxes(), area.cameraIds())))));
+		boolean timed = timed();
+		rows.add(new Row(ZoneScreen.line(timed ? "area_timed" : "area_not_timed"), () -> ZoneEditor.get().ask(new ZoneEdit.TimeRuns(zone, Optional.of(id), !timed))));
 		for (int i = 0; i < area.boxes().size(); i++) {
 			Box3i box = area.boxes().get(i);
 			String label = ZoneScreen.line("box", i + 1, ZoneEditor.describe(box));

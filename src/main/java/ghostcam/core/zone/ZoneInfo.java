@@ -22,8 +22,9 @@ public record ZoneInfo(String id, String name, String dimension, List<Box3i> box
 	/**
 	 * @param viewers who may view it, or nothing for everyone
 	 * @param broadcastGroup the voice chat group whose talk viewers may hear
+	 * @param timer where runs are timed
 	 */
-	public record Rights(List<Person> owners, Optional<List<Person>> viewers, Optional<String> broadcastGroup) {
+	public record Rights(List<Person> owners, Optional<List<Person>> viewers, Optional<String> broadcastGroup, RunTimer timer) {
 		public Rights {
 			owners = List.copyOf(owners);
 			viewers = viewers.map(List::copyOf);
@@ -50,7 +51,7 @@ public record ZoneInfo(String id, String name, String dimension, List<Box3i> box
 	public static ZoneInfo forEditor(Zone zone, Function<UUID, String> names) {
 		var viewers = zone.viewers() instanceof Access.Listed(Set<UUID> listed) ? Optional.of(people(listed, names)) : Optional.<List<Person>>empty();
 		return new ZoneInfo(zone.id(), zone.name(), zone.dimension(), zone.boxes(), zone.cameras(), zone.areas(),
-				Optional.of(new Rights(people(zone.owners(), names), viewers, zone.settings().broadcastGroup())));
+				Optional.of(new Rights(people(zone.owners(), names), viewers, zone.settings().broadcastGroup(), zone.settings().timer())));
 	}
 
 	private static List<Person> people(Set<UUID> ids, Function<UUID, String> names) {

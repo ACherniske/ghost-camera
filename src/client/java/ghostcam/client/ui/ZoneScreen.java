@@ -85,6 +85,10 @@ public class ZoneScreen extends ListScreen {
 		marked.ifPresent(box -> rows.add(new Row(line("add_area"),
 				() -> name("name_area", line("area_default", zone.areas().size() + 1), n -> ask(new ZoneEdit.PutArea(id, new Area("", n, List.of(box), List.of())))))));
 
+		boolean timed = rights.timer().everywhere();
+		int areas = (int) zone.areas().stream().filter(a -> rights.timer().areas().contains(a.id())).count();
+		rows.add(new Row(timed ? line("timer_everywhere") : areas == 0 ? line("timer_off") : line("timer_areas", areas), () -> ask(new ZoneEdit.TimeRuns(id, Optional.empty(), !timed))));
+
 		boolean open = rights.viewers().isEmpty();
 		rows.add(new Row(line(open ? "open" : "closed"), () -> ask(new ZoneEdit.OpenToAll(id, !open))));
 		rights.viewers().ifPresent(viewers -> {

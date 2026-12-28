@@ -40,10 +40,11 @@ class ZoneInfoTest {
 		var owner = new UUID(0, 1);
 		var viewer = new UUID(0, 2);
 		var zone = new Zone("z", "Z", "w", List.of(new Box3i(0, 0, 0, 9, 9, 9)), Set.of(owner), new Access.Listed(Set.of(owner, viewer)), List.of(), List.of(),
-				new ZoneSettings(4, AudioMode.RUNNER, Optional.of("g")));
+				new ZoneSettings(4, AudioMode.RUNNER, Optional.of("g"), new RunTimer(false, Set.of("a"))));
 		assertEquals(Optional.empty(), ZoneInfo.of(zone).rights());
 		var rights = ZoneInfo.forEditor(zone, id -> id.equals(owner) ? "Zoe" : "adam").rights().orElseThrow();
 		assertEquals(List.of(new ZoneInfo.Person(viewer, "adam"), new ZoneInfo.Person(owner, "Zoe")), rights.viewers().orElseThrow());
 		assertEquals(Optional.of("g"), rights.broadcastGroup());
+		assertEquals(new RunTimer(false, Set.of("a")), rights.timer());
 	}
 }

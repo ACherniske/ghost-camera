@@ -152,8 +152,7 @@ public final class ZoneEdits {
 				if (group.filter(ZoneEdits::badName).isPresent()) {
 					yield rejected("bad name");
 				}
-				var settings = old.settings();
-				yield put(r, with(old).settings(new ZoneSettings(settings.holdSeconds(), settings.defaultAudioMode(), group.map(String::strip))));
+				yield put(r, with(old).settings(old.settings().withBroadcastGroup(group.map(String::strip))));
 			}
 			case ZoneEdit.AddCamera(String z, Camera camera) -> addCamera(r, old, camera);
 			case ZoneEdit.RenameCamera(String z, String id, String name) -> {
@@ -176,7 +175,10 @@ public final class ZoneEdits {
 			}
 			case ZoneEdit.PutArea(String z, Area area) -> putArea(r, old, area);
 			case ZoneEdit.RemoveArea(String z, String id) -> old.areas().stream().noneMatch(a -> a.id().equals(id)) ? rejected("no such area")
-					: put(r, with(old).areas(old.areas().stream().filter(a -> !a.id().equals(id)).toList()));
+					// Another one may get its id.
+					: put(r, with(old).areas(old.areas().stream().filter(a -> !a.id().equals(id)).toList()).settings(old.settings().withTimer(old.settings().timer().with(Optional.of(id), false))));
+			case ZoneEdit.TimeRuns(String z, Optional<String> area, boolean on) -> area.isPresent() && old.areas().stream().noneMatch(a -> a.id().equals(area.get())) ? rejected("no such area")
+					: put(r, with(old).settings(old.settings().withTimer(old.settings().timer().with(area, on))));
 		};
 	}
 

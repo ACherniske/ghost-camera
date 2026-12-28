@@ -5,9 +5,11 @@ import ghostcam.core.geom.Pos;
 import ghostcam.core.zone.Area;
 import ghostcam.core.zone.Camera;
 import ghostcam.core.zone.CameraKind;
+import ghostcam.core.zone.RunTimer;
 import ghostcam.core.zone.ZoneEdits;
 import ghostcam.core.zone.ZoneInfo;
 import io.netty.buffer.ByteBuf;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -47,10 +49,15 @@ final class ZoneCodecs {
 			Area::new);
 	private static final StreamCodec<ByteBuf, List<ZoneInfo.Person>> PEOPLE = StreamCodec.composite(
 			PLAYER, ZoneInfo.Person::id, TEXT, ZoneInfo.Person::name, ZoneInfo.Person::new).apply(ByteBufCodecs.list());
+	private static final StreamCodec<ByteBuf, RunTimer> TIMER = StreamCodec.composite(
+			ByteBufCodecs.BOOL, RunTimer::everywhere,
+			TEXT.apply(ByteBufCodecs.list()), t -> List.copyOf(t.areas()),
+			(everywhere, areas) -> new RunTimer(everywhere, new HashSet<>(areas)));
 	private static final StreamCodec<ByteBuf, ZoneInfo.Rights> RIGHTS = StreamCodec.composite(
 			PEOPLE, ZoneInfo.Rights::owners,
 			ByteBufCodecs.optional(PEOPLE), ZoneInfo.Rights::viewers,
 			ByteBufCodecs.optional(TEXT), ZoneInfo.Rights::broadcastGroup,
+			TIMER, ZoneInfo.Rights::timer,
 			ZoneInfo.Rights::new);
 	/** Zones made by command or by hand may have more of everything. */
 	static final StreamCodec<ByteBuf, ZoneInfo> ZONE = StreamCodec.composite(

@@ -8,6 +8,7 @@ import ghostcam.core.geom.Pos;
 import ghostcam.core.zone.Area;
 import ghostcam.core.zone.Camera;
 import ghostcam.core.zone.CameraKind;
+import ghostcam.core.zone.RunTimer;
 import ghostcam.core.zone.ZoneEdit;
 import ghostcam.core.zone.ZoneInfo;
 import io.netty.buffer.Unpooled;
@@ -15,6 +16,7 @@ import io.netty.handler.codec.DecoderException;
 import java.util.Collections;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 import java.util.stream.Collectors;
 import net.minecraft.core.RegistryAccess;
@@ -30,7 +32,8 @@ class ZoneEditPayloadTest {
 			new ZoneEdit.Rename("z", "ダンジョン"), new ZoneEdit.AddBox("z", BOX), new ZoneEdit.RemoveBox("z", BOX), new ZoneEdit.OpenToAll("z", true),
 			new ZoneEdit.AddPlayer("z", PLAYER, true), new ZoneEdit.RemovePlayer("z", PLAYER, false), new ZoneEdit.BroadcastGroup("z", Optional.of("g")),
 			new ZoneEdit.AddCamera("z", CAMERA), new ZoneEdit.RenameCamera("z", "door", "Gate"), new ZoneEdit.RemoveCamera("z", "door"),
-			new ZoneEdit.PutArea("z", new Area("a", "A", List.of(BOX), List.of("door"))), new ZoneEdit.RemoveArea("z", "a"));
+			new ZoneEdit.PutArea("z", new Area("a", "A", List.of(BOX), List.of("door"))), new ZoneEdit.RemoveArea("z", "a"),
+			new ZoneEdit.TimeRuns("z", Optional.empty(), true), new ZoneEdit.TimeRuns("z", Optional.of("a"), false));
 
 	private static RegistryFriendlyByteBuf buffer() {
 		return new RegistryFriendlyByteBuf(Unpooled.buffer(), RegistryAccess.EMPTY);
@@ -66,7 +69,7 @@ class ZoneEditPayloadTest {
 
 	@Test
 	void zonesGoWithTheirCamerasAndRights() {
-		var rights = new ZoneInfo.Rights(List.of(new ZoneInfo.Person(PLAYER, "Tester")), Optional.of(List.of()), Optional.of("g"));
+		var rights = new ZoneInfo.Rights(List.of(new ZoneInfo.Person(PLAYER, "Tester")), Optional.of(List.of()), Optional.of("g"), new RunTimer(true, Set.of("a", "b")));
 		var zone = new ZoneInfo("z", "Z", "minecraft:overworld", List.of(BOX), List.of(CAMERA, PLAIN),
 				List.of(new Area("a", "A", List.of(BOX), List.of("b"))), Optional.of(rights));
 		var buf = buffer();

@@ -68,7 +68,7 @@ class ZoneEditTest {
 		return List.of(new ZoneEdit.Rename(ID, "x"), new ZoneEdit.AddBox(ID, NEXT), new ZoneEdit.RemoveBox(ID, BOX), new ZoneEdit.OpenToAll(ID, false),
 				new ZoneEdit.AddPlayer(ID, THIRD, true), new ZoneEdit.RemovePlayer(ID, OWNER, true), new ZoneEdit.BroadcastGroup(ID, Optional.of("g")),
 				new ZoneEdit.AddCamera(ID, camera("a", 5)), new ZoneEdit.RenameCamera(ID, "a", "b"), new ZoneEdit.RemoveCamera(ID, "a"),
-				new ZoneEdit.PutArea(ID, new Area("", "a", List.of(BOX), List.of())), new ZoneEdit.RemoveArea(ID, "a"), new ZoneEdit.Delete(ID));
+				new ZoneEdit.PutArea(ID, new Area("", "a", List.of(BOX), List.of())), new ZoneEdit.RemoveArea(ID, "a"), new ZoneEdit.TimeRuns(ID, Optional.empty(), true), new ZoneEdit.Delete(ID));
 	}
 
 	@Test
@@ -220,6 +220,25 @@ class ZoneEditTest {
 			assertEquals("ok", edit(new ZoneEdit.PutArea(ID, new Area("", "x", List.of(BOX), List.of()))));
 		}
 		assertEquals("too many areas", edit(new ZoneEdit.PutArea(ID, new Area("", "x", List.of(BOX), List.of()))));
+	}
+
+	@Test
+	void runsAreTimedInAreasOrEverywhere() {
+		Pos inside = new Pos(2.5, 5, 2.5);
+		Pos beside = new Pos(10.5, 5, 10.5);
+		edit(new ZoneEdit.PutArea(ID, new Area("", "Hall", List.of(Box3i.of(0, 0, 0, 4, 20, 4)), List.of())));
+		assertEquals(false, now().timed(inside));
+		assertEquals("no such area", edit(new ZoneEdit.TimeRuns(ID, Optional.of("cellar"), true)));
+		assertEquals("ok", edit(new ZoneEdit.TimeRuns(ID, Optional.of("hall"), true)));
+		assertEquals(List.of(true, false), List.of(now().timed(inside), now().timed(beside)));
+		assertEquals("ok", edit(new ZoneEdit.BroadcastGroup(ID, Optional.of("g"))));
+		assertEquals(true, now().timed(inside), "the group changes nothing else");
+		assertEquals("ok", edit(new ZoneEdit.TimeRuns(ID, Optional.empty(), true)));
+		assertEquals(true, now().timed(beside));
+		assertEquals("ok", edit(new ZoneEdit.TimeRuns(ID, Optional.empty(), false)));
+		assertEquals(List.of(true, false), List.of(now().timed(inside), now().timed(beside)), "the areas are kept");
+		assertEquals("ok", edit(new ZoneEdit.RemoveArea(ID, "hall")));
+		assertEquals(RunTimer.OFF, now().settings().timer());
 	}
 
 	@Test

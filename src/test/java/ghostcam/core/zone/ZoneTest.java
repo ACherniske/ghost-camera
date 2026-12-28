@@ -59,7 +59,7 @@ class ZoneTest {
 
 	@Test
 	void settingsDefaultsMatchPlan() {
-		assertEquals(new ZoneSettings(4.0, AudioMode.RUNNER, Optional.empty()), ZoneSettings.defaults());
+		assertEquals(new ZoneSettings(4.0, AudioMode.RUNNER, Optional.empty(), RunTimer.OFF), ZoneSettings.defaults());
 	}
 
 	@Test
