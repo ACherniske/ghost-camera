@@ -58,6 +58,9 @@ public final class PlayerInfo {
 	/** Whose head is further right than this would be behind a panel at the right. */
 	private static final double RIGHT = 0.1;
 
+	/** Ten hearts, and an effect with its time. */
+	private static final int HEARTS_WIDTH = 81;
+	private static final int EFFECT_WIDTH = 40;
 	private static final Identifier MAP_BACKGROUND = Identifier.withDefaultNamespace("textures/map/map_background.png");
 	/** A map with the paper around it. */
 	private static final int MAP_PAPER = 142;
@@ -241,6 +244,9 @@ public final class PlayerInfo {
 			if (red * (1 - tint) > 0.01) {
 				edges(graphics, RED, red * (1 - tint));
 			}
+			if (containerIn > 0 && containerLeft == null) {
+				containerLeft = !own(player) && onScreen(graphics, player, partialTick).filter(at -> at.x() > RIGHT).isPresent();
+			}
 			if (own(player)) {
 				hotbar(graphics, player);
 			} else {
@@ -250,9 +256,6 @@ public final class PlayerInfo {
 				heldMap(graphics, player);
 			}
 			if (containerIn > 0 && container != null) {
-				if (containerLeft == null) {
-					containerLeft = !own(player) && onScreen(graphics, player, partialTick).filter(at -> at.x() > RIGHT).isPresent();
-				}
 				ContainerPanel.extract(graphics, container, containerLeft, SettingsFile.get().settings().panel(), smooth((containerIn + (info != null && info.container().isPresent() ? partialTick : -partialTick)) / FADE));
 			}
 		});
@@ -341,7 +344,10 @@ public final class PlayerInfo {
 		}
 		double away = Math.max(1, eyes.distanceTo(new Vec3(rig.pose().pos().x(), rig.pose().pos().y(), rig.pose().pos().z())));
 		int shoulder = (int) (0.6 / (away * Math.tan(Math.toRadians(rig.pictureFov()) / 2)) * height / 2);
-		int x = Math.clamp((int) ((at.get().x() + 1) / 2 * width) + shoulder + 8, 4, width - 90);
+		int middle = (int) ((at.get().x() + 1) / 2 * width);
+		// Not where a panel is.
+		boolean left = containerIn > 0 && Boolean.FALSE.equals(containerLeft);
+		int x = Math.clamp(left ? middle - shoulder - 8 - (heartsTicks > 0 ? HEARTS_WIDTH : EFFECT_WIDTH) : middle + shoulder + 8, 4, width - 90);
 		int y = Math.clamp((int) ((1 - at.get().y()) / 2 * height) - 4, 30, height - 60);
 		if (heartsTicks > 0) {
 			int rows = hearts(graphics, player, x, y, 1);

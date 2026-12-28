@@ -141,6 +141,7 @@ public class HudClientTests implements FabricClientGameTest {
 			reset();
 			kit.test("freecamShowsOnlyTheMode", this::freecamShowsOnlyTheMode, this::reset);
 			kit.test("whatAPlayerSuffersFromIsShown", this::whatAPlayerSuffersFromIsShown, this::reset);
+			kit.test("effectsAreNotUnderThePanel", this::effectsAreNotUnderThePanel, this::reset);
 			kit.test("openChestIsShown", this::openChestIsShown, this::reset);
 			kit.test("everyWorkstationIsShown", this::everyWorkstationIsShown, this::reset);
 			kit.test("offersSayTheirLevel", this::offersSayTheirLevel, this::reset);
@@ -314,6 +315,24 @@ public class HudClientTests implements FabricClientGameTest {
 		command("effect clear alice");
 		context.waitTicks(4);
 		check(allTexts().stream().noneMatch(t -> t.matches("\\d:\\d\\d")), "all gone, was " + allTexts());
+	}
+
+	private double effectAt() {
+		context.runOnClient(mc -> FrameProbe.textAt.clear());
+		context.waitTicks(2);
+		return context.computeOnClient(mc -> FrameProbe.textAt.entrySet().stream().filter(e -> e.getKey().matches("\\d:\\d\\d")).findFirst().orElseThrow().getValue());
+	}
+
+	private void effectsAreNotUnderThePanel() {
+		followAlice();
+		command("effect give alice speed 90 0");
+		context.waitTicks(20);
+		check(effectAt() > 0.5, "at her right, was " + effectAt());
+		wears(p -> p.openMenu(new SimpleMenuProvider((id, inventory, q) -> ChestMenu.threeRows(id, inventory), Component.literal("Loot"))));
+		waitUntil(mc -> FrameProbe.allTexts.contains("Loot"), "the chest");
+		context.waitTicks(12);
+		context.takeScreenshot("info-effects-chest");
+		check(effectAt() < 0.5, "at her left, as the chest is at the right, was " + effectAt());
 	}
 
 	private void openChestIsShown() {
