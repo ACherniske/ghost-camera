@@ -1227,7 +1227,8 @@ public final class AutoDirector {
 	}
 
 	private void offer(int number, Camera camera, Entity target) {
-		if (sees(camera.pos(), target, CAMERA_NEAR) && seesAhead(camera.pos(), target) && Framing.big(part(camera.pos(), camera.fov(), target))) {
+		double fov = camera.fov() != null ? camera.fov() : Minecraft.getInstance().options.fov().get();
+		if (sees(camera.pos(), target, CAMERA_NEAR) && seesAhead(camera.pos(), target) && Framing.big(part(camera.pos(), fov, target))) {
 			cameras.put(number, camera);
 		}
 	}

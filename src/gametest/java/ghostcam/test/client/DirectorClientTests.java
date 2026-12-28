@@ -117,6 +117,7 @@ public class DirectorClientTests implements FabricClientGameTest {
 			kit.test("surpriseInANookIsTheMobsView", this::surpriseInANookIsTheMobsView, this::reset);
 			kit.test("noShotFromInsideAWall", this::noShotFromInsideAWall, this::reset);
 			kit.test("nobodyStandsInAShot", this::nobodyStandsInAShot, this::reset);
+			kit.test("cameraWithoutItsOwnFovIsAShot", this::cameraWithoutItsOwnFovIsAShot, this::reset);
 			kit.test("farCameraIsNoShot", this::farCameraIsNoShot, this::reset);
 			kit.test("shotIsLeftWhenWallsCloseIn", this::shotIsLeftWhenWallsCloseIn, this::reset);
 			kit.test("runnerHasRoomAhead", this::runnerHasRoomAhead, this::motionBack);
@@ -1521,6 +1522,15 @@ public class DirectorClientTests implements FabricClientGameTest {
 			check(!fromOutside(shot) || !covered, "the beast is not in " + shot);
 		});
 		check(kinds.contains(Shot.Kind.ORBIT), "from the other side, were " + kinds);
+	}
+
+	/** It has the player's own. */
+	private void cameraWithoutItsOwnFovIsAShot() {
+		summon("pig", "Hamlet", start.add(0, 0, 10), 0);
+		context.runOnClient(mc -> CameraFile.get().cameras().add("plain", mc.level.dimension().identifier().toString(),
+				new CameraPose(new Pos(start.x + 6, start.y + 4, start.z + 10), 0, 0), null, CameraKind.FIXED));
+		film("Hamlet");
+		check(picks(Shot.Kind.CAMERA, 100), "the saved camera is used");
 	}
 
 	private void farCameraIsNoShot() {
