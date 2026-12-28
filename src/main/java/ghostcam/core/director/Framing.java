@@ -30,7 +30,7 @@ public final class Framing {
 
 	/** How far the camera of a shot that goes with its target is from the eyes. */
 	public static double distance(Shot shot) {
-		return shot.kind() == Shot.Kind.ORBIT || shot.kind() == Shot.Kind.HIGH ? shot.distance() : Math.hypot(shot.distance(), shot.height());
+		return shot.kind() == Shot.Kind.ORBIT || shot.kind() == Shot.Kind.HIGH || shot.kind() == Shot.Kind.SILHOUETTE ? shot.distance() : Math.hypot(shot.distance(), shot.height());
 	}
 
 	/** Whether walls that leave {@code clear} blocks of the wanted ones leave enough. */
@@ -53,5 +53,13 @@ public final class Framing {
 
 	public static boolean lost(double part) {
 		return part < LOST;
+	}
+
+	/** By how many degrees the middle of the picture may be below the eyes. */
+	static final double HEAD_ROOM = 22;
+
+	/** Degrees a camera looks further down than it does, to have the body in the picture, if it already looks {@code below} the eyes by so many. */
+	public static double aimBelow(double wanted, double below) {
+		return Math.min(wanted, Math.max(0, HEAD_ROOM - Math.max(0, below)));
 	}
 }

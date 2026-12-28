@@ -30,6 +30,8 @@ public final class ShotPicker {
 	static final double ROOM_CAMERA_PAUSE = 25;
 	/** A calm shot is on for this long before a room or stairs end it with a cut. */
 	static final double SETTLED = 5;
+	/** The same before one from beside the way does. */
+	static final double SETTLED_CHASE = 7;
 	/** Seconds until the viewer is shown again what the target sees. */
 	static final double SPOTTED_PAUSE = 10;
 	/** Seconds until something else is tried again where only the eyes have room. */
@@ -54,12 +56,29 @@ public final class ShotPicker {
 	private static final double STAIRS_MOST = 14;
 	/** A surprise is over soon, so it need not wait as long; and it is one only if it is rare. */
 	static final double SURPRISE_WAIT = 1;
+	/** The same for what the target has seen itself, after a shot that needs time to be understood. */
+	private static final double RARE_WAIT = 2.5;
 	static final double SURPRISE_PAUSE = 20;
 	/** Seconds in the eyes after which the mob's are a change. */
 	static final double LONG_IN_THE_EYES = 8;
 	/** Seconds between two shots that draw attention to the camera. */
 	static final double SHOWY_PAUSE = 45;
 	static final double CRANE_PAUSE = 30;
+	/** Seconds until the target is shown together with something again, and how long that is at least. */
+	static final double TOGETHER_PAUSE = 14;
+	static final double HESITATES_PAUSE = 25;
+	private static final double TOGETHER_MIN = 3;
+	/** Seconds between two shots of each of these kinds. */
+	static final double FLY_BY_PAUSE = 24;
+	static final double DOORWAY_PAUSE = 20;
+	static final double LOW_PAUSE = 25;
+	static final double CLOSE_UP_PAUSE = 20;
+	/** Seconds from any of the three from places beside the way to the next: too many of them, and nobody follows her any more. */
+	static final double RARE_PAUSE = 14;
+	private static final List<Kind> RARE = List.of(Kind.DOORWAY, Kind.FLY_BY, Kind.LOW);
+	private static final double CLOSE_UP = 3.2;
+	/** For so long a shot goes on past its end while something may happen at any moment. */
+	private static final double WAITS_FOR_IT = 3;
 	/** Seconds of loose shots between two sequences. */
 	private static final double LOOSE = 12;
 	private static final double SURPRISE_MIN = 2.5;
@@ -83,8 +102,10 @@ public final class ShotPicker {
 	private static final double ABOVE_PLANTS = 1.1;
 	/** How many shots of a step are tried before it is skipped. */
 	private static final int STEP_TRIES = 6;
-	/** How many shots are tried before the last resort. */
-	private static final int TRIES = 12;
+	/** How many shots of each kind are tried before the last resort. */
+	private static final int TRIES = 4;
+	/** How many to get out of the eyes. */
+	private static final int OUT_TRIES = 12;
 
 	private record Choice(Kind kind, int camera, double weight) {
 	}
@@ -97,6 +118,8 @@ public final class ShotPicker {
 	private int failed;
 	/** When it was cut to; {@link #since} is later if it was shown again. */
 	private double began;
+	/** When the camera last did anything else than chase. */
+	private double chasing;
 	private boolean inDanger;
 	private double fineAt;
 	/** When the last shot of each kind was over. */
@@ -174,7 +197,7 @@ public final class ShotPicker {
 	private static boolean ofAMob(Shot shot) {
 		return switch (shot.kind()) {
 			case HUNTER, PURSUIT, SURPRISE, MONSTER -> true;
-			case CHASE, SIDE, ORBIT, CAMERA, FIRST_PERSON, HERO, HIGH, TOP, CRANE, REVEAL, STAIRS -> false;
+			case CHASE, SIDE, ORBIT, CAMERA, FIRST_PERSON, HERO, HIGH, TOP, CRANE, REVEAL, STAIRS, TOGETHER, FACE, HAND, FLY_BY, PASS_OVER, LOW, DOORWAY, SILHOUETTE -> false;
 		};
 	}
 
@@ -222,7 +245,13 @@ public final class ShotPicker {
 			entrance = entrance(now, seconds, good.and(lasts));
 		}
 		if (entrance == null && !surprise) {
+			entrance = together(now, seconds, good.and(lasts));
+		}
+		if (entrance == null && !surprise) {
 			entrance = reaction(now, seconds, good.and(lasts));
+		}
+		if (entrance == null && !surprise) {
+			entrance = chance(now, seconds, good.and(lasts));
 		}
 		if (shot != null && !surprise && entrance == null && !skip && !over(now, seconds)) {
 			return shot;
@@ -244,6 +273,9 @@ public final class ShotPicker {
 		}
 		if (shot != before) {
 			began = seconds;
+			if (!shot.continues(before)) {
+				chasing = seconds;
+			}
 		}
 		// The same shot again is no cut.
 		since = shot == before ? seconds - shot.seconds() + RETRY : seconds;
@@ -260,9 +292,9 @@ public final class ShotPicker {
 
 	/** The target has seen a mob and may turn round at any moment: the viewer must see it now to know why. Null if there is nothing to show. */
 	private @Nullable Shot spotted(Situation now, double seconds, Predicate<Shot> lasts) {
-		if (now.spotted() == null || seconds - lastSpotted < SPOTTED_PAUSE || shot != null && (seconds - began < SURPRISE_WAIT || switch (shot.kind()) {
+		if (now.spotted() == null || seconds - lastSpotted < SPOTTED_PAUSE || shot != null && (seconds - began < (shot.kind() == Kind.FLY_BY || shot.kind() == Kind.DOORWAY ? RARE_WAIT : SURPRISE_WAIT) || switch (shot.kind()) {
 			case HUNTER, PURSUIT, SURPRISE, MONSTER, FIRST_PERSON -> true;
-			case CHASE, SIDE, ORBIT, CAMERA, HERO, HIGH, TOP, CRANE, REVEAL, STAIRS -> false;
+			case CHASE, SIDE, ORBIT, CAMERA, HERO, HIGH, TOP, CRANE, REVEAL, STAIRS, TOGETHER, FACE, HAND, FLY_BY, PASS_OVER, LOW, DOORWAY, SILHOUETTE -> false;
 		})) {
 			return null;
 		}
@@ -280,6 +312,41 @@ public final class ShotPicker {
 		return next;
 	}
 
+	/** The target and what makes it do what it does. */
+	private @Nullable Shot together(Situation now, double seconds, Predicate<Shot> good) {
+		if (now.point() == null || now.point().yawOffset() == null || shot != null && (seconds - began < SHORTEST || ofAMob(shot))) {
+			return null;
+		}
+		boolean hesitates = now.point().reason() == Point.Reason.HESITATES;
+		if (hesitates && now.danger() || seconds - ended.getOrDefault(Kind.TOGETHER, Double.NEGATIVE_INFINITY) < (hesitates ? HESITATES_PAUSE : TOGETHER_PAUSE)) {
+			return null;
+		}
+		Shot next = new Shot(Kind.TOGETHER, 0, now.point().yawOffset(), Ambush.DISTANCE, Ambush.HEIGHT, 0, between(TOGETHER_MIN, SURPRISE_MAX));
+		if (shot != null && shot.kind() == Kind.TOGETHER || !good.test(next)) {
+			return null;
+		}
+		steps.clear();
+		return next;
+	}
+
+	/** A chase is left for a rare shot as soon as there is a place for it: in a while there is none. */
+	private @Nullable Shot chance(Situation now, double seconds, Predicate<Shot> good) {
+		if (shot == null || shot.kind() != Kind.CHASE || seconds - chasing < SETTLED_CHASE || now.near() || now.hunted() || now.speed() < WALKING) {
+			return null;
+		}
+		double way = random.nextBoolean() ? 1 : -1;
+		for (Kind kind : RARE) {
+			if ((kind != Kind.LOW || now.speed() >= RUNNING) && rested(kind, seconds)) {
+				Shot next = shape(new Choice(kind, 0, 1), now, null, way, CALM_MIN);
+				if (good.test(next)) {
+					steps.clear();
+					return next;
+				}
+			}
+		}
+		return null;
+	}
+
 	private Shot surprised(Surprise surprise) {
 		double length = between(SURPRISE_MIN, SURPRISE_MAX);
 		return surprise.yawOffset() == null ? new Shot(Kind.HUNTER, 0, 0, 0, 0, 0, length)
@@ -288,10 +355,7 @@ public final class ShotPicker {
 
 	/** A big mob is shown as soon as it comes, unless a shot of it is on already. */
 	private @Nullable Shot entrance(Situation now, double seconds, Predicate<Shot> good) {
-		if (now.entrance() == null || shot != null && (seconds - began < SHORTEST || switch (shot.kind()) {
-			case HUNTER, PURSUIT, SURPRISE, MONSTER -> true;
-			case CHASE, SIDE, ORBIT, CAMERA, FIRST_PERSON, HERO, HIGH, TOP, CRANE, REVEAL, STAIRS -> false;
-		})) {
+		if (now.entrance() == null || shot != null && (seconds - began < SHORTEST || ofAMob(shot))) {
 			return null;
 		}
 		double eyes = now.entrance().eyeHeight();
@@ -312,23 +376,22 @@ public final class ShotPicker {
 	private @Nullable Shot reaction(Situation now, double seconds, Predicate<Shot> good) {
 		boolean soon = shot != null && seconds - began < SHORTEST;
 		boolean settled = shot == null || seconds - began >= SETTLED;
-		if (shot != null && switch (shot.kind()) {
-			case HUNTER, PURSUIT, SURPRISE, MONSTER -> true;
-			case CHASE, SIDE, ORBIT, CAMERA, FIRST_PERSON, HERO, HIGH, TOP, CRANE, REVEAL, STAIRS -> false;
-		}) {
+		if (shot != null && ofAMob(shot)) {
 			return null;
 		}
 		double way = random.nextBoolean() ? 1 : -1;
 		for (Event event : now.events()) {
-			if (soon || event == Event.ROOM && !settled || told.contains(event) || now.danger() && event != Event.WEAK) {
+			if (soon || event == Event.ROOM && !settled || told.contains(event) || now.danger() && event != Event.WEAK && (event != Event.HURT || now.hunted())) {
 				continue;
 			}
 			for (Shot next : switch (event) {
 				case ROOM -> room(now, seconds, way);
-				case FOUND -> List.of(near(Kind.HERO, now, way, 4), near(Kind.HERO, now, -way, 4), near(Kind.ORBIT, now, way, 4), near(Kind.ORBIT, now, -way, 4));
-				case WEAK -> List.of(near(Kind.HERO, now, way, 4), near(Kind.HERO, now, -way, 4), near(Kind.CHASE, now, way, 5));
+				case FOUND -> List.of(near(Kind.FACE, now, way, CLOSE_UP), near(Kind.HERO, now, way, 4), near(Kind.HERO, now, -way, 4), near(Kind.ORBIT, now, way, 4), near(Kind.ORBIT, now, -way, 4));
+				case USES -> List.of(new Shot(Kind.HAND, 0, way, 0, 0, 0, CLOSE_UP));
+				case HURT -> List.of(near(Kind.FACE, now, way, CLOSE_UP), near(Kind.FACE, now, -way, CLOSE_UP));
+				case WEAK -> List.of(near(Kind.FACE, now, way, CLOSE_UP), near(Kind.HERO, now, way, 4), near(Kind.HERO, now, -way, 4), near(Kind.CHASE, now, way, 5));
 			}) {
-				if (good.test(next)) {
+				if ((next.kind() != Kind.FACE || now.speed() < WALKING) && good.test(next)) {
 					told.add(event);
 					steps.clear();
 					return next;
@@ -367,14 +430,15 @@ public final class ShotPicker {
 
 	private boolean over(Situation now, double seconds) {
 		double shown = seconds - since;
-		if (seconds - fineAt >= (seconds - began < SHORTEST ? SPOILED_EARLY : SPOILED) || now.ruined()) {
+		if (seconds - fineAt >= (seconds - began < SHORTEST ? SPOILED_EARLY : SPOILED) || now.ruined() || now.lost()) {
 			return true;
 		}
 		if (shot.kind() == Kind.STAIRS && !now.danger()) {
 			return seconds - began >= SHORTEST && seconds - climbed >= STAIRS_PAST || shown >= shot.seconds();
 		}
 		boolean newDanger = now.danger() && !inDanger;
-		return shown >= (newDanger ? SHORTEST : shot.seconds());
+		// Nobody cuts away while she is in the air over the lava.
+		return shown >= (newDanger ? SHORTEST : shot.seconds()) + (now.near() ? WAITS_FOR_IT : 0);
 	}
 
 	private Shot pick(Situation now, double seconds, Predicate<Shot> good, Predicate<Shot> best) {
@@ -396,11 +460,18 @@ public final class ShotPicker {
 			from = List.of(new Choice(Kind.CHASE, 0, 1));
 		}
 		double length = length(now);
-		for (int i = 0; i < TRIES; i++) {
-			Shot next = shape(choose(from), now, null, random.nextBoolean() ? 1 : -1, length);
+		var left = new ArrayList<>(from);
+		var tries = new EnumMap<Kind, Integer>(Kind.class);
+		for (int i = 0; !left.isEmpty(); i++) {
+			Choice choice = choose(left);
+			Shot next = shape(choice, now, null, random.nextBoolean() ? 1 : -1, length);
 			// The eyes are always good: they are chosen, or they are not, but never because something else was not.
 			if ((i == 0 || next.kind() != Kind.FIRST_PERSON) && best.test(next)) {
 				return next;
+			}
+			// The next one may be, from another angle. But what never is leaves the others their turn.
+			if (next.kind() == Kind.CAMERA || next.kind() == Kind.FIRST_PERSON || tries.merge(next.kind(), 1, Integer::sum) >= TRIES) {
+				left.remove(choice);
 			}
 		}
 		// A chase goes on into another one without a cut. In a narrow passage only the middle is free, and under a low ceiling only the lower part.
@@ -425,7 +496,7 @@ public final class ShotPicker {
 			}
 		}
 		if (inTheEyes) {
-			for (int i = 0; i < TRIES; i++) {
+			for (int i = 0; i < OUT_TRIES; i++) {
 				Shot next = shape(choose(from), now, null, random.nextBoolean() ? 1 : -1, length);
 				if (enough.test(next)) {
 					return next;
@@ -525,7 +596,7 @@ public final class ShotPicker {
 					double weight = (now.danger() ? 1.0 : 4.0) / (i + 1) / shares;
 					choices.add(new Choice(kind, cameras.get(i), cameras.get(i) == ROOM_CAMERA ? weight / 2 : weight));
 				}
-			} else if (seconds - ended.getOrDefault(kind, Double.NEGATIVE_INFINITY) >= pause(kind) && (kind != Kind.FIRST_PERSON || eyes < EYES_SHARE * EYES_WINDOW)) {
+			} else if (rested(kind, seconds) && (kind != Kind.FIRST_PERSON || eyes < EYES_SHARE * EYES_WINDOW)) {
 				choices.add(new Choice(kind, 0, weight(kind, now)));
 			}
 		}
@@ -553,8 +624,22 @@ public final class ShotPicker {
 			case FIRST_PERSON -> danger ? 2 : 0.4;
 			case PURSUIT -> danger && now.hunted() && speed > MOVING ? 6 : 0;
 			case HUNTER -> danger && now.hunted() ? 2 : 0;
-			case CAMERA, SURPRISE, MONSTER, STAIRS -> 0;
+			case FLY_BY -> speed < WALKING ? 0 : danger ? 1 : 3;
+			case LOW -> speed < RUNNING ? 0 : danger ? 2 : 3;
+			case PASS_OVER -> danger || speed < WALKING ? 0 : 1.5;
+			case DOORWAY -> speed < WALKING ? 0 : danger ? 1 : 4;
+			case SILHOUETTE -> now.backlit() == null || danger ? 0 : 4;
+			case FACE -> danger || speed >= WALKING ? 0 : 1.5;
+			case CAMERA, SURPRISE, MONSTER, STAIRS, TOGETHER, HAND -> 0;
 		};
+	}
+
+	/** Whether it is long enough ago that one of this kind was shown, or another one from beside the way. */
+	private boolean rested(Kind kind, double seconds) {
+		if (RARE.contains(kind) && RARE.stream().anyMatch(k -> seconds - ended.getOrDefault(k, Double.NEGATIVE_INFINITY) < RARE_PAUSE)) {
+			return false;
+		}
+		return seconds - ended.getOrDefault(kind, Double.NEGATIVE_INFINITY) >= pause(kind);
 	}
 
 	/** Seconds from one shot of a kind to the next. */
@@ -564,7 +649,12 @@ public final class ShotPicker {
 			case FIRST_PERSON -> EYES_PAUSE;
 			case TOP, REVEAL -> SHOWY_PAUSE;
 			case CRANE -> CRANE_PAUSE;
-			case CHASE, SIDE, ORBIT, CAMERA, SURPRISE, PURSUIT, HERO, HIGH, MONSTER, STAIRS -> 0;
+			case FLY_BY -> FLY_BY_PAUSE;
+			case DOORWAY -> DOORWAY_PAUSE;
+			case LOW -> LOW_PAUSE;
+			case FACE -> CLOSE_UP_PAUSE;
+			case PASS_OVER, SILHOUETTE -> SHOWY_PAUSE;
+			case CHASE, SIDE, ORBIT, CAMERA, SURPRISE, PURSUIT, HERO, HIGH, MONSTER, STAIRS, TOGETHER, HAND -> 0;
 		};
 	}
 
@@ -595,7 +685,13 @@ public final class ShotPicker {
 			case CRANE -> crane(side * between(15, 50), between(4.5, 8.5), side * CRANE_TURN, now.newPlace(), Math.max(length, 6));
 			case REVEAL -> new Shot(c.kind(), 0, side, 0, 0, 0, Math.min(length, 6));
 			case FIRST_PERSON -> new Shot(c.kind(), 0, 0, 0, 0, 0, Math.min(length, EYES_MOST));
-			case CAMERA, HUNTER, SURPRISE, MONSTER, STAIRS -> new Shot(c.kind(), c.camera(), 0, 0, 0, 0, length);
+			// Over soon after it has come by.
+			case FLY_BY, DOORWAY -> new Shot(c.kind(), 0, side, 0, 0, 0, 4.5);
+			case PASS_OVER -> new Shot(c.kind(), 0, side * 24, 4.4, 0.7, 0, Math.min(length, 6), new End(3.4, 0.2));
+			case LOW -> new Shot(c.kind(), 0, side * between(12, 72), 2.7, -1.15, side * between(1, 2), Math.min(length, 5));
+			case FACE -> new Shot(c.kind(), 0, side * between(140, 165), 2.4, 0, side, Math.min(length, 4));
+			case SILHOUETTE -> new Shot(c.kind(), 0, now.backlit() == null ? 0 : now.backlit(), 4.2, -0.1, 0, Math.min(length, 6));
+			case CAMERA, HUNTER, SURPRISE, MONSTER, STAIRS, TOGETHER, HAND -> new Shot(c.kind(), c.camera(), 0, 0, 0, 0, length);
 		};
 	}
 

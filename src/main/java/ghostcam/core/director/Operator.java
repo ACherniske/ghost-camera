@@ -23,12 +23,19 @@ public final class Operator {
 	 * @param danger whether something is after it
 	 * @param mob degrees from the target to the mob it fights, as seen from the camera, or NaN
 	 * @param part how much of the picture's height the target takes up
+	 * @param aimYaw degrees from the eyes of the target to what a close-up is of, or a camera by its feet looks at
+	 * @param aimPitch the same up and down
 	 */
-	public record View(double yaw, double fov, double heading, double speed, boolean danger, double mob, double part) {
+	public record View(double yaw, double fov, double heading, double speed, boolean danger, double mob, double part, double aimYaw, double aimPitch) {
+		public View(double yaw, double fov, double heading, double speed, boolean danger, double mob, double part) {
+			this(yaw, fov, heading, speed, danger, mob, part, 0, 0);
+		}
 	}
 
 	/** Seconds in which a move covers about 63% of the way. */
 	private static final double EASE = 0.8;
+	/** The same for looking up and down: a camera that is near must be quicker. */
+	private static final double AIMS = 0.25;
 	private static final double RUNNING = 5;
 	private static final double MOVING = 1;
 	/** The part of the picture's height by which a runner is moved from the middle. */
@@ -39,6 +46,9 @@ public final class Operator {
 
 	private static final double WIDE = 1.12;
 	private static final double TIGHT = 0.88;
+	/** The long lenses of close-ups. */
+	private static final double FACE = 0.55;
+	private static final double HAND = 0.75;
 	/** How far a calm shot goes in by its end. */
 	private static final double PUSH = 0.12;
 	/** How tall a target should be in a saved camera, and how far that may zoom in. */
@@ -58,6 +68,7 @@ public final class Operator {
 	private double shown;
 	private double clock;
 	private double yaw;
+	private double aim;
 	private double scale;
 	private double jolt;
 	private Look last = Look.NONE;
@@ -92,6 +103,7 @@ public final class Operator {
 		}
 		double keep = cut ? 0 : Math.exp(-seconds / EASE);
 		yaw = turn(shot, view) + (yaw - turn(shot, view)) * keep;
+		aim = view.aimPitch() + (aim - view.aimPitch()) * (cut ? 0 : Math.exp(-seconds / AIMS));
 		scale = lens(shot, view) + (scale - lens(shot, view)) * keep;
 		double push = moves(shot) || view.danger() || view.speed() > RUNNING ? 1 : 1 - PUSH * smooth(shown / shot.seconds());
 		double hand = SWAY * motion * (shot.kind() == Shot.Kind.CAMERA ? 0.4 : 0.5 + 0.5 * Math.min(1, view.speed() / RUNNING));
@@ -100,7 +112,7 @@ public final class Operator {
 		double x = hand * (Math.sin(clock * 0.9) + 0.6 * Math.sin(clock * 2.3 + 1)) + shake * (Math.sin(clock * 61) + 0.5 * Math.sin(clock * 97 + 2)) / 1.5;
 		double y = 0.7 * hand * (Math.sin(clock * 1.1 + 2) + 0.6 * Math.sin(clock * 2.9)) + shake * (Math.sin(clock * 71 + 1) + 0.5 * Math.sin(clock * 89)) / 1.5;
 		held = 0;
-		last = new Look(yaw + x, y, Math.max(MOST_ZOOM, scale * push));
+		last = new Look(yaw + view.aimYaw() + x, aim + y, Math.max(MOST_ZOOM, scale * push));
 		return last;
 	}
 
@@ -115,9 +127,13 @@ public final class Operator {
 
 	/** Degrees the picture turns away from the target: halfway to the mob it fights, or else to where it goes. */
 	private static double turn(Shot shot, View view) {
-		if (shot.kind() == Shot.Kind.TOP || shot.kind() == Shot.Kind.MONSTER) {
-			// From above it would roll the picture, and a mob's entrance is not about the target.
-			return 0;
+		switch (shot.kind()) {
+			// From above it would roll the picture, a mob's entrance is not about the target, and the others are too near or turn fast.
+			case TOP, MONSTER, FACE, HAND, FLY_BY, PASS_OVER -> {
+				return 0;
+			}
+			case CHASE, SIDE, ORBIT, CAMERA, FIRST_PERSON, HUNTER, SURPRISE, PURSUIT, HERO, HIGH, CRANE, REVEAL, STAIRS, TOGETHER, LOW, DOORWAY, SILHOUETTE -> {
+			}
 		}
 		if (Math.abs(view.mob()) <= WITH_MOB) {
 			return Math.clamp(view.mob() / 2, -MOST_TURN, MOST_TURN);
@@ -132,8 +148,8 @@ public final class Operator {
 	/** Whether the camera itself makes the move of the shot. */
 	private static boolean moves(Shot shot) {
 		return shot.end() != null || switch (shot.kind()) {
-			case CRANE, REVEAL, MONSTER -> true;
-			case CHASE, SIDE, ORBIT, CAMERA, FIRST_PERSON, HUNTER, SURPRISE, PURSUIT, HERO, HIGH, TOP, STAIRS -> false;
+			case CRANE, REVEAL, MONSTER, FLY_BY -> true;
+			case CHASE, SIDE, ORBIT, CAMERA, FIRST_PERSON, HUNTER, SURPRISE, PURSUIT, HERO, HIGH, TOP, STAIRS, TOGETHER, FACE, HAND, PASS_OVER, LOW, DOORWAY, SILHOUETTE -> false;
 		};
 	}
 
@@ -141,7 +157,10 @@ public final class Operator {
 		return switch (shot.kind()) {
 			case CAMERA -> Math.clamp(view.part() / TALL, MOST_ZOOM, 1);
 			case CHASE, SIDE, PURSUIT, STAIRS -> view.danger() ? view.speed() > MOVING ? WIDE : TIGHT : 1;
-			case ORBIT, SURPRISE, FIRST_PERSON, HUNTER, HERO, HIGH, TOP, CRANE, REVEAL, MONSTER -> 1;
+			case ORBIT, SURPRISE, FIRST_PERSON, HUNTER, HERO, HIGH, TOP, CRANE, REVEAL, MONSTER, TOGETHER, FLY_BY, PASS_OVER, DOORWAY, SILHOUETTE -> 1;
+			case LOW -> WIDE;
+			case FACE -> FACE;
+			case HAND -> HAND;
 		};
 	}
 

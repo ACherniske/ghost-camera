@@ -65,13 +65,14 @@ public final class Finish {
 
 	/** The least light there is in the director's picture, of 1. */
 	public float lift() {
-		return (float) exposure.lift();
+		// A silhouette is meant to be dark.
+		return AutoDirector.get().shot().filter(s -> on && s.kind() == Shot.Kind.SILHOUETTE).isPresent() ? 0 : (float) exposure.lift();
 	}
 
 	/** Whether the name over somebody only covers the picture. */
 	public boolean hidesNameOf(Entity entity, double distanceSquared) {
 		// From right above, it would hide the player and not only the sky; and through a wall, it would tell who comes.
-		boolean covers = distanceSquared < NEAR * NEAR || AutoDirector.get().shot().filter(s -> s.kind() == Shot.Kind.TOP || s.kind() == Shot.Kind.REVEAL).isPresent();
+		boolean covers = distanceSquared < NEAR * NEAR || AutoDirector.get().shot().filter(s -> s.kind() == Shot.Kind.TOP || s.kind() == Shot.Kind.REVEAL || s.kind() == Shot.Kind.DOORWAY).isPresent();
 		return on && covers && AutoDirector.get().subject().filter(s -> s.getId() == entity.getId()).isPresent();
 	}
 

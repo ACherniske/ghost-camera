@@ -161,6 +161,17 @@ public class DirectorClientTests implements FabricClientGameTest {
 			kit.test("mobThatStandsAboutIsNotShown", this::mobThatStandsAboutIsNotShown, this::reset);
 			kit.test("mobThatSheSeesIsShown", this::mobThatSheSeesIsShown, this::reset);
 			kit.test("lostTargetIsHeldThenTheNextPlayer", this::lostTargetIsHeldThenTheNextPlayer, this::reset);
+			kit.test("hazardAheadIsShownWithHer", this::hazardAheadIsShownWithHer, this::reset);
+			kit.test("sculkIsNoHazard", this::sculkIsNoHazard, this::reset);
+			kit.test("flyByWaitsAndTurnsAfterHer", this::flyByWaitsAndTurnsAfterHer, this::reset);
+			kit.test("doorwayWaitsInTheNextRoom", this::doorwayWaitsInTheNextRoom, this::reset);
+			kit.test("lowRunsBesideHerFeet", this::lowRunsBesideHerFeet, this::reset);
+			kit.test("lowHasRoomInAHall", this::lowHasRoomInAHall, this::reset);
+			kit.test("noLowThroughTheGrass", this::noLowThroughTheGrass, this::reset);
+			kit.test("passOverLooksBack", this::passOverLooksBack, this::reset);
+			kit.test("faceIsACloseUp", this::faceIsACloseUp, this::reset);
+			kit.test("handIsSeenAtTheChest", this::handIsSeenAtTheChest, this::reset);
+			kit.test("lightBehindHerMakesASilhouette", this::lightBehindHerMakesASilhouette, this::reset);
 		});
 		kit.finish();
 	}
@@ -1101,7 +1112,7 @@ public class DirectorClientTests implements FabricClientGameTest {
 		for (int i = 0; i < 80 && !near; i++) {
 			context.waitTick();
 			Shot shot = shot();
-			near = shot.seconds() == 4 && Math.abs(shot.yawOffset()) >= 110 && shot.distance() <= 3.5;
+			near = shot.kind() == Shot.Kind.FACE || shot.seconds() == 4 && Math.abs(shot.yawOffset()) >= 110 && shot.distance() <= 3.5;
 		}
 		check(near, "her face, was " + shot());
 	}
@@ -1268,11 +1279,14 @@ public class DirectorClientTests implements FabricClientGameTest {
 			for (double z = 8; z < 11; z += 0.28) {
 				run(z, false);
 			}
-			// A new picker cuts at once.
-			context.runOnClient(mc -> AutoDirector.get().setLooseForTest(random(s)));
-			run(11.2, false);
-			run(11.5, false);
-			kinds.add(kind());
+			for (int i = 0; i < 4; i++) {
+				// A new picker cuts at once.
+				int another = 100 * i;
+				context.runOnClient(mc -> AutoDirector.get().setLooseForTest(random(s + another)));
+				run(11.2 + i * 0.56, false);
+				run(11.48 + i * 0.56, false);
+				kinds.add(kind());
+			}
 			context.runOnClient(mc -> CameraRig.get().turnOff());
 			context.waitTick();
 		}
@@ -1389,8 +1403,8 @@ public class DirectorClientTests implements FabricClientGameTest {
 
 	private static boolean fromOutside(Shot shot) {
 		return switch (shot.kind()) {
-			case CHASE, SIDE, ORBIT, PURSUIT, HERO, HIGH, TOP, CRANE, STAIRS -> true;
-			case CAMERA, FIRST_PERSON, HUNTER, SURPRISE, REVEAL, MONSTER -> false;
+			case CHASE, SIDE, ORBIT, PURSUIT, HERO, HIGH, TOP, CRANE, STAIRS, FACE, LOW, PASS_OVER -> true;
+			case CAMERA, FIRST_PERSON, HUNTER, SURPRISE, REVEAL, MONSTER, TOGETHER, HAND, FLY_BY, DOORWAY, SILHOUETTE -> false;
 		};
 	}
 
@@ -2008,5 +2022,255 @@ public class DirectorClientTests implements FabricClientGameTest {
 		context.waitTicks(40);
 		check(on() && followed().equals("Hamlet"), "held for a while, was " + followed());
 		waitUntil(mc -> AutoDirector.get().subject().filter(e -> e.getName().getString().equals("alice")).isPresent(), "alice's film begins");
+	}
+
+	/** Has alice walk, five blocks a second, until this kind of shot can be made. Then each further tick of it is looked at. Whether there was one. */
+	private boolean walkInA(Shot.Kind kind, Vec3 from, Vec3 to, double step, Runnable each) {
+		int[] seed = {0};
+		boolean[] on = {false, false};
+		walk(from, to, step, () -> {
+			if (!on[0]) {
+				if (kind() == kind) {
+					on[0] = true;
+				} else {
+					int next = seed[0]++;
+					context.runOnClient(mc -> AutoDirector.get().setLooseForTest(random(next)));
+				}
+			}
+			if (on[0] && !on[1]) {
+				on[1] = kind() != kind;
+			}
+			if (on[0] && !on[1]) {
+				each.run();
+			}
+		});
+		return on[0];
+	}
+
+	private String box(int x, int y, int z, int toX, int toY, int toZ) {
+		int sx = (int) Math.floor(start.x);
+		int sy = (int) start.y;
+		int sz = (int) start.z;
+		return "%d %d %d %d %d %d ".formatted(sx + x, sy + y, sz + z, sx + toX, sy + toY, sz + toZ);
+	}
+
+	private void hazardAheadIsShownWithHer() {
+		join("alice", start.add(0, 0, 4));
+		command("fill " + box(-3, -1, 30, 3, -1, 32) + "lava");
+		try {
+			int[] together = {0};
+			for (int seed = 0; seed < 6; seed++) {
+				int s = seed;
+				context.runOnClient(mc -> AutoDirector.get().setLooseForTest(random(s)));
+				film("alice");
+				int[] ticks = {0};
+				walk(new Vec3(0, 0, 4), new Vec3(0, 0, 29), 0.25, () -> {
+					if (kind() == Shot.Kind.TOGETHER && ++ticks[0] == 4) {
+						together[0]++;
+						Pos at = camera().pos();
+						Vec3 look = Vec3.directionFromRotation(camera().pitch(), camera().yaw());
+						Vec3 lava = start.add(0, 0, 30.5).subtract(at.x(), at.y(), at.z()).normalize();
+						check(look.dot(lava) > Math.cos(Math.toRadians(45)), "the lava in the picture from " + camera());
+						check(offCentre("alice") < 20, "and alice, off by " + offCentre("alice"));
+						context.takeScreenshot("director-together");
+					}
+				});
+				press(InputConstants.KEY_G);
+			}
+			check(together[0] > 0, "a warning");
+		} finally {
+			command("fill " + box(-3, -1, 30, 3, -1, 32) + "grass_block");
+		}
+	}
+
+	private void sculkIsNoHazard() {
+		join("alice", start.add(0, 0, 4));
+		command("fill " + box(-3, -1, 14, 3, -1, 30) + "sculk_sensor");
+		try {
+			for (int seed = 0; seed < 4; seed++) {
+				int s = seed;
+				context.runOnClient(mc -> AutoDirector.get().setLooseForTest(random(s)));
+				film("alice");
+				walk(new Vec3(0, 0, 4), new Vec3(0, 0, 29), 0.25, () -> check(kind() != Shot.Kind.TOGETHER, "nothing to warn of"));
+				press(InputConstants.KEY_G);
+			}
+		} finally {
+			command("fill " + box(-3, -1, 14, 3, -1, 30) + "grass_block");
+		}
+	}
+
+	private void flyByWaitsAndTurnsAfterHer() {
+		motion(0);
+		join("alice", start.add(0, 0, 4));
+		film("alice");
+		var poses = new java.util.ArrayList<CameraPose>();
+		double[] off = {0};
+		boolean some = walkInA(Shot.Kind.FLY_BY, new Vec3(0, 0, 4), new Vec3(0, 0, 44), 0.25, () -> {
+			poses.add(camera());
+			if (poses.size() > 2) {
+				off[0] = Math.max(off[0], offCentre("alice"));
+			}
+			if (poses.size() == 12 || poses.size() == 45) {
+				context.takeScreenshot("director-fly-by-" + poses.size());
+			}
+		});
+		check(some, "a fly-by");
+		check(poses.size() > 60, "long enough to read, was " + poses.size() + " ticks");
+		check(distance(poses.get(2).pos(), poses.getLast().pos()) < 0.01, "it stands still");
+		check(poses.getLast().pos().y() < start.y + 1.3, "low, was " + poses.getLast());
+		check(Math.abs(Math.IEEEremainder(poses.get(2).yaw() - poses.getLast().yaw(), 360)) > 90, "turns after her, from " + poses.get(2) + " to " + poses.getLast());
+		check(off[0] < 25, "she stays in the picture, was off by " + off[0]);
+	}
+
+	private void doorwayWaitsInTheNextRoom() {
+		motion(0);
+		String all = box(-8, 0, 6, 8, 5, 40);
+		command("fill " + all + "stone");
+		command("fill " + box(-1, 0, 6, 1, 2, 24) + "air");
+		command("fill " + box(-7, 0, 25, 7, 4, 39) + "air");
+		try {
+			join("alice", start.add(0, 0, 8));
+			film("alice");
+			int[] ticks = {0};
+			boolean some = walkInA(Shot.Kind.DOORWAY, new Vec3(0, 0, 8), new Vec3(0, 0, 34), 0.25, () -> {
+				ticks[0]++;
+				check(camera().pos().z() > start.z + 26 || ticks[0] < 2, "in the room, was " + camera());
+				if (ticks[0] == 25 || ticks[0] == 45) {
+					check(visible("alice"), "she comes in, from " + camera());
+					context.takeScreenshot("director-doorway-" + ticks[0]);
+				}
+			});
+			check(some && ticks[0] > 45, "a camera behind the door for " + ticks[0]);
+		} finally {
+			command("fill " + all + "air");
+		}
+	}
+
+	private void lowRunsBesideHerFeet() {
+		motion(0);
+		join("alice", start.add(0, 0, 4));
+		film("alice");
+		int[] ticks = {0};
+		boolean some = walkInA(Shot.Kind.LOW, new Vec3(0, 0, 4), new Vec3(0, 0, 50), 0.28, () -> {
+			if (++ticks[0] < 10) {
+				return;
+			}
+			check(camera().pos().y() < start.y + 0.8, "near the floor, was " + camera());
+			check(look().y < 0.2, "and not up at the sky, was " + look());
+			check(visible("alice"), "alice in sight");
+			if (ticks[0] == 30) {
+				context.takeScreenshot("director-low");
+			}
+		});
+		check(some && ticks[0] > 60, "a shot beside her feet for " + ticks[0]);
+	}
+
+	private void lowHasRoomInAHall() {
+		motion(0);
+		String all = box(-6, -1, 2, 6, 6, 30);
+		command("fill " + all + "stone hollow");
+		try {
+			join("alice", start.add(0, 0, 4));
+			film("alice");
+			check(walkInA(Shot.Kind.LOW, new Vec3(0, 0, 4), new Vec3(0, 0, 27), 0.28, () -> { }), "a shot beside her feet, though there is a wall further on");
+		} finally {
+			command("fill " + box(-6, 0, 2, 6, 6, 30) + "air");
+			command("fill " + box(-6, -1, 2, 6, -1, 30) + "grass_block");
+		}
+	}
+
+	private void noLowThroughTheGrass() {
+		motion(0);
+		command("fill " + box(-6, 0, 2, 6, 0, 60) + "short_grass");
+		try {
+			join("alice", start.add(0, 0, 4));
+			film("alice");
+			check(!walkInA(Shot.Kind.LOW, new Vec3(0, 0, 4), new Vec3(0, 0, 40), 0.28, () -> { }), "no shot with grass before the lens");
+		} finally {
+			command("fill " + box(-6, 0, 2, 6, 0, 60) + "air");
+		}
+	}
+
+	private void passOverLooksBack() {
+		motion(0);
+		join("alice", start.add(0, 0, 4));
+		film("alice");
+		double[] highest = {0};
+		double[] turned = {0};
+		CameraPose[] last = {null};
+		int[] ticks = {0};
+		boolean some = walkInA(Shot.Kind.PASS_OVER, new Vec3(0, 0, 4), new Vec3(0, 0, 50), 0.2, () -> {
+			ticks[0]++;
+			highest[0] = Math.max(highest[0], camera().pos().y() - start.y - 1.62);
+			if (last[0] != null && ticks[0] > 3) {
+				turned[0] = Math.max(turned[0], Math.abs(Math.IEEEremainder(camera().yaw() - last[0].yaw(), 360)));
+			}
+			last[0] = camera();
+			if (ticks[0] == 5 || ticks[0] == 50 || ticks[0] == 100) {
+				context.takeScreenshot("director-pass-over-" + ticks[0]);
+			}
+		});
+		check(some && ticks[0] > 100, "a pass, for " + ticks[0]);
+		check(highest[0] > 1.1, "over her, was " + highest[0]);
+		check(Math.abs(Math.IEEEremainder(last[0].yaw() - 180, 360)) < 45, "looks back at her, was " + last[0]);
+		check(turned[0] < 9, "no whip, was " + turned[0] + " degrees in a tick");
+	}
+
+	private void faceIsACloseUp() {
+		motion(0);
+		join("alice", start.add(0, 0, 8));
+		film("alice");
+		context.waitTicks(20);
+		check(picksOn(Shot.Kind.FACE, 300), "a close-up");
+		context.waitTicks(20);
+		check(kind() == Shot.Kind.FACE && visible("alice"), "her face");
+		check(camera().pos().z() > start.z + 9, "from before her, was " + camera());
+		context.takeScreenshot("director-face");
+	}
+
+	private void handIsSeenAtTheChest() {
+		motion(0);
+		join("alice", start.add(0, 0, 2));
+		film("alice");
+		context.waitTicks(70);
+		command("setblock ~ ~ ~4 chest[facing=north]");
+		try {
+			waitUntil(mc -> !mc.level.getBlockState(BlockPos.containing(start.add(0, 0, 4))).isAir(), "the chest is there");
+			world.getServer().runOnServer(s -> {
+				s.getPlayerList().getPlayers().getLast().setXRot(35);
+				var chest = BlockPos.containing(start.add(0, 0, 4));
+				s.overworld().blockEvent(chest, s.overworld().getBlockState(chest).getBlock(), 1, 1);
+			});
+			waitForKind(Shot.Kind.HAND);
+			context.waitTicks(10);
+			Pos at = camera().pos();
+			Vec3 chest = start.add(0, 0.7, 4);
+			check(look().dot(chest.subtract(at.x(), at.y(), at.z()).normalize()) > 0.85, "the chest in the picture, from " + camera() + " to " + look());
+			check(chest.distanceTo(new Vec3(at.x(), at.y(), at.z())) < 3.5, "from near, was " + at);
+			check(visible("alice"), "and alice");
+			context.takeScreenshot("director-hand");
+		} finally {
+			command("setblock ~ ~ ~4 air");
+		}
+	}
+
+	private void lightBehindHerMakesASilhouette() {
+		motion(0);
+		String all = box(-6, -1, 2, 6, 6, 30);
+		command("fill " + all + "stone hollow");
+		command("fill " + box(-5, 0, 29, 5, 5, 29) + "glowstone");
+		try {
+			join("alice", start.add(0, 0, 9));
+			film("alice");
+			context.waitTicks(40);
+			check(picksOn(Shot.Kind.SILHOUETTE, 300), "a silhouette");
+			context.waitTicks(20);
+			check(kind() == Shot.Kind.SILHOUETTE && look().z > 0.85, "towards the light, was " + look());
+			check(context.computeOnClient(mc -> Finish.get().lift()) == 0, "and it stays dark");
+			context.takeScreenshot("director-silhouette");
+		} finally {
+			command("fill " + box(-6, 0, 2, 6, 6, 30) + "air");
+			command("fill " + box(-6, -1, 2, 6, -1, 30) + "grass_block");
+		}
 	}
 }

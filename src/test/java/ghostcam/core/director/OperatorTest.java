@@ -148,4 +148,13 @@ class OperatorTest {
 		assertEquals(0, look.yaw(), 1e-9);
 		assertEquals(1, look.fovScale(), 1e-9);
 	}
+
+	@Test
+	void aCloseUpHasALongLensAndLooksAtWhatItIsOf() {
+		var operator = new Operator();
+		var look = operator.frame(new Shot(Kind.HAND, 0, 1, 0, 0, 0, 3), new Operator.View(0, 70, 0, 0, false, Double.NaN, 0.5, 12, 20), 0.05, 0);
+		assertEquals(12, look.yaw(), 1e-9);
+		assertEquals(20, look.pitch(), 1e-9);
+		assertTrue(look.fovScale() < 0.8, "was " + look.fovScale());
+	}
 }

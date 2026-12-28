@@ -7,5 +7,9 @@ public enum Event {
 	/** It has picked something up. */
 	FOUND,
 	/** It has little health left. */
-	WEAK
+	WEAK,
+	/** It opens a chest or a door, or pulls a lever. */
+	USES,
+	/** Something has hurt it. */
+	HURT
 }

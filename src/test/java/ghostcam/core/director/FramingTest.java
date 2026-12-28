@@ -50,4 +50,12 @@ class FramingTest {
 		assertTrue(Framing.big(Framing.part(1.8, 16, 70)));
 		assertFalse(Framing.big(Framing.part(1.8, 17, 70)));
 	}
+
+	@Test
+	void aLowAimLeavesTheHeadInThePicture() {
+		assertEquals(12, Framing.aimBelow(12, 0), 1e-9, "there is room");
+		assertEquals(Framing.HEAD_ROOM - 20, Framing.aimBelow(14, 20), 1e-9, "she jumps, and the picture is late already");
+		assertEquals(0, Framing.aimBelow(14, 30), 1e-9, "it never turns further up than without");
+		assertEquals(-3, Framing.aimBelow(-3, 30), 1e-9);
+	}
 }

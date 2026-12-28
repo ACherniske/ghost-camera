@@ -365,9 +365,9 @@ public final class CameraRig {
 		film(entity);
 		this.way = way;
 		mode = switch (shot.kind()) {
-			case CHASE, SIDE, PURSUIT, HERO, STAIRS -> FollowMode.CHASE;
-			case ORBIT, SURPRISE, HIGH, TOP, CRANE, MONSTER -> FollowMode.ORBIT;
-			case CAMERA, REVEAL -> FollowMode.LOOK_AT;
+			case CHASE, SIDE, PURSUIT, HERO, STAIRS, FACE, LOW, PASS_OVER -> FollowMode.CHASE;
+			case ORBIT, SURPRISE, HIGH, TOP, CRANE, MONSTER, TOGETHER, SILHOUETTE -> FollowMode.ORBIT;
+			case CAMERA, REVEAL, HAND, FLY_BY, DOORWAY -> FollowMode.LOOK_AT;
 			case FIRST_PERSON, HUNTER -> FollowMode.FIRST_PERSON;
 		};
 		follow.setStyle(style(shot));
@@ -411,9 +411,9 @@ public final class CameraRig {
 
 	private static Follow.@Nullable Style style(Shot shot) {
 		return switch (shot.kind()) {
-			case CHASE, SIDE, PURSUIT, HERO, SURPRISE, STAIRS -> new Follow.Style(shot.yawOffset(), shot.distance(), shot.height());
-			case ORBIT, HIGH, TOP, CRANE, MONSTER -> new Follow.Style(shot.yawOffset(), Framing.distance(shot), shot.height());
-			case CAMERA, FIRST_PERSON, HUNTER, REVEAL -> null;
+			case CHASE, SIDE, PURSUIT, HERO, SURPRISE, STAIRS, TOGETHER, FACE, LOW, PASS_OVER -> new Follow.Style(shot.yawOffset(), shot.distance(), shot.height());
+			case ORBIT, HIGH, TOP, CRANE, MONSTER, SILHOUETTE -> new Follow.Style(shot.yawOffset(), Framing.distance(shot), shot.height());
+			case CAMERA, FIRST_PERSON, HUNTER, REVEAL, HAND, FLY_BY, DOORWAY -> null;
 		};
 	}
 
@@ -421,7 +421,7 @@ public final class CameraRig {
 	private void move(Shot shot, double seconds) {
 		shown += seconds;
 		follow.orbit(shot.turn() * seconds, 0);
-		if (shot.end() != null || shot.turn() != 0 || shot.kind() == Shot.Kind.CHASE) {
+		if (shot.end() != null || shot.turn() != 0 && style(shot) != null || shot.kind() == Shot.Kind.CHASE) {
 			Shot now = shot.after(shown);
 			Follow.Style style = style(now);
 			follow.setStyle(style == null || shot.kind() != Shot.Kind.CHASE ? style : new Follow.Style(style.yaw(), style.distance(), Math.min(style.height(), ducked)));
@@ -440,6 +440,11 @@ public final class CameraRig {
 	/** Seconds since the director's last cut. */
 	public double shown() {
 		return shown;
+	}
+
+	/** Whether the camera cannot follow where the target went: a cut now is better than the hop that comes. */
+	public boolean lost() {
+		return follow.lost();
 	}
 
 	/** Who decided on the shot shown now. */
