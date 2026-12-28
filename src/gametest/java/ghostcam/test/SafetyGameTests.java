@@ -229,7 +229,7 @@ public class SafetyGameTests {
 		return tickets;
 	}
 
-	@GameTest(maxTicks = 300)
+	@GameTest(maxTicks = GhostTestKit.LOAD_TICKS)
 	public void ghostViewAddsNoChunkTickets(GameTestHelper helper) {
 		GhostSessions sessions = GhostTestKit.sessions(helper);
 		ServerLevel level = helper.getLevel();

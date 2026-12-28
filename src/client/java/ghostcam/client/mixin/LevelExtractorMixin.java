@@ -3,6 +3,7 @@ package ghostcam.client.mixin;
 import com.llamalad7.mixinextras.injector.ModifyExpressionValue;
 import com.llamalad7.mixinextras.sugar.Local;
 import ghostcam.client.camera.CameraRig;
+import ghostcam.client.director.AutoDirector;
 import net.minecraft.client.Camera;
 import net.minecraft.client.DeltaTracker;
 import net.minecraft.client.renderer.extract.LevelExtractor;
@@ -13,7 +14,7 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
-/** With the camera on, the own body is drawn like any other unless the camera is inside it, and nothing the body sees or holds is. In first person only the hands of the target are drawn. */
+/** With the camera on, the own body is drawn like any other unless the camera is inside it, and nothing the body sees or holds is. In first person only the hands of the target are drawn, and nobody the director's camera goes through. */
 @Mixin(LevelExtractor.class)
 abstract class LevelExtractorMixin {
 	/** Minecraft skips the own body here unless it is the camera. */
@@ -25,7 +26,7 @@ abstract class LevelExtractorMixin {
 
 	@ModifyExpressionValue(method = "extractVisibleEntities", at = @At(value = "INVOKE", target = "Lnet/minecraft/client/renderer/extract/LevelExtractor;isEntityVisible(Lnet/minecraft/world/entity/Entity;Lnet/minecraft/client/renderer/culling/Frustum;DDDFJ)Z"))
 	private boolean ghostcam$hideFirstPersonTarget(boolean visible, @Local Entity entity) {
-		return visible && !CameraRig.get().inHeadOf(entity);
+		return visible && !CameraRig.get().inHeadOf(entity) && !AutoDirector.get().byTheLens(entity);
 	}
 
 	/** Leaves out the hands of the body, water, fire and block overlays, and the nausea and portal swirl. */
@@ -38,7 +39,7 @@ abstract class LevelExtractorMixin {
 			// reset() keeps these from the last frame.
 			state.nauseaEffectIntensity = 0;
 			state.portalEffectIntensity = 0;
-			state.isOnFire = false;
+			state.isOnFire = CameraRig.get().inBurningHead();
 			state.isEyeInWater = false;
 			state.isUnderWater = false;
 			CameraRig.get().extractHands(deltaTracker, state);

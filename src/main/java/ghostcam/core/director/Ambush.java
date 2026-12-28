@@ -29,14 +29,34 @@ public final class Ambush {
 	static final double HEIGHT = 0.8;
 	/** Degrees from the middle of the picture at which the mob is still well inside. */
 	private static final double FRAME = 45;
+	private static final double FRAME_HIGH = 28;
+
+	/** The cosine of how far from the middle of its view the target looks at a mob, how far away, and seconds until it sees it anew. */
+	private static final double LOOKS = 0.8;
+	private static final double SPOTS = 16;
+	private static final double ANEW = 8;
+	/** By how many blocks a second a mob must walk towards the target to be worth a picture, how near it need not, and after how many seconds without it is not any more. */
+	private static final double COMES = 0.6;
+	private static final double THERE = 4;
+	private static final double IDLE = 0.8;
+	private static final double SURE = 0.8;
+	/** So long a shot of it goes on without it: one that flashes by is worse. */
+	private static final double PATIENCE = 2;
 
 	private final Map<UUID, Double> seen = new HashMap<>();
+	private final Map<UUID, Double> looked = new HashMap<>();
+	private final Map<UUID, Double> came = new HashMap<>();
+	/** Since when it has come without a pause. */
+	private final Map<UUID, Double> coming = new HashMap<>();
 	private double started;
 	private double lastHurt = Double.NEGATIVE_INFINITY;
 
 	/** A new target. */
 	public void start(double seconds) {
 		seen.clear();
+		looked.clear();
+		came.clear();
+		coming.clear();
 		started = seconds;
 		lastHurt = Double.NEGATIVE_INFINITY;
 	}
@@ -58,6 +78,40 @@ public final class Ambush {
 
 	public void saw(UUID mob, double seconds) {
 		seen.put(mob, seconds);
+	}
+
+	/** The target may look at a mob that nothing hides. Whether it has just come to see it. */
+	public boolean spots(UUID mob, double looking, double distance, double seconds) {
+		if (looking < LOOKS || distance > SPOTS) {
+			return false;
+		}
+		Double before = looked.put(mob, seconds);
+		return before == null || seconds - before >= ANEW;
+	}
+
+	/** @param towards by how many blocks a second the mob walks towards the target */
+	public void walks(UUID mob, double towards, double distance, double seconds) {
+		if (towards >= COMES || distance <= THERE) {
+			if (!comes(mob, seconds)) {
+				coming.put(mob, seconds);
+			}
+			came.put(mob, seconds);
+		}
+	}
+
+	/** Whether a mob really comes for the target, and does not just stand about. */
+	public boolean comes(UUID mob, double seconds) {
+		return seconds - came.getOrDefault(mob, Double.NEGATIVE_INFINITY) <= IDLE;
+	}
+
+	/** Whether a mob has come for so long that a shot of it is not over at once. */
+	public boolean keepsComing(UUID mob, double seconds) {
+		return comes(mob, seconds) && seconds - coming.getOrDefault(mob, seconds) >= SURE;
+	}
+
+	/** Whether a mob came for the target until a moment ago. */
+	public boolean justCame(UUID mob, double seconds) {
+		return seconds - came.getOrDefault(mob, Double.NEGATIVE_INFINITY) <= PATIENCE;
 	}
 
 	/** Whether a mob that nothing hides takes the target by surprise; the parameters are those of {@link Danger#hunts}. */
@@ -85,6 +139,7 @@ public final class Ambush {
 		double ax = eyes.x() - camera.x(), ay = eyes.y() - camera.y(), az = eyes.z() - camera.z();
 		double bx = mob.x() - camera.x(), by = mob.y() - camera.y(), bz = mob.z() - camera.z();
 		double lengths = Math.sqrt((ax * ax + ay * ay + az * az) * (bx * bx + by * by + bz * bz));
-		return lengths > 0 && (ax * bx + ay * by + az * bz) / lengths >= Math.cos(Math.toRadians(FRAME));
+		double higher = Math.toDegrees(Math.atan2(by, Math.hypot(bx, bz)) - Math.atan2(ay, Math.hypot(ax, az)));
+		return lengths > 0 && Math.abs(higher) <= FRAME_HIGH && (ax * bx + ay * by + az * bz) / lengths >= Math.cos(Math.toRadians(FRAME));
 	}
 }

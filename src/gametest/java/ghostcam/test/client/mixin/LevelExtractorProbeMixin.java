@@ -1,5 +1,6 @@
 package ghostcam.test.client.mixin;
 
+import ghostcam.client.camera.CameraRig;
 import ghostcam.test.client.FrameProbe;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.entity.state.AvatarRenderState;
@@ -27,6 +28,7 @@ abstract class LevelExtractorProbeMixin {
 		FrameProbe.entities = levelRenderState.entityRenderStates.stream()
 				.map(s -> new FrameProbe.Drawn(s.entityType, new Vec3(s.x, s.y, s.z))).toList();
 		FrameProbe.hands.clear();
+		FrameProbe.fireDrawn = false;
 		FrameProbe.useTicksLeft = levelRenderState.playerRenderState.firstPersonHandsAndItems.useItemRemainingTicks;
 		FrameProbe.mapKnown = levelRenderState.playerRenderState.firstPersonHandsAndItems.hasMainHandMapData;
 		FrameProbe.bodyOverlay = levelRenderState.playerRenderState.isOnFire || levelRenderState.playerRenderState.waterOverlay != null;
@@ -35,5 +37,9 @@ abstract class LevelExtractorProbeMixin {
 		FrameProbe.smartCull = levelRenderState.cameraRenderState.smartCull;
 		FrameProbe.nausea = levelRenderState.playerRenderState.nauseaEffectIntensity;
 		FrameProbe.portal = levelRenderState.playerRenderState.portalEffectIntensity;
+		var rig = CameraRig.get();
+		if (rig.pose() != null) {
+			FrameProbe.mostPitch = Math.max(FrameProbe.mostPitch, Math.abs(rig.pose().pitch() - rig.picture().pitch()));
+		}
 	}
 }

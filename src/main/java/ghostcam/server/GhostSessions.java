@@ -1,21 +1,22 @@
 package ghostcam.server;
 
+import ghostcam.core.audio.Listening;
 import ghostcam.core.camera.ViewState;
 import ghostcam.core.geom.ChunkXZ;
 import ghostcam.core.geom.Pos;
-import ghostcam.core.rules.GhostSessionPolicy;
 import ghostcam.core.rules.GhostSessionPolicy.Decision;
 import ghostcam.core.rules.GhostSessionPolicy.GhostRequest;
+import ghostcam.core.rules.GhostSessionPolicy;
 import ghostcam.core.rules.ServerConfig;
 import ghostcam.core.view.ChunkPlan;
 import ghostcam.core.view.ChunkPlanner;
-import ghostcam.core.audio.Listening;
 import ghostcam.core.view.ViewMode;
 import ghostcam.core.zone.AudioMode;
 import ghostcam.core.zone.Zone;
 import ghostcam.mixin.ChunkMapAccess;
 import ghostcam.net.BodyDamagedPayload;
 import ghostcam.net.CameraUpdatePayload;
+import ghostcam.net.TargetNewsPayload;
 import ghostcam.net.TargetViewPayload;
 import ghostcam.net.ViewGrantedPayload;
 import ghostcam.net.ViewRevokedPayload;
@@ -34,6 +35,7 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.function.Consumer;
 import java.util.function.Supplier;
+import net.minecraft.network.chat.Component;
 import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
 import net.minecraft.network.protocol.game.ClientboundSetChunkCacheCenterPacket;
 import net.minecraft.network.protocol.game.ClientboundSetChunkCacheRadiusPacket;
@@ -67,6 +69,8 @@ public final class GhostSessions {
 	private final Map<UUID, LastReason> lastReason = new HashMap<>();
 
 	private final SharedEffects effects = new SharedEffects();
+	private final TargetInfo info = new TargetInfo();
+	private final TargetMaps maps = new TargetMaps();
 	private final ZoneEditing editing = new ZoneEditing();
 	private volatile List<Listening> listening = List.of();
 
@@ -264,10 +268,26 @@ public final class GhostSessions {
 		for (GhostSession s : sessions.values()) {
 			if (sessionOf(s.player()).isPresent()) {
 				sendTargetView(server, s);
+				if (s.target().orElse(null) instanceof ServerPlayer runner) {
+					info.tick(s.player(), runner, server.getTickCount(), sink);
+					maps.tick(s.player(), runner, server.getTickCount());
+				} else {
+					info.forget(s.player());
+					maps.forget(s.player());
+				}
 				effects.tick(s.player(), s.target().orElse(null) instanceof ServerPlayer runner ? runner : null, server.getTickCount());
 			}
 		}
 		listening = listeningNow(server);
+	}
+
+	/** Tells everybody who follows this player. */
+	public void news(ServerPlayer about, Component text) {
+		for (GhostSession s : sessions.values()) {
+			if (sessionOf(s.player()).isPresent() && s.target().orElse(null) == about) {
+				sink.send(s.player(), new TargetNewsPayload(text));
+			}
+		}
 	}
 
 	/** Only of what the viewer can see anyway. */
@@ -304,6 +324,8 @@ public final class GhostSessions {
 		hits.remove(player.getUUID());
 		untold.remove(player.getUUID());
 		effects.forget(player);
+		info.forget(player);
+		maps.forget(player);
 		boolean inWorld = !player.isRemoved();
 		if (inWorld) {
 			// Vanilla re-applies the body view; its centre differs from ours, so it also sends the centre.
@@ -392,6 +414,8 @@ public final class GhostSessions {
 		sessions.computeIfPresent(id, (k, s) -> s.player() == player ? null : s);
 		withdraw(player, "player left");
 		effects.left(id);
+		info.forget(player);
+		maps.forget(player);
 		editing.forget(id);
 		lastReason.computeIfPresent(id, (k, r) -> r.player() == player ? null : r);
 		hits.remove(id);

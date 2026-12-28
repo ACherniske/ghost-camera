@@ -1,5 +1,6 @@
 package ghostcam.client.camera;
 
+import ghostcam.client.director.AutoDirector;
 import ghostcam.client.target.TargetHands;
 import ghostcam.client.target.Targets;
 import ghostcam.client.view.GhostView;
@@ -10,8 +11,14 @@ import ghostcam.core.camera.Flight;
 import ghostcam.core.camera.Follow;
 import ghostcam.core.camera.FollowMode;
 import ghostcam.core.camera.Glide;
+import ghostcam.core.camera.Level;
 import ghostcam.core.camera.SavedCameras;
+import ghostcam.core.camera.Trail;
+import ghostcam.core.director.Framing;
+import ghostcam.core.director.Operator;
+import ghostcam.core.director.Reveal;
 import ghostcam.core.director.Shot;
+import ghostcam.core.director.StepsAside;
 import ghostcam.core.geom.Box3i;
 import ghostcam.core.geom.Pos;
 import ghostcam.core.zone.Camera;
@@ -31,7 +38,6 @@ import net.minecraft.network.chat.Component;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.player.Player;
-import net.minecraft.world.level.ClipContext;
 import net.minecraft.world.level.levelgen.Heightmap;
 import net.minecraft.world.phys.Vec3;
 import org.jspecify.annotations.Nullable;
@@ -95,6 +101,47 @@ public final class CameraRig {
 	private Control control = Control.USER;
 	/** The director's shot, while it is in control. */
 	private @Nullable Shot directed;
+	/** What the director's operator does with the shot. */
+	private Operator.Look look = Operator.Look.NONE;
+	/** Which way the target of a directed shot goes; null for where it looks. */
+	private @Nullable Way way;
+	/** The camera's own way through the world in a directed shot, or null. */
+	private Reveal.@Nullable Track track;
+	/** Where the camera beside the way stands now, or null in every other shot. */
+	private @Nullable Pos standing;
+	private final StepsAside stepsAside = new StepsAside();
+	/** Seconds since the director's last cut. */
+	private double shown;
+	private double ducked = Double.POSITIVE_INFINITY;
+	private final Level level = new Level();
+	private boolean levelled;
+
+	/** The last move of a film about somebody who died, or null. */
+	private record Farewell(CameraPose from, Pos body, Pos to) {
+		private static final double SECONDS = 4.5;
+		/** The part of it in which the camera turns to the body. */
+		private static final double TURNS = 0.35;
+
+		CameraPose at(double seconds) {
+			double part = smooth(seconds / SECONDS);
+			Pos pos = new Pos(from.pos().x() + (to.x() - from.pos().x()) * part, from.pos().y() + (to.y() - from.pos().y()) * part, from.pos().z() + (to.z() - from.pos().z()) * part);
+			double x = body.x() - pos.x();
+			double y = body.y() - pos.y();
+			double z = body.z() - pos.z();
+			double turned = smooth(seconds / SECONDS / TURNS);
+			double yaw = from.yaw() + Math.IEEEremainder(Math.toDegrees(Math.atan2(-x, z)) - from.yaw(), 360) * turned;
+			double pitch = from.pitch() + (-Math.toDegrees(Math.atan2(y, Math.hypot(x, z))) - from.pitch()) * turned;
+			return new CameraPose(pos, (float) yaw, (float) pitch);
+		}
+
+		private static double smooth(double part) {
+			double p = Math.clamp(part, 0, 1);
+			return p * p * (3 - 2 * p);
+		}
+	}
+
+	private @Nullable Farewell farewell;
+	private double farewellSeconds;
 
 	private CameraRig() {
 	}
@@ -260,6 +307,16 @@ public final class CameraRig {
 		follow.setSmoothing(settings.smoothing());
 	}
 
+	/** What the picture shows: the shot, as the director's operator frames it. */
+	public CameraPose picture() {
+		return look.yaw() == 0 && look.pitch() == 0 ? pose : new CameraPose(pose.pos(), (float) (pose.yaw() + look.yaw()), (float) (pose.pitch() + look.pitch()));
+	}
+
+	/** The field of view of the picture, as {@link #fov()} is of the shot. */
+	public double pictureFov() {
+		return fov() * look.fovScale();
+	}
+
 	/** The field of view of the shot in degrees: the saved camera's own, or the player's setting. */
 	public double fov() {
 		if (glide != null) {
@@ -270,7 +327,7 @@ public final class CameraRig {
 
 	/** Whether {@link #fov()} is not simply the player's setting. */
 	public boolean hasOwnFov() {
-		return active() && (glide != null || shotFov != null);
+		return active() && (glide != null || shotFov != null || look.fovScale() != 1);
 	}
 
 	/** Films this entity from the next frame on, turning the camera on if needed. */
@@ -291,27 +348,108 @@ public final class CameraRig {
 	 *
 	 * @param entity whom to follow: in a hunter's shot the hunter
 	 * @param camera the saved camera of the shot, if it has one
+	 * @param way which way it goes, for a shot that moves along with it; null for where it looks
 	 */
-	public void direct(Shot shot, Entity entity, @Nullable Camera camera) {
+	public void direct(Shot shot, Entity entity, @Nullable Camera camera, @Nullable Way way) {
+		direct(shot, entity, camera, way, null);
+	}
+
+	/** As the other, for a camera that goes its own way while it looks at the entity. */
+	public void direct(Shot shot, Entity entity, @Nullable Camera camera, @Nullable Way way, Reveal.@Nullable Track track) {
 		turnOn();
 		if (!active()) {
 			return;
 		}
-		double yaw = entity.getViewYRot(1) + shot.yawOffset();
+		double yaw = (way == null ? entity.getViewYRot(1) : way.yaw(1)) + shot.yawOffset();
 		setPose(camera != null ? new CameraPose(camera.pos(), camera.yaw(), camera.pitch())
-				: new CameraPose(pose.pos(), (float) yaw, (float) Math.toDegrees(Math.atan2(shot.height(), Math.max(shot.distance(), 1)))));
+				: new CameraPose(track != null ? track.from() : pose.pos(), (float) yaw, (float) Framing.pitch(shot)));
 		arrival = null;
 		shotFov = camera == null ? null : camera.fov();
 		film(entity);
+		this.way = way;
 		mode = switch (shot.kind()) {
-			case CHASE, SIDE -> FollowMode.CHASE;
-			case ORBIT, SURPRISE -> FollowMode.ORBIT;
-			case CAMERA -> FollowMode.LOOK_AT;
+			case CHASE, SIDE, PURSUIT, HERO, STAIRS, FACE, LOW, PASS_OVER -> FollowMode.CHASE;
+			case ORBIT, SURPRISE, HIGH, TOP, CRANE, MONSTER, TOGETHER, SILHOUETTE -> FollowMode.ORBIT;
+			case CAMERA, REVEAL, HAND, FLY_BY, DOORWAY -> FollowMode.LOOK_AT;
 			case FIRST_PERSON, HUNTER -> FollowMode.FIRST_PERSON;
 		};
-		follow.setStyle(shot.distance() > 0 ? new Follow.Style(shot.yawOffset(), shot.distance(), shot.height()) : null);
+		follow.setStyle(style(shot));
+		level.cut();
+		this.track = track;
+		standing = track != null && shot.kind() == Shot.Kind.FLY_BY ? track.from() : null;
+		stepsAside.reset();
+		shown = 0;
+		farewell = null;
 		directed = shot;
 		control = Control.DIRECTOR;
+	}
+
+	/** Goes on into this shot of the same target without a cut. */
+	public void goOn(Shot shot, @Nullable Way way) {
+		directed = shot;
+		this.way = way;
+		shown = 0;
+	}
+
+	/** The way the target came, for a chase to keep to. See {@link Follow#setTrail}. */
+	public void trail(Trail trail, double part, double sight, double lift) {
+		follow.setTrail(trail, part, sight, lift);
+	}
+
+	/** How high the eyes of the target are without its jumps, for every camera that is not in them; NaN for just where they are. */
+	public void level(double height) {
+		levelled = !Double.isNaN(height);
+		if (levelled) {
+			level.tick(height, true);
+		}
+	}
+
+	/** Draws the camera back from somebody who died, from where it is to {@code to}. */
+	public void farewell(Pos body, Pos to) {
+		farewell = new Farewell(pose, body, to);
+		farewellSeconds = 0;
+		if (mode == FollowMode.FIRST_PERSON) {
+			// Its body is drawn again.
+			mode = FollowMode.ORBIT;
+		}
+	}
+
+	private static Follow.@Nullable Style style(Shot shot) {
+		return switch (shot.kind()) {
+			case CHASE, SIDE, PURSUIT, HERO, SURPRISE, STAIRS, TOGETHER, FACE, LOW, PASS_OVER -> new Follow.Style(shot.yawOffset(), shot.distance(), shot.height());
+			case ORBIT, HIGH, TOP, CRANE, MONSTER, SILHOUETTE -> new Follow.Style(shot.yawOffset(), Framing.distance(shot), shot.height());
+			case CAMERA, FIRST_PERSON, HUNTER, REVEAL, HAND, FLY_BY, DOORWAY -> null;
+		};
+	}
+
+	/** Moves the camera of a shot that does not keep its place. */
+	private void move(Shot shot, double seconds) {
+		shown += seconds;
+		follow.orbit(shot.turn() * seconds, 0);
+		if (shot.end() != null || shot.turn() != 0 && style(shot) != null || shot.kind() == Shot.Kind.CHASE) {
+			Shot now = shot.after(shown);
+			Follow.Style style = style(now);
+			follow.setStyle(style == null || shot.kind() != Shot.Kind.CHASE ? style : new Follow.Style(style.yaw(), style.distance(), Math.min(style.height(), ducked)));
+			follow.tilt(Framing.pitch(now));
+		}
+		if (track != null) {
+			pose = new CameraPose(standing != null ? standing : track.at(shown / shot.seconds()), pose.yaw(), pose.pitch());
+		}
+	}
+
+	/** Has the camera of a directed chase go no higher above the eyes than this from now on. It gets there gently. */
+	public void duck(double height) {
+		ducked = height;
+	}
+
+	/** Seconds since the director's last cut. */
+	public double shown() {
+		return shown;
+	}
+
+	/** Whether the camera cannot follow where the target went: a cut now is better than the hop that comes. */
+	public boolean lost() {
+		return follow.lost();
 	}
 
 	/** Who decided on the shot shown now. */
@@ -323,7 +461,20 @@ public final class CameraRig {
 	public void endDirection() {
 		control = Control.USER;
 		directed = null;
+		way = null;
+		track = null;
+		standing = null;
+		farewell = null;
+		look = Operator.Look.NONE;
+		levelled = false;
 		follow.setStyle(null);
+		follow.setTrail(null, 0, 0, 0);
+	}
+
+	/** A direction that changes from tick to tick. */
+	public interface Way {
+		/** Minecraft's angle, between the last tick (0) and this one (1). */
+		float yaw(float partialTick);
 	}
 
 	private void film(Entity entity) {
@@ -384,6 +535,11 @@ public final class CameraRig {
 	public boolean inHeadOf(Entity entity) {
 		// One that left the zone alive has left the camera behind.
 		return entity == target && mode == FollowMode.FIRST_PERSON && !(targetLost && entity.isAlive());
+	}
+
+	/** Whether the camera looks out through flames. */
+	public boolean inBurningHead() {
+		return target != null && inHeadOf(target) && target.isAlive() && target.isOnFire();
 	}
 
 	/** Whether the camera is inside the player's own body, as when it was just turned on. Drawing it would fill the picture. */
@@ -486,10 +642,17 @@ public final class CameraRig {
 			pose = new CameraPose(GhostView.get().limit(pose.pos(), to), pose.yaw(), pose.pitch());
 		}
 		if (directed != null && !minecraft.isPaused()) {
-			follow.orbit(directed.turn() * seconds, 0);
+			move(directed, seconds);
 		}
 		if (target != null) {
 			followTarget(target, seconds, time);
+			if (targetLost && farewell != null && !minecraft.isPaused()) {
+				farewellSeconds += seconds;
+				pose = farewell.at(farewellSeconds);
+			}
+		}
+		if (directed != null && !minecraft.isPaused()) {
+			look = AutoDirector.get().operate(this, seconds, time.getGameTimeDeltaPartialTick(false), settings.cameraMotion());
 		}
 		entity.moveTo(pose);
 	}
@@ -518,8 +681,13 @@ public final class CameraRig {
 		double height = now.getEyeHeight();
 		eyeHeight = mode == FollowMode.FIRST_PERSON && eyeHeight >= 0 ? height + (eyeHeight - height) * Math.exp(-seconds / SNEAK_EASE) : height;
 		var eyes = now.getEyePosition(partialTick).add(0, eyeHeight - height, 0);
+		if (standing != null) {
+			standing = stepsAside.frame(standing, new Pos(eyes.x, eyes.y, eyes.z), Minecraft.getInstance().isPaused() ? 0 : seconds, (from, to) -> clearDistance(now, from, to));
+			pose = new CameraPose(standing, pose.yaw(), pose.pitch());
+		}
 		boolean firstPerson = mode == FollowMode.FIRST_PERSON;
-		CameraPose next = follow.frame(mode, firstPerson ? coarse : pose, new Follow.Target(new Pos(eyes.x, eyes.y, eyes.z), now.getViewYRot(partialTick), now.getViewXRot(partialTick)),
+		double eyeY = levelled && !firstPerson ? this.level.frame(seconds, partialTick) : eyes.y;
+		CameraPose next = follow.frame(mode, firstPerson ? coarse : pose, new Follow.Target(new Pos(eyes.x, eyeY, eyes.z), way == null ? now.getViewYRot(partialTick) : way.yaw(partialTick), now.getViewXRot(partialTick), new Pos(eyes.x, eyes.y, eyes.z)),
 				seconds, (from, to) -> clearDistance(now, from, to));
 		// The server waits too while the game is paused.
 		double played = Minecraft.getInstance().isPaused() ? 0 : seconds;
@@ -540,7 +708,7 @@ public final class CameraRig {
 
 	private static double clearDistance(Entity target, Pos from, Pos to) {
 		Vec3 start = new Vec3(from.x(), from.y(), from.z());
-		var hit = target.level().clip(new ClipContext(start, new Vec3(to.x(), to.y(), to.z()), ClipContext.Block.VISUAL, ClipContext.Fluid.NONE, target));
+		var hit = target.level().clip(new SightLine(start, new Vec3(to.x(), to.y(), to.z()), target));
 		return Math.min(hit.getLocation().distanceTo(start), GhostView.get().reach(from, to));
 	}
 }

@@ -1,5 +1,8 @@
 package ghostcam.test.client;
 
+import net.minecraft.world.effect.MobEffectInstance;
+import net.minecraft.world.effect.MobEffects;
+import net.minecraft.world.item.MapItem;
 import static ghostcam.test.client.ClientTestKit.check;
 
 import com.mojang.authlib.GameProfile;
@@ -138,6 +141,7 @@ public class FollowClientTests implements FabricClientGameTest {
 			kit.test("chaseFromInsideAZoneKeepsATargetOutside", this::chaseFromInsideAZoneKeepsATargetOutside, this::reset);
 			kit.test("chaseStaysInTheZoneOfItsTarget", this::chaseStaysInTheZoneOfItsTarget, this::reset);
 			kit.test("handsAreDrawnAfterThirdPerson", this::handsAreDrawnAfterThirdPerson, this::reset);
+			kit.test("spectatorSeesHandsMapAndFire", this::spectatorSeesHandsMapAndFire, this::reset);
 			kit.test("glideKeepsLookingAtTheTarget", this::glideKeepsLookingAtTheTarget, this::reset);
 			kit.test("changedItemShowsAtOnceWhenFollowedAgain", this::changedItemShowsAtOnceWhenFollowedAgain, this::reset);
 			kit.test("openingAScreenKeepsTheTarget", this::openingAScreenKeepsTheTarget, this::reset);
@@ -947,6 +951,36 @@ public class FollowClientTests implements FabricClientGameTest {
 		} finally {
 			context.runOnClient(mc -> mc.options.setCameraType(CameraType.FIRST_PERSON));
 		}
+	}
+
+	/** Minecraft draws no hands for a spectator, sends the picture of a map only to who holds it, and the fire is hers, not the body's. */
+	private void spectatorSeesHandsMapAndFire() {
+		int reach = context.computeOnClient(mc -> mc.options.getEffectiveRenderDistance());
+		nearZone(reach + 1, reach + 2);
+		Vec3 at = new Vec3(start.x, start.y, Math.floor(start.z) + 8 + (reach + 1) * 16);
+		context.runOnClient(mc -> {
+			CameraRig.get().turnOn();
+			CameraRig.get().setPose(new CameraPose(new Pos(at.x, at.y + 5, at.z + 5), 0, 0));
+		});
+		waitUntil(mc -> GhostView.get().state().viewing().isPresent() && hasChunkAt(mc, at), "viewing near");
+		join("alice", at);
+		command("gamemode spectator @a[name=!alice]");
+		hold("alice", Items.DIAMOND_SWORD, Items.SHIELD);
+		follow("alice");
+		mode(FollowMode.FIRST_PERSON);
+		context.waitTicks(30);
+		check(handItems().equals(List.of(Items.DIAMOND_SWORD, Items.SHIELD)), "both, were " + hands());
+		as("alice", p -> p.setItemInHand(InteractionHand.MAIN_HAND, MapItem.create(p.level(), 0, 0, (byte) 0, false, false)));
+		waitUntil(mc -> FrameProbe.mapKnown, "the picture of her map");
+		check(!context.computeOnClient(mc -> FrameProbe.fireDrawn), "no fire yet");
+		as("alice", p -> {
+			p.addEffect(new MobEffectInstance(MobEffects.FIRE_RESISTANCE, 1200));
+			p.setRemainingFireTicks(400);
+		});
+		waitUntil(mc -> FrameProbe.fireDrawn, "her fire");
+		mode(FollowMode.CHASE);
+		context.waitTicks(3);
+		check(!context.computeOnClient(mc -> FrameProbe.fireDrawn), "no fire over a chase");
 	}
 
 	private void glideKeepsLookingAtTheTarget() {

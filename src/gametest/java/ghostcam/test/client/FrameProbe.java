@@ -2,8 +2,10 @@ package ghostcam.test.client;
 
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.item.Item;
@@ -25,6 +27,8 @@ public final class FrameProbe {
 	public static boolean mapKnown;
 	/** Fire or water over the whole picture. */
 	public static boolean bodyOverlay;
+	/** Whether flames were drawn over the picture. */
+	public static boolean fireDrawn;
 	public static List<Drawn> entities = List.of();
 	public static boolean ownBodyDrawn;
 	public static boolean handsReady;
@@ -33,6 +37,8 @@ public final class FrameProbe {
 	public static boolean smartCull;
 	public static float nausea;
 	public static float portal;
+	/** The most degrees the picture was turned up or down from the shot in any frame, until set back. */
+	public static double mostPitch;
 	/** Counted up on every frame that draws it. */
 	public static int hotbars;
 	public static int vignettes;
@@ -42,6 +48,8 @@ public final class FrameProbe {
 	public static int effectIcons;
 	/** The texts with a backdrop in the last frame, from the first drawn to the last, with their colours. */
 	public static final Map<String, Integer> texts = new LinkedHashMap<>();
+	/** All texts of the last frame, also those with a backdrop. */
+	public static final Set<String> allTexts = new LinkedHashSet<>();
 	/** Counted up for every jukebox song handed to the sound system. */
 	public static int songs;
 

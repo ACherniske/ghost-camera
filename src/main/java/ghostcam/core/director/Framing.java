@@ -14,7 +14,7 @@ public final class Framing {
 	private Framing() {
 	}
 
-	/** Where a chase, side or orbit shot begins, round a target that looks in the direction {@code yaw}. */
+	/** Where a shot that goes with its target begins, round a target that looks in the direction {@code yaw}. */
 	public static Pos place(Shot shot, Pos eyes, double yaw) {
 		double pitch = Math.atan2(shot.height(), shot.distance());
 		double turn = Math.toRadians(yaw + shot.yawOffset());
@@ -23,9 +23,14 @@ public final class Framing {
 				eyes.z() - Math.cos(turn) * Math.cos(pitch) * distance);
 	}
 
-	/** How far the camera of a chase, side or orbit shot is from the eyes. */
+	/** How far down the camera of a shot that goes with its target looks, in degrees. */
+	public static double pitch(Shot shot) {
+		return Math.toDegrees(Math.atan2(shot.height(), shot.distance()));
+	}
+
+	/** How far the camera of a shot that goes with its target is from the eyes. */
 	public static double distance(Shot shot) {
-		return shot.kind() == Shot.Kind.ORBIT ? shot.distance() : Math.hypot(shot.distance(), shot.height());
+		return shot.kind() == Shot.Kind.ORBIT || shot.kind() == Shot.Kind.HIGH || shot.kind() == Shot.Kind.SILHOUETTE ? shot.distance() : Math.hypot(shot.distance(), shot.height());
 	}
 
 	/** Whether walls that leave {@code clear} blocks of the wanted ones leave enough. */
@@ -48,5 +53,13 @@ public final class Framing {
 
 	public static boolean lost(double part) {
 		return part < LOST;
+	}
+
+	/** By how many degrees the middle of the picture may be below the eyes. */
+	static final double HEAD_ROOM = 22;
+
+	/** Degrees a camera looks further down than it does, to have the body in the picture, if it already looks {@code below} the eyes by so many. */
+	public static double aimBelow(double wanted, double below) {
+		return Math.min(wanted, Math.max(0, HEAD_ROOM - Math.max(0, below)));
 	}
 }
