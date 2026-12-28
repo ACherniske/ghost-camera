@@ -169,6 +169,8 @@ public class HudClientTests implements FabricClientGameTest {
 			kit.test("openInventoryIsToldToTheServer", this::openInventoryIsToldToTheServer, this::reset);
 			kit.test("containerWithoutSlotsIsNoProblem", this::containerWithoutSlotsIsNoProblem, this::reset);
 			kit.test("manyHeartsAreCounted", this::manyHeartsAreCounted, this::reset);
+			kit.test("madeThingsAreNoFinds", this::madeThingsAreNoFinds, this::reset);
+			kit.test("captionIsNotOverThePanel", this::captionIsNotOverThePanel, this::reset);
 			kit.test("newsIsACaption", this::newsIsACaption, this::reset);
 			kit.test("firstPersonHasTheHotbar", this::firstPersonHasTheHotbar, this::reset);
 			kit.test("playerInfoCanBeTurnedOff", this::playerInfoCanBeTurnedOff, this::reset);
@@ -990,6 +992,35 @@ public class HudClientTests implements FabricClientGameTest {
 		world.getServer().runOnServer(s -> s.getPlayerList().getPlayerByName("alice").setHealth(150));
 		waitUntil(mc -> FrameProbe.allTexts.contains("75"), "75 hearts");
 		context.takeScreenshot("info-many-hearts");
+	}
+
+	private void madeThingsAreNoFinds() {
+		followAlice();
+		open(Blocks.ANVIL, "Repair", AnvilMenu::new, m -> { });
+		give(new ItemStack(Items.ENCHANTED_GOLDEN_APPLE));
+		context.waitTicks(10);
+		check(allTexts().stream().noneMatch(t -> t.contains("found")), "made, not found, was " + allTexts());
+		give(ItemStack.EMPTY);
+		wears(ServerPlayer::closeContainer);
+		context.waitTicks(10);
+		wears(p -> p.openMenu(new SimpleMenuProvider((id, inventory, q) -> ChestMenu.threeRows(id, inventory), Component.literal("Loot"))));
+		waitUntil(mc -> FrameProbe.allTexts.contains("Loot"), "the chest");
+		give(new ItemStack(Items.ENCHANTED_GOLDEN_APPLE));
+		waitUntil(mc -> FrameProbe.allTexts.contains("alice found Enchanted Golden Apple"), "found in a chest");
+	}
+
+	private void captionIsNotOverThePanel() {
+		followAlice();
+		open(Blocks.ANVIL, "Repair", AnvilMenu::new, m -> { });
+		world.getServer().runOnServer(s -> GhostSessions.running(s).orElseThrow().news(s.getPlayerList().getPlayerByName("alice"), Component.literal("A deal")));
+		context.waitTicks(10);
+		double at = context.computeOnClient(mc -> FrameProbe.textAt.get("A deal"));
+		double panel = context.computeOnClient(mc -> FrameProbe.textAt.get("Repair"));
+		check(panel > 0.5 && at < 0.4, "on the free side, was " + at + ", the panel " + panel);
+		wears(ServerPlayer::closeContainer);
+		context.waitTicks(14);
+		double after = context.computeOnClient(mc -> FrameProbe.textAt.get("A deal"));
+		check(after > 0.4 && after < 0.5, "in the middle again, was " + after);
 	}
 
 	private void newsIsACaption() {

@@ -47,6 +47,8 @@ public final class PlayerInfo {
 	private static final int TICKS = 20;
 	private static final int CAPTION_TICKS = 3 * TICKS;
 	private static final int CAPTION_TOP = 40;
+	/** How far a caption goes aside for a panel, of the picture's width. */
+	private static final double ASIDE = 0.22;
 	/** In how many ticks something fades or slides in and out. */
 	private static final int FADE = 8;
 	/** Whose head is further right than this would be behind a panel at the right. */
@@ -104,7 +106,7 @@ public final class PlayerInfo {
 	}
 
 	private void receive(TargetInfoPayload next) {
-		if (info != null && info.entityId() == next.entityId()) {
+		if (info != null && info.entityId() == next.entityId() && !makes(info) && !makes(next)) {
 			for (ItemStack stack : next.hotbar()) {
 				if (rare(stack) && info.hotbar().stream().noneMatch(s -> ItemStack.isSameItem(s, stack))) {
 					player().ifPresent(p -> say(Component.translatable("ghostcam.info.found", p.getDisplayName(), stack.getHoverName())));
@@ -116,6 +118,11 @@ public final class PlayerInfo {
 			PanelSounds.changed(info.container().get(), next.container().get());
 		}
 		info = next;
+	}
+
+	/** Whether they stand at something that makes or sells things: what they get there is no find. */
+	private static boolean makes(TargetInfoPayload info) {
+		return info.container().flatMap(TargetInfoPayload.OpenContainer::kind).map(Identifier::getPath).filter(k -> !k.startsWith("generic_") && !k.equals("shulker_box") && !k.equals("hopper") && !k.equals("mount")).isPresent();
 	}
 
 	static boolean rare(ItemStack stack) {
@@ -280,7 +287,10 @@ public final class PlayerInfo {
 			// Above the player, as the chat and the hotbar are below; under cinema bars and boss bars.
 int y = Math.max(CAPTION_TOP, graphics.guiHeight() / 6);
 			int before = captionItem.isEmpty() ? 0 : 20;
-			int x = (graphics.guiWidth() - font.width(caption) - before) / 2;
+			int wide = font.width(caption) + before;
+			// An open panel leaves one side free.
+			double aside = containerLeft == null ? 0 : smooth(containerIn / (double) FADE) * (containerLeft ? ASIDE : -ASIDE);
+			int x = Math.clamp((int) (graphics.guiWidth() * (0.5 + aside)) - wide / 2, MAP_MARGIN, Math.max(MAP_MARGIN, graphics.guiWidth() - wide - MAP_MARGIN));
 			graphics.text(font, caption, x + before, y, argb(alpha, WHITE));
 			Moments.icon(graphics, captionItem, x, y - 4, alpha);
 		}
