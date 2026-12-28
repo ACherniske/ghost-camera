@@ -2487,6 +2487,10 @@ public class DirectorClientTests implements FabricClientGameTest {
 				var chest = BlockPos.containing(start.add(0, 0, 4));
 				s.overworld().blockEvent(chest, s.overworld().getBlockState(chest).getBlock(), 1, 1);
 			});
+			// There is no zone here, so this is said by hand. Before the cut, as in a game.
+			world.getServer().runOnServer(s -> ServerPlayNetworking.send(s.getPlayerList().getPlayers().getFirst(), new TargetInfoPayload(s.getPlayerList().getPlayers().getLast().getId(), 20, List.of(), 0,
+					Collections.nCopies(9, ItemStack.EMPTY), Optional.of(new TargetInfoPayload.OpenContainer(Component.literal("Loot"), Collections.nCopies(27, new ItemStack(Items.BREAD)), ItemStack.EMPTY,
+							Optional.of(Identifier.withDefaultNamespace("generic_9x3")), List.of(), Optional.empty())))));
 			waitForKind(Shot.Kind.HAND);
 			context.waitTicks(10);
 			Pos at = camera().pos();
@@ -2495,10 +2499,6 @@ public class DirectorClientTests implements FabricClientGameTest {
 			check(chest.distanceTo(new Vec3(at.x(), at.y(), at.z())) < 3.5, "from near, was " + at);
 			check(visible("alice"), "and alice");
 			context.takeScreenshot("director-hand");
-			// There is no zone here, so this is said by hand.
-			world.getServer().runOnServer(s -> ServerPlayNetworking.send(s.getPlayerList().getPlayers().getFirst(), new TargetInfoPayload(s.getPlayerList().getPlayers().getLast().getId(), 20, List.of(), 0,
-					Collections.nCopies(9, ItemStack.EMPTY), Optional.of(new TargetInfoPayload.OpenContainer(Component.literal("Loot"), Collections.nCopies(27, new ItemStack(Items.BREAD)), ItemStack.EMPTY,
-							Optional.of(Identifier.withDefaultNamespace("generic_9x3")), List.of(), Optional.empty())))));
 			waitUntil(mc -> FrameProbe.allTexts.contains("Loot"), "what is in it");
 			context.waitTicks(9);
 			check(kind() == Shot.Kind.HAND, "still the close-up, was " + kind());
