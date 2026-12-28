@@ -802,4 +802,106 @@ class FollowTest {
 		});
 		assertTrue(most[0] < 0.45, "a step of " + most[0]);
 	}
+
+	/** Nothing moves off at full speed: from one frame to the next its step hardly changes. */
+	@Test
+	void chaseSetsOffSoftly() {
+		chased();
+		var other = new Trail();
+		for (double z = -34; z >= -46; z -= 0.2) {
+			other.add(new Pos(100, 70, z));
+		}
+		follow.setTrail(other, 1, 32, 0);
+		double most = 0;
+		double step = 0;
+		for (int i = 0; i < 180; i++) {
+			Pos before = pose.pos();
+			pose = follow.frame(FollowMode.CHASE, pose, new Target(new Pos(100, 70, -46), -90, 0), 1 / 60.0, OPEN);
+			most = Math.max(most, Math.abs(distance(before, pose.pos()) - step));
+			step = distance(before, pose.pos());
+		}
+		assertTrue(most < 0.02, "its step changes by " + most);
+	}
+
+	/** She runs past a chase that stands. It turns after her and follows, but does not whip round. */
+	@Test
+	void chaseThatStoodGoesAfterWhoRunsPast() {
+		Trail trail = chased();
+		follow.setTrail(trail, 1, 0, 0);
+		double most = 0;
+		double step = 0;
+		for (int i = 1; i <= 150; i++) {
+			var eyes = new Pos(100 - 5.6 * i / 60, 70, -44.8);
+			trail.add(eyes);
+			follow.setTrail(trail, 1, eyes.x() > 98.4 ? 0 : 32, 0);
+			Pos before = pose.pos();
+			float yaw = pose.yaw();
+			pose = follow.frame(FollowMode.CHASE, pose, new Target(eyes, 90, 0), 1 / 60.0, OPEN);
+			if (eyes.x() < 98.4) {
+				most = Math.max(most, Math.abs(Math.IEEEremainder(pose.yaw() - yaw, 360)));
+				step = Math.max(step, distance(before, pose.pos()));
+			}
+		}
+		assertTrue(most < 7, "turns by " + most + " in a frame");
+		assertTrue(step < 0.3, "a step of " + step);
+		assertTrue(pose.pos().x() > 100 - 5.6 * 2.5 + 1, "behind her again, was " + pose.pos());
+	}
+
+	/** Where a wall is in the way it does not turn up on the other side: the director is to cut. */
+	@Test
+	void chaseThatCannotFollowIsLost() {
+		assertFalse(follow.lost());
+		Trail trail = chased();
+		// She goes through a door that shuts behind her.
+		Follow.Sight door = (from, to) -> (from.x() - 102) * (to.x() - 102) >= 0 ? distance(from, to) : distance(from, to) * (102 - from.x()) / (to.x() - from.x());
+		boolean lost = false;
+		for (int i = 1; i <= 120; i++) {
+			var eyes = new Pos(100 + 5.6 * i / 60, 70, -46);
+			trail.add(eyes);
+			follow.setTrail(trail, 1, eyes.x() < 102 ? 3 : eyes.x() - 102.3, 0);
+			Pos before = pose.pos();
+			pose = follow.frame(FollowMode.CHASE, pose, new Target(eyes, -90, 0), 1 / 60.0, door);
+			assertTrue(lost || distance(before, pose.pos()) < 0.5, "it says so before it hops, was " + pose.pos());
+			lost |= follow.lost();
+		}
+		assertTrue(lost);
+		assertFalse(follow.lost());
+		assertTrue(pose.pos().x() > 102, "without a cut it goes there, was " + pose.pos());
+	}
+
+	/** Somebody runs along right under the camera: the picture turns after them, but not in a moment. */
+	@Test
+	void chaseDoesNotSpinOverAHead() {
+		Trail trail = chased();
+		follow.setTrail(trail, 1, 0, 0);
+		run(FollowMode.CHASE, 1, 60, OPEN, t -> new Target(new Pos(100 - 0.5 * t, 70 - 5 * t, -46), 90, 0));
+		run(FollowMode.CHASE, 1, 60, OPEN, t -> new Target(new Pos(99.5, 65, -46), 90, 0));
+		double most = 0;
+		for (int i = 1; i <= 90; i++) {
+			float yaw = pose.yaw();
+			pose = follow.frame(FollowMode.CHASE, pose, new Target(new Pos(99.5 - 5.6 * i / 60, 65, -45.95), 90, 0), 1 / 60.0, OPEN);
+			most = Math.max(most, Math.abs(Math.IEEEremainder(pose.yaw() - yaw, 360)));
+		}
+		assertAngle(90, pose.yaw(), 5);
+		assertTrue(most < 16, "turns by " + most + " in a frame");
+	}
+
+	/** She steps off a ledge, and her level is not known to have changed yet: it nods after her head, but does not start with a jerk where that would leave the picture. */
+	@Test
+	void chaseNodsSoftly() {
+		chased();
+		double was = pose.pitch();
+		double step = 0;
+		double most = 0;
+		for (int i = 1; i <= 27; i++) {
+			var head = new Pos(100, 70 - 10 * Math.pow(i / 60.0, 2), -46);
+			pose = follow.frame(FollowMode.CHASE, pose, new Target(new Pos(100, 70, -46), -90, 0, head), 1 / 60.0, OPEN);
+			assertTrue(offCentre(pose, head) < 24.5);
+			most = Math.max(most, Math.abs(pose.pitch() - was - step));
+			step = pose.pitch() - was;
+			was = pose.pitch();
+		}
+		assertTrue(step > 0.5, "it does look after her");
+		assertTrue(most < 0.4, "jerks by " + most);
+	}
 }
