@@ -276,7 +276,7 @@ public class HudClientTests implements FabricClientGameTest {
 		followAlice();
 		world.getServer().runOnServer(s -> {
 			var player = s.getPlayerList().getPlayerByName("alice");
-			var info = new TargetInfoPayload(player.getId(), 20, List.of(), 0, List.of(), Optional.of(new TargetInfoPayload.OpenContainer(Component.literal("Nothing"), List.of(), ItemStack.EMPTY)));
+			var info = new TargetInfoPayload(player.getId(), 20, List.of(), 0, List.of(), Optional.of(new TargetInfoPayload.OpenContainer(Component.literal("Nothing"), List.of(), ItemStack.EMPTY, Optional.empty(), List.of(), Optional.empty())));
 			s.getPlayerList().getPlayers().stream().filter(p -> p != player).forEach(p -> ServerPlayNetworking.send(p, info));
 		});
 		waitUntil(mc -> FrameProbe.allTexts.contains("Nothing"), "its title");

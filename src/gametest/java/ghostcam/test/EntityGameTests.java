@@ -462,7 +462,7 @@ public class EntityGameTests {
 				.thenSucceed();
 	}
 
-	private static void follow(GhostSessions sessions, ServerPlayer player, Zone zone, OptionalInt target) {
+	static void follow(GhostSessions sessions, ServerPlayer player, Zone zone, OptionalInt target) {
 		Vec3 camera = cameraOf(zone);
 		sessions.submit(player, new CameraUpdatePayload(true, camera.x, camera.y, camera.z, 0, 0, player.level().dimension().identifier(), target, AudioMode.CAMERA));
 	}
@@ -513,7 +513,7 @@ public class EntityGameTests {
 				.thenSucceed();
 	}
 
-	private static List<TargetInfoPayload> infos(ServerPlayer player) {
+	static List<TargetInfoPayload> infos(ServerPlayer player) {
 		return GhostTestKit.RecordingSink.INSTANCE.sentTo(player, TargetInfoPayload.class);
 	}
 

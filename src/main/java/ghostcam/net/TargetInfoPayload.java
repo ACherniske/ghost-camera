@@ -22,16 +22,26 @@ import net.minecraft.world.item.ItemStack;
  */
 public record TargetInfoPayload(int entityId, int food, List<MobEffectInstance> effects, int selected, List<ItemStack> hotbar, Optional<OpenContainer> container)
 		implements CustomPacketPayload {
-	/** @param carried what the mouse holds */
-	public record OpenContainer(Component title, List<ItemStack> items, ItemStack carried) {
+	/**
+	 * @param items in the order of its slots
+	 * @param carried what the mouse holds
+	 * @param kind which kind of menu, as Minecraft calls it; empty if it has no name for it
+	 * @param numbers what the menu shows besides: see {@code OpenScreen}
+	 * @param page the open page of the book on a lectern
+	 */
+	public record OpenContainer(Component title, List<ItemStack> items, ItemStack carried, Optional<Identifier> kind, List<Integer> numbers, Optional<Component> page) {
 		static final StreamCodec<RegistryFriendlyByteBuf, OpenContainer> STREAM_CODEC = StreamCodec.composite(
 				ComponentSerialization.STREAM_CODEC, OpenContainer::title,
 				ItemStack.OPTIONAL_LIST_STREAM_CODEC, OpenContainer::items,
 				ItemStack.OPTIONAL_STREAM_CODEC, OpenContainer::carried,
+				Identifier.STREAM_CODEC.apply(ByteBufCodecs::optional), OpenContainer::kind,
+				ByteBufCodecs.VAR_INT.apply(ByteBufCodecs.list()), OpenContainer::numbers,
+				ComponentSerialization.OPTIONAL_STREAM_CODEC, OpenContainer::page,
 				OpenContainer::new);
 
 		private boolean same(OpenContainer other) {
-			return title.equals(other.title) && ItemStack.listMatches(items, other.items) && ItemStack.matches(carried, other.carried);
+			return title.equals(other.title) && ItemStack.listMatches(items, other.items) && ItemStack.matches(carried, other.carried)
+					&& kind.equals(other.kind) && numbers.equals(other.numbers) && page.equals(other.page);
 		}
 	}
 

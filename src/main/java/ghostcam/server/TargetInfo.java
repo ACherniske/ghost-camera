@@ -4,10 +4,8 @@ import ghostcam.net.TargetInfoPayload;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.Optional;
 import java.util.UUID;
 import java.util.stream.IntStream;
-import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.effect.MobEffectInstance;
 import net.minecraft.world.entity.player.Inventory;
@@ -39,19 +37,6 @@ final class TargetInfo {
 		var inventory = target.getInventory();
 		List<ItemStack> hotbar = IntStream.range(0, Inventory.getSelectionSize()).mapToObj(i -> inventory.getItem(i).copy()).toList();
 		List<MobEffectInstance> effects = target.getActiveEffects().stream().filter(MobEffectInstance::showIcon).map(MobEffectInstance::new).toList();
-		return new TargetInfoPayload(target.getId(), target.getFoodData().getFoodLevel(), effects, inventory.getSelectedSlot(), hotbar, container(target));
-	}
-
-	private static Optional<TargetInfoPayload.OpenContainer> container(ServerPlayer target) {
-		if (!target.hasContainerOpen()) {
-			return Optional.empty();
-		}
-		var menu = target.containerMenu;
-		var items = menu.slots.stream().filter(s -> s.container != target.getInventory()).map(s -> s.getItem().copy()).toList();
-		return items.isEmpty() ? Optional.empty() : Optional.of(new TargetInfoPayload.OpenContainer(title(target), items, menu.getCarried().copy()));
-	}
-
-	private static Component title(ServerPlayer target) {
-		return ((MenuTitle) target).ghostcam$menuTitle();
+		return new TargetInfoPayload(target.getId(), target.getFoodData().getFoodLevel(), effects, inventory.getSelectedSlot(), hotbar, OpenScreen.of(target));
 	}
 }
