@@ -5,8 +5,11 @@ import static ghostcam.test.EntityGameTests.infos;
 
 import ghostcam.core.zone.Access;
 import ghostcam.core.zone.Zone;
+import ghostcam.net.InventoryOpenPayload;
 import ghostcam.net.TargetInfoPayload.OpenContainer;
 import ghostcam.server.GhostSessions;
+import ghostcam.server.MenuMemory;
+import it.unimi.dsi.fastutil.ints.Int2ObjectOpenHashMap;
 import java.util.List;
 import java.util.Optional;
 import java.util.OptionalInt;
@@ -14,14 +17,23 @@ import java.util.function.Function;
 import net.fabricmc.fabric.api.gametest.v1.GameTest;
 import net.minecraft.core.component.DataComponents;
 import net.minecraft.gametest.framework.GameTestHelper;
+import net.minecraft.network.HashedStack;
 import net.minecraft.network.chat.Component;
+import net.minecraft.network.protocol.common.ServerboundCustomPayloadPacket;
+import net.minecraft.network.protocol.game.ServerboundContainerClickPacket;
+import net.minecraft.network.protocol.game.ServerboundContainerClosePacket;
+import net.minecraft.network.protocol.game.ServerboundPlayerInputPacket;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.server.network.Filterable;
 import net.minecraft.world.SimpleContainer;
 import net.minecraft.world.SimpleMenuProvider;
+import net.minecraft.world.entity.EquipmentSlot;
+import net.minecraft.world.entity.player.Input;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.inventory.AbstractContainerMenu;
 import net.minecraft.world.inventory.AnvilMenu;
+import net.minecraft.world.inventory.ChestMenu;
+import net.minecraft.world.inventory.ContainerInput;
 import net.minecraft.world.inventory.ContainerLevelAccess;
 import net.minecraft.world.inventory.CraftingMenu;
 import net.minecraft.world.inventory.EnchantmentMenu;
@@ -235,6 +247,128 @@ public class WorkstationGameTests {
 				})
 				.thenIdle(2)
 				.thenExecute(() -> helper.assertValueEqual(page.apply(two.open()), "none", "a page the new book has not"))
+				.thenSucceed();
+	}
+
+	private static final String INVENTORY = "ghostcam:inventory";
+
+	private static void says(ServerPlayer player) {
+		player.connection.handleCustomPayload(new ServerboundCustomPayloadPacket(new InventoryOpenPayload()));
+	}
+
+	private static void closes(ServerPlayer player) {
+		player.connection.handleContainerClose(new ServerboundContainerClosePacket(0));
+	}
+
+	/** Somebody whose game has this mod. */
+	@GameTest(maxTicks = GhostTestKit.LOAD_TICKS)
+	public void inventoryIsSentOnceItsOwnerSaysSo(GameTestHelper helper) {
+		Two two = two(helper);
+		helper.startSequence()
+				.thenIdle(2)
+				.thenExecute(() -> {
+					helper.assertTrue(two.seen().isEmpty(), "nothing before");
+					var runner = two.runner();
+					runner.setItemSlot(EquipmentSlot.FEET, new ItemStack(Items.LEATHER_BOOTS));
+					runner.setItemSlot(EquipmentSlot.HEAD, new ItemStack(Items.IRON_HELMET));
+					runner.setItemSlot(EquipmentSlot.OFFHAND, new ItemStack(Items.SHIELD));
+					runner.getInventory().setItem(9, new ItemStack(Items.EMERALD, 24));
+					runner.getInventory().setItem(8, new ItemStack(Items.COMPASS));
+					runner.getInventory().setSelectedSlot(4);
+					says(runner);
+				})
+				.thenIdle(3)
+				.thenExecute(() -> {
+					var open = two.open();
+					kind(helper, open, INVENTORY);
+					helper.assertValueEqual(open.items().size(), 41, "armor, offhand and 36 slots");
+					helper.assertTrue(open.items().get(0).is(Items.IRON_HELMET) && open.items().get(3).is(Items.LEATHER_BOOTS) && open.items().get(4).is(Items.SHIELD), "what is worn, was " + open.items());
+					helper.assertTrue(open.items().get(5).is(Items.EMERALD) && open.items().get(5).getCount() == 24 && open.items().get(40).is(Items.COMPASS), "what is carried, was " + open.items());
+					helper.assertValueEqual(open.numbers(), List.of(4), "the slot in hand");
+					two.runner().inventoryMenu.getSlot(1).set(new ItemStack(Items.OAK_LOG));
+				})
+				.thenIdle(2)
+				.thenExecute(() -> {
+					var open = two.open();
+					helper.assertValueEqual(open.items().size(), 46, "with the small crafting grid");
+					helper.assertTrue(open.items().get(41).is(Items.OAK_PLANKS) && open.items().get(42).is(Items.OAK_LOG), "what is crafted, was " + open.items());
+					closes(two.runner());
+				})
+				.thenIdle(2)
+				.thenExecute(() -> helper.assertTrue(two.seen().isEmpty(), "closed"))
+				.thenSucceed();
+	}
+
+	/** Somebody without this mod: their game says nothing until they click. */
+	@GameTest(maxTicks = GhostTestKit.LOAD_TICKS)
+	public void inventoryIsSentFromTheFirstClickWithoutTheMod(GameTestHelper helper) {
+		Two two = two(helper);
+		helper.startSequence()
+				.thenIdle(2)
+				.thenExecute(() -> click(two.runner()))
+				.thenIdle(2)
+				.thenExecute(() -> {
+					kind(helper, two.open(), INVENTORY);
+					closes(two.runner());
+				})
+				.thenIdle(2)
+				.thenExecute(() -> helper.assertTrue(two.seen().isEmpty(), "closed"))
+				.thenSucceed();
+	}
+
+	private static void click(ServerPlayer player) {
+		player.connection.handleContainerClick(new ServerboundContainerClickPacket(0, player.inventoryMenu.getStateId(), (short) 9, (byte) 0, ContainerInput.PICKUP, new Int2ObjectOpenHashMap<>(), HashedStack.EMPTY));
+	}
+
+	/** It must not stay in the picture if its end was missed. */
+	@GameTest(maxTicks = GhostTestKit.LOAD_TICKS)
+	public void whoWalksHasNoInventoryOpen(GameTestHelper helper) {
+		Two two = two(helper);
+		helper.startSequence()
+				.thenIdle(2)
+				.thenExecute(() -> click(two.runner()))
+				.thenIdle(1)
+				.thenExecute(() -> two.runner().connection.handlePlayerInput(new ServerboundPlayerInputPacket(new Input(false, false, false, false, false, true, false))))
+				.thenIdle(2)
+				.thenExecute(() -> {
+					helper.assertTrue(two.seen().isPresent(), "sneaking can be a switch");
+					two.runner().connection.handlePlayerInput(new ServerboundPlayerInputPacket(new Input(true, false, false, false, false, false, false)));
+				})
+				.thenIdle(2)
+				.thenExecute(() -> helper.assertTrue(two.seen().isEmpty(), "walks"))
+				.thenSucceed();
+	}
+
+	@GameTest(maxTicks = GhostTestKit.LOAD_TICKS)
+	public void openingAChestReplacesTheInventory(GameTestHelper helper) {
+		Two two = two(helper);
+		helper.startSequence()
+				.thenIdle(2)
+				.thenExecute(() -> {
+					click(two.runner());
+					two.opens((id, inventory, p) -> ChestMenu.threeRows(id, inventory));
+					helper.assertTrue(!((MenuMemory) two.runner()).ghostcam$inventoryOpen(), "the inventory is gone at once");
+				})
+				.thenIdle(2)
+				.thenExecute(() -> {
+					kind(helper, two.open(), "minecraft:generic_9x3");
+					two.runner().closeContainer();
+				})
+				.thenIdle(2)
+				.thenExecute(() -> helper.assertTrue(two.seen().isEmpty(), "both closed"))
+				.thenSucceed();
+	}
+
+	@GameTest(maxTicks = GhostTestKit.LOAD_TICKS)
+	public void deathClosesTheInventory(GameTestHelper helper) {
+		Two two = two(helper);
+		helper.startSequence()
+				.thenIdle(2)
+				.thenExecute(() -> {
+					click(two.runner());
+					two.runner().die(helper.getLevel().damageSources().generic());
+					helper.assertTrue(!((MenuMemory) two.runner()).ghostcam$inventoryOpen(), "closed at once");
+				})
 				.thenSucceed();
 	}
 

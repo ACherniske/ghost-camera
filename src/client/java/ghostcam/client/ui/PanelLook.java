@@ -7,7 +7,7 @@ import net.minecraft.resources.Identifier;
 /** How the panel of an open menu is drawn; named like the settings. Everything is measured from its top left corner. */
 enum PanelLook {
 	/** Torn paper with lines in ink. */
-	PARCHMENT(true, 0xFF3A2618, false, 0x503A2618, 0xFF3A2618, 0xFF2E681C, 0xFFA02A18, 8) {
+	PARCHMENT(true, 0xFF3A2618, false, 0x503A2618, 0xFF3A2618, 0xFF2E681C, 0xFFA02A18, 0x78FFFFFF, 0xFFAA3424, 8) {
 		private static final int FILL = 0x32785832;
 		private static final int LINE = 0xC83A2618;
 
@@ -33,7 +33,7 @@ enum PanelLook {
 		}
 	},
 	/** Like Minecraft's own windows. */
-	INVENTORY(false, 0xFF404040, false, 0xFF8B8B8B, 0xFFFFFFFF, 0xFF80FF20, 0xFFFF6060, 4) {
+	INVENTORY(false, 0xFF404040, false, 0xFF8B8B8B, 0xFFFFFFFF, 0xFF80FF20, 0xFFFF6060, 0xFFFFFFFF, 0xFFFFFFFF, 4) {
 		@Override
 		void panel(GuiGraphicsExtractor graphics, int width, int height, int titleWidth, int accent) {
 			int left = -4;
@@ -61,7 +61,7 @@ enum PanelLook {
 		}
 	},
 	/** Dark glass. */
-	SIMPLE(false, 0xFFFFFFFF, true, 0x46FFFFFF, 0xFFFFFFFF, 0xFF80FF20, 0xFFFF6060, 2) {
+	SIMPLE(false, 0xFFFFFFFF, true, 0x46FFFFFF, 0xFFFFFFFF, 0xFF80FF20, 0xFFFF6060, 0xFFFFFFFF, 0xFFFFFFFF, 2) {
 		@Override
 		void panel(GuiGraphicsExtractor graphics, int width, int height, int titleWidth, int accent) {
 			graphics.fill(-2, -2, width + 2, height + 2, 0xCD101014);
@@ -91,10 +91,14 @@ enum PanelLook {
 	final int full;
 	final int good;
 	final int bad;
+	/** With which color the outlines of missing armor are tinted. */
+	final int hint;
+	/** Around the slot in hand. */
+	private final int hand;
 	/** How far it reaches over its edges. */
 	final int border;
 
-	PanelLook(boolean roomy, int ink, boolean shadow, int pale, int full, int good, int bad, int border) {
+	PanelLook(boolean roomy, int ink, boolean shadow, int pale, int full, int good, int bad, int hint, int hand, int border) {
 		this.roomy = roomy;
 		this.ink = ink;
 		this.shadow = shadow;
@@ -102,6 +106,8 @@ enum PanelLook {
 		this.full = full;
 		this.good = good;
 		this.bad = bad;
+		this.hint = hint;
+		this.hand = hand;
 		this.border = border;
 	}
 
@@ -109,6 +115,15 @@ enum PanelLook {
 
 	/** Also for what is wider than a slot. */
 	abstract void slot(GuiGraphicsExtractor graphics, int x, int y, int width, int height);
+
+	/** Around a slot, over its line and its neighbors. */
+	void selected(GuiGraphicsExtractor graphics, int x, int y, int size) {
+		int end = size + 1 - (this == SIMPLE ? 1 : 0);
+		graphics.fill(x - 1, y - 1, x + end, y + 1, hand);
+		graphics.fill(x - 1, y + end - 2, x + end, y + end, hand);
+		graphics.fill(x - 1, y + 1, x + 1, y + end - 2, hand);
+		graphics.fill(x + end - 2, y + 1, x + end, y + end - 2, hand);
+	}
 
 	/** Where the item begins in a slot of this size. */
 	int inset(int size) {

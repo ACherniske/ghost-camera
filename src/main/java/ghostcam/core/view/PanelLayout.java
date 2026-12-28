@@ -16,6 +16,13 @@ public record PanelLayout(int width, int height, List<Slot> slots, List<Mark> ma
 	/** Everything is below. */
 	public static final int TOP = 18;
 
+	/** The player's own inventory, for which Minecraft has no name. */
+	public static final String INVENTORY = "ghostcam:inventory";
+	/** Which items of it are what: before these come helmet to boots. */
+	public static final int OFFHAND = 4;
+	public static final int HOTBAR = 32;
+	private static final int CRAFTED = 41;
+
 	private static final int COLUMNS = 9;
 	private static final int LEFT = 8;
 	private static final int BIG = 26;
@@ -59,6 +66,7 @@ public record PanelLayout(int width, int height, List<Slot> slots, List<Mark> ma
 			case "minecraft:smithing", "minecraft:loom" -> items == 4 && b.inARow(3);
 			case "minecraft:stonecutter" -> items == 2 && b.inARow(1);
 			case "minecraft:enchantment" -> items == 2 && b.enchanting();
+			case INVENTORY -> (items == HOTBAR + COLUMNS || items == CRAFTED + 5) && b.inventory(items > CRAFTED);
 			case "minecraft:lectern" -> items == 0 && b.lectern();
 			default -> false;
 		};
@@ -175,6 +183,31 @@ public record PanelLayout(int width, int height, List<Slot> slots, List<Mark> ma
 		boolean lectern() {
 			mark(MarkKind.PAGE, LEFT + 2, top + 1, PAGE_WIDTH + 2, PAGE_LINES * LINE, -1);
 			mark(MarkKind.PAGE_NUMBER, LEFT, bottom + 4, PAGE_WIDTH + 6, LINE, 0);
+			return true;
+		}
+
+		/** Armor, offhand, the rows, the hotbar, and below what is crafted. */
+		boolean inventory(boolean crafts) {
+			int left = LEFT + 2 * pitch + 8;
+			int low = top + 3 * pitch + 5;
+			for (int i = 0; i < OFFHAND; i++) {
+				// As high as the rows and the hotbar together.
+				slot(i, LEFT, top + (low - top) * i / 3, size);
+			}
+			slot(OFFHAND, LEFT + pitch, low, size);
+			for (int i = OFFHAND + 1; i < CRAFTED; i++) {
+				int place = i - OFFHAND - 1;
+				slot(i, left + place % COLUMNS * pitch, i < HOTBAR ? top + place / COLUMNS * pitch : low, size);
+			}
+			if (crafts) {
+				int y = bottom + 5;
+				for (int i = 0; i < 4; i++) {
+					slot(CRAFTED + 1 + i, left + i % 2 * pitch, y + i / 2 * pitch, size);
+				}
+				int end = left + 2 * pitch;
+				mark(MarkKind.ARROW, end + 7, y + pitch - ARROW_HEIGHT / 2, ARROW_WIDTH, ARROW_HEIGHT, -1);
+				slot(CRAFTED, end + 14 + ARROW_WIDTH, y + pitch - size / 2, size);
+			}
 			return true;
 		}
 

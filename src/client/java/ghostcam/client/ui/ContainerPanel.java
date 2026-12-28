@@ -5,6 +5,7 @@ import ghostcam.core.view.PanelLayout;
 import ghostcam.core.view.PanelLayout.Mark;
 import ghostcam.core.view.PanelLayout.Slot;
 import ghostcam.net.TargetInfoPayload.OpenContainer;
+import java.util.List;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
@@ -22,6 +23,8 @@ final class ContainerPanel {
 	/** Half the width of a player who is not far away. */
 	private static final int PLAYER = 12;
 	private static final int LINE = 9;
+	/** Minecraft's outlines for what could be worn, as the inventory begins. */
+	private static final List<String> WORN = List.of("helmet", "chestplate", "leggings", "boots", "shield");
 	private static final int TITLE_X = 8;
 	private static final int TITLE_Y = 6;
 
@@ -87,8 +90,9 @@ final class ContainerPanel {
 		int gui = Math.max(1, (int) Minecraft.getInstance().getWindow().getGuiScale());
 		int room = graphics.guiWidth() / 2 - PLAYER - MARGIN;
 		int pixels = gui;
-		// Never so small that it cannot be read.
-		while ((pixels - 1) * 3 >= gui * 2 && width * pixels > room * gui) {
+		// Not so small that it is hard to read, unless it would hide the player.
+		int least = width + MARGIN > graphics.guiWidth() / 2 ? (gui + 1) / 2 : (2 * gui + 2) / 3;
+		while (pixels > least && width * pixels > room * gui) {
 			pixels--;
 		}
 		return pixels / (float) gui;
@@ -105,6 +109,7 @@ final class ContainerPanel {
 			case "minecraft:cartography_table" -> 0x7A9660;
 			case "minecraft:lectern" -> 0xD6B270;
 			case "minecraft:shulker_box" -> 0xA878B0;
+			case PanelLayout.INVENTORY -> 0x7A9660;
 			default -> 0xC89040;
 		};
 	}
@@ -121,7 +126,16 @@ final class ContainerPanel {
 	private void slot(Slot slot) {
 		look.slot(graphics, slot.x(), slot.y(), slot.size(), slot.size());
 		int inset = look.inset(slot.size());
-		item(open.items().get(slot.index()), slot.x() + inset, slot.y() + inset);
+		ItemStack stack = open.items().get(slot.index());
+		if (kind().equals(PanelLayout.INVENTORY)) {
+			if (stack.isEmpty() && slot.index() < WORN.size()) {
+				graphics.blitSprite(RenderPipelines.GUI_TEXTURED, game("slot/" + WORN.get(slot.index())), slot.x() + inset, slot.y() + inset, 16, 16, look.hint);
+			}
+			if (slot.index() == PanelLayout.HOTBAR + number(0)) {
+				look.selected(graphics, slot.x(), slot.y(), slot.size());
+			}
+		}
+		item(stack, slot.x() + inset, slot.y() + inset);
 	}
 
 	private void item(ItemStack stack, int x, int y) {

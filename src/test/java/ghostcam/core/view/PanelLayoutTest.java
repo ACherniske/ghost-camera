@@ -35,6 +35,7 @@ class PanelLayoutTest {
 		KINDS.put("minecraft:generic_9x6", 54);
 		KINDS.put("minecraft:generic_3x3", 9);
 		KINDS.put("minecraft:hopper", 5);
+		KINDS.put("ghostcam:inventory", 41);
 		KINDS.put("", 7);
 	}
 
@@ -138,6 +139,30 @@ class PanelLayoutTest {
 				}
 			}
 		});
+	}
+
+	/** The offhand is no bigger than the rest, and level with the boots and the hotbar. */
+	@Test
+	void ownInventoryIsEven() {
+		for (int items : new int[] {41, 46}) {
+			for (boolean roomy : new boolean[] {false, true}) {
+				var layout = PanelLayout.of("ghostcam:inventory", items, roomy, HIGH);
+				assertEquals(items, layout.slots().size());
+				for (int i = 0; i < 41; i++) {
+					assertEquals(roomy ? 20 : 18, slot(layout, i).size(), "slot " + i);
+				}
+				assertEquals(slot(layout, 0).x(), slot(layout, 3).x(), "armor in a column");
+				assertEquals(slot(layout, 3).y(), slot(layout, 4).y(), "boots and offhand");
+				assertEquals(slot(layout, 4).y(), slot(layout, 32).y(), "offhand and hotbar");
+				assertEquals(slot(layout, 5).x(), slot(layout, 32).x(), "rows above the hotbar");
+				assertEquals(slot(layout, 0).y(), slot(layout, 5).y(), "helmet and first row");
+				assertTrue(layout.width() <= 263 && layout.height() < 170, "was " + layout.width() + " x " + layout.height());
+				assertEquals(items == 46 ? 1 : 0, marks(layout, MarkKind.ARROW).size());
+				for (Slot a : layout.slots()) {
+					assertTrue(layout.slots().stream().allMatch(b -> a == b || a.x() + a.size() <= b.x() || b.x() + b.size() <= a.x() || a.y() + a.size() <= b.y() || b.y() + b.size() <= a.y()), "overlaps " + a);
+				}
+			}
+		}
 	}
 
 	/** On a small window, or with a big scale of the interface. */

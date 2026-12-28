@@ -17,6 +17,7 @@ import ghostcam.core.rules.ServerConfig;
 import ghostcam.core.zone.ZoneEdits;
 import ghostcam.net.TargetInfoPayload;
 import ghostcam.server.GhostSessions;
+import ghostcam.server.MenuMemory;
 import ghostcam.server.ZoneBroadcast;
 import ghostcam.server.ZoneStore;
 import io.netty.channel.embedded.EmbeddedChannel;
@@ -33,6 +34,7 @@ import net.fabricmc.fabric.api.client.gametest.v1.context.TestSingleplayerContex
 import net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking;
 import net.minecraft.client.KeyMapping;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.screens.inventory.InventoryScreen;
 import net.minecraft.core.SectionPos;
 import net.minecraft.core.component.DataComponents;
 import net.minecraft.core.registries.Registries;
@@ -46,6 +48,7 @@ import net.minecraft.server.network.Filterable;
 import net.minecraft.world.SimpleContainer;
 import net.minecraft.world.SimpleMenuProvider;
 import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.EquipmentSlot;
 import net.minecraft.world.entity.animal.pig.Pig;
 import net.minecraft.world.entity.player.Inventory;
 import net.minecraft.world.inventory.AbstractContainerMenu;
@@ -67,6 +70,7 @@ import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.item.alchemy.PotionContents;
 import net.minecraft.world.item.alchemy.Potions;
+import net.minecraft.world.item.component.DyedItemColor;
 import net.minecraft.world.item.component.WrittenBookContent;
 import net.minecraft.world.item.enchantment.Enchantments;
 import net.minecraft.world.level.GameType;
@@ -122,6 +126,8 @@ public class HudClientTests implements FabricClientGameTest {
 			kit.test("everyWorkstationIsShown", this::everyWorkstationIsShown, this::reset);
 			kit.test("offersSayTheirLevel", this::offersSayTheirLevel, this::reset);
 			kit.test("lecternPageIsShown", this::lecternPageIsShown, this::reset);
+			kit.test("ownInventoryIsShown", this::ownInventoryIsShown, this::reset);
+			kit.test("openInventoryIsToldToTheServer", this::openInventoryIsToldToTheServer, this::reset);
 			kit.test("containerWithoutSlotsIsNoProblem", this::containerWithoutSlotsIsNoProblem, this::reset);
 			kit.test("manyHeartsAreCounted", this::manyHeartsAreCounted, this::reset);
 			kit.test("newsIsACaption", this::newsIsACaption, this::reset);
@@ -413,6 +419,72 @@ public class HudClientTests implements FabricClientGameTest {
 		checkPanel("enchanting", "Enchanting", "Unbreaking III", "Projectile Protection IV", "Infinity", "6", "15", "30", "9");
 		world.getServer().runOnServer(s -> ((EnchantmentMenu) s.getPlayerList().getPlayerByName("alice").containerMenu).levelClue[1] = 8);
 		waitUntil(mc -> FrameProbe.allTexts.stream().anyMatch(t -> t.startsWith("Projectile Prot") && t.endsWith("... VIII")), "a name that is too long, with its level, all were " + allTexts());
+	}
+
+	private void aliceLooksAtHerInventory(boolean open) {
+		world.getServer().runOnServer(s -> ((MenuMemory) s.getPlayerList().getPlayerByName("alice")).ghostcam$setInventoryOpen(open));
+	}
+
+	private void wears(Consumer<ServerPlayer> what) {
+		world.getServer().runOnServer(s -> what.accept(s.getPlayerList().getPlayerByName("alice")));
+	}
+
+	private void ownInventoryIsShown() {
+		followAlice();
+		wears(p -> {
+			var boots = new ItemStack(Items.LEATHER_BOOTS);
+			boots.set(DataComponents.DYED_COLOR, new DyedItemColor(0x3C44AA));
+			p.setItemSlot(EquipmentSlot.FEET, boots);
+			p.setItemSlot(EquipmentSlot.HEAD, new ItemStack(Items.IRON_HELMET));
+			p.setItemSlot(EquipmentSlot.CHEST, new ItemStack(Items.DIAMOND_CHESTPLATE));
+			p.setItemSlot(EquipmentSlot.OFFHAND, new ItemStack(Items.FILLED_MAP));
+			p.getInventory().setItem(9, new ItemStack(Items.EMERALD, 24));
+			p.getInventory().setItem(35, new ItemStack(Items.ARROW, 41));
+			p.getInventory().setSelectedSlot(3);
+		});
+		context.waitTicks(4);
+		check(!allTexts().contains("Inventory"), "nothing while it is closed, was " + allTexts());
+		aliceLooksAtHerInventory(true);
+		waitUntil(mc -> FrameProbe.allTexts.contains("Inventory"), "her inventory");
+		context.waitTicks(12);
+		checkPanel("own-map", "Inventory", "24", "41", "17");
+		wears(p -> {
+			p.setItemSlot(EquipmentSlot.FEET, new ItemStack(Items.IRON_BOOTS));
+			p.setItemSlot(EquipmentSlot.OFFHAND, new ItemStack(Items.SHIELD));
+			p.setItemSlot(EquipmentSlot.CHEST, ItemStack.EMPTY);
+			p.inventoryMenu.getSlot(1).set(new ItemStack(Items.OAK_LOG, 2));
+		});
+		context.waitTicks(4);
+		checkPanel("own-shield", "Inventory", "24", "4", "2");
+		wears(p -> {
+			p.setItemSlot(EquipmentSlot.FEET, ItemStack.EMPTY);
+			p.setItemSlot(EquipmentSlot.HEAD, ItemStack.EMPTY);
+			p.setItemSlot(EquipmentSlot.OFFHAND, ItemStack.EMPTY);
+			p.inventoryMenu.getSlot(1).set(ItemStack.EMPTY);
+		});
+		context.waitTicks(4);
+		checkPanel("own-empty", "Inventory", "24");
+		context.runOnClient(mc -> SettingsFile.get().set(SettingsFile.get().settings().withPlayerInfo(false)));
+		context.waitTicks(2);
+		check(!allTexts().contains("Inventory"), "not with Player Info off, was " + allTexts());
+		context.runOnClient(mc -> SettingsFile.get().set(SettingsFile.get().settings().withPlayerInfo(true)));
+		aliceLooksAtHerInventory(false);
+		context.waitTicks(16);
+		check(!allTexts().contains("Inventory"), "closed, was " + allTexts());
+	}
+
+	/** This game plays the part of a filmed player with the mod. */
+	private void openInventoryIsToldToTheServer() {
+		context.runOnClient(mc -> mc.gui.setScreen(new InventoryScreen(mc.player)));
+		context.waitTicks(5);
+		check(ownInventoryOpen(), "the server knows");
+		context.getInput().pressKey(InputConstants.KEY_ESCAPE);
+		context.waitTicks(5);
+		check(!ownInventoryOpen(), "and that it is closed");
+	}
+
+	private boolean ownInventoryOpen() {
+		return world.getServer().computeOnServer(s -> ((MenuMemory) s.getPlayerList().getPlayers().getFirst()).ghostcam$inventoryOpen());
 	}
 
 	private void lecternPageIsShown() {

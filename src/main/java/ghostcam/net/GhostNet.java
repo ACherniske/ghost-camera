@@ -13,6 +13,7 @@ public final class GhostNet {
 	public static void register() {
 		PayloadTypeRegistry.serverboundPlay().register(CameraUpdatePayload.TYPE, CameraUpdatePayload.STREAM_CODEC);
 		PayloadTypeRegistry.serverboundPlay().register(ZoneEditPayload.TYPE, ZoneEditPayload.STREAM_CODEC);
+		PayloadTypeRegistry.serverboundPlay().register(InventoryOpenPayload.TYPE, InventoryOpenPayload.STREAM_CODEC);
 		PayloadTypeRegistry.clientboundPlay().register(ZoneEditResultPayload.TYPE, ZoneEditResultPayload.STREAM_CODEC);
 		PayloadTypeRegistry.clientboundPlay().register(ViewGrantedPayload.TYPE, ViewGrantedPayload.STREAM_CODEC);
 		PayloadTypeRegistry.clientboundPlay().register(ViewRevokedPayload.TYPE, ViewRevokedPayload.STREAM_CODEC);

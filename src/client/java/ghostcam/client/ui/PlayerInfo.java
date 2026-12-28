@@ -8,16 +8,20 @@ import ghostcam.core.camera.FollowMode;
 import ghostcam.core.camera.Projection;
 import ghostcam.core.director.Alarm;
 import ghostcam.core.geom.Pos;
+import ghostcam.net.InventoryOpenPayload;
 import ghostcam.net.TargetInfoPayload;
 import ghostcam.net.TargetNewsPayload;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking;
+import net.fabricmc.fabric.api.client.screen.v1.ScreenEvents;
 import net.minecraft.client.DeltaTracker;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.Hud;
+import net.minecraft.client.gui.screens.Screen;
+import net.minecraft.client.gui.screens.inventory.InventoryScreen;
 import net.minecraft.client.renderer.RenderPipelines;
 import net.minecraft.core.Holder;
 import net.minecraft.network.chat.Component;
@@ -34,7 +38,7 @@ import org.jspecify.annotations.Nullable;
 
 /**
  * What the audience should know about the followed player, shown only while it matters: hearts when hurt, effects, an open
- * chest, and in first person the hotbar. Hearts come from Minecraft; the rest only from a server with this mod.
+ * chest, workstation or inventory, and in first person the hotbar. Hearts come from Minecraft; the rest only from a server with this mod.
  */
 public final class PlayerInfo {
 	private static final PlayerInfo INSTANCE = new PlayerInfo();
@@ -81,6 +85,14 @@ public final class PlayerInfo {
 	public static void register() {
 		ClientPlayNetworking.registerGlobalReceiver(TargetInfoPayload.TYPE, (payload, context) -> INSTANCE.receive(payload));
 		ClientPlayNetworking.registerGlobalReceiver(TargetNewsPayload.TYPE, (payload, context) -> INSTANCE.say(payload.text()));
+		ScreenEvents.AFTER_INIT.register((client, screen, width, height) -> tellInventoryOpened(screen));
+	}
+
+	/** The server hears from Minecraft only when it closes. */
+	private static void tellInventoryOpened(Screen screen) {
+		if (screen instanceof InventoryScreen && ClientPlayNetworking.canSend(InventoryOpenPayload.TYPE)) {
+			ClientPlayNetworking.send(new InventoryOpenPayload());
+		}
 	}
 
 	private void receive(TargetInfoPayload next) {

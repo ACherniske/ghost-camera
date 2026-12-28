@@ -2,9 +2,11 @@ package ghostcam;
 
 import ghostcam.net.CameraUpdatePayload;
 import ghostcam.net.GhostNet;
+import ghostcam.net.InventoryOpenPayload;
 import ghostcam.net.ZoneEditPayload;
 import ghostcam.server.GhostLifecycle;
 import ghostcam.server.GhostSessions;
+import ghostcam.server.MenuMemory;
 import ghostcam.server.PayloadSink;
 import ghostcam.server.command.GhostCamCommands;
 import net.fabricmc.api.ModInitializer;
@@ -34,6 +36,7 @@ public class GhostCam implements ModInitializer {
 				(payload, context) -> GhostSessions.get(context.server()).submit(context.player(), payload));
 		ServerPlayNetworking.registerGlobalReceiver(ZoneEditPayload.TYPE,
 				(payload, context) -> GhostSessions.get(context.server()).edit(context.player(), payload));
+		ServerPlayNetworking.registerGlobalReceiver(InventoryOpenPayload.TYPE, (payload, context) -> ((MenuMemory) context.player()).ghostcam$setInventoryOpen(true));
 		LOGGER.info("Ghost Camera loaded");
 	}
 }
