@@ -4,7 +4,9 @@ import static ghostcam.test.EntityGameTests.follow;
 import static ghostcam.test.EntityGameTests.infos;
 
 import ghostcam.core.zone.Access;
+import ghostcam.core.zone.AudioMode;
 import ghostcam.core.zone.Zone;
+import ghostcam.net.CameraUpdatePayload;
 import ghostcam.net.OwnScreenPayload;
 import ghostcam.net.TargetDeathPayload;
 import ghostcam.net.TargetInfoPayload.OpenContainer;
@@ -327,6 +329,31 @@ public class WorkstationGameTests {
 
 	private static void click(ServerPlayer player) {
 		player.connection.handleContainerClick(new ServerboundContainerClickPacket(0, player.inventoryMenu.getStateId(), (short) 9, (byte) 0, ContainerInput.PICKUP, new Int2ObjectOpenHashMap<>(), HashedStack.EMPTY));
+	}
+
+	/** A cut to the ravager's eyes must not stop what is told of its prey. */
+	@GameTest(maxTicks = GhostTestKit.LOAD_TICKS)
+	public void infoGoesOnWhileTheHunterIsShown(GameTestHelper helper) {
+		Two two = two(helper);
+		GhostSessions sessions = GhostTestKit.sessions(helper);
+		var beast = helper.spawn(EntityTypes.RAVAGER, 1, 1, 1);
+		beast.setNoAi(true);
+		helper.startSequence()
+				.thenIdle(2)
+				.thenExecute(() -> {
+					Vec3 at = sessions.cameraOf(two.viewer()).orElseThrow();
+					sessions.submit(two.viewer(), new CameraUpdatePayload(true, at.x, at.y, at.z, 0, 0, helper.getLevel().dimension().identifier(),
+							OptionalInt.of(beast.getId()), OptionalInt.of(two.runner().getId()), AudioMode.CAMERA));
+				})
+				.thenIdle(2)
+				.thenExecute(() -> two.runner().getFoodData().setFoodLevel(7))
+				.thenIdle(2)
+				.thenExecute(() -> {
+					helper.assertValueEqual(infos(two.viewer()).getLast().food(), 7, "the hunger of whom it is about");
+					sessions.died(two.runner());
+					helper.assertValueEqual(GhostTestKit.RecordingSink.INSTANCE.sentTo(two.viewer(), TargetDeathPayload.class).size(), 1, "and their end");
+				})
+				.thenSucceed();
 	}
 
 	@GameTest(maxTicks = GhostTestKit.LOAD_TICKS)

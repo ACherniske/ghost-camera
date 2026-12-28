@@ -19,7 +19,13 @@ public record CameraUpdatePayload(
 		float pitch,
 		Identifier dimension,
 		OptionalInt followEntityId,
+		OptionalInt subjectId,
 		AudioMode audioMode) implements CustomPacketPayload {
+	/** The camera is with whom it is about. */
+	public CameraUpdatePayload(boolean active, double x, double y, double z, float yaw, float pitch, Identifier dimension, OptionalInt followEntityId, AudioMode audioMode) {
+		this(active, x, y, z, yaw, pitch, dimension, followEntityId, followEntityId, audioMode);
+	}
+
 	public static final Type<CameraUpdatePayload> TYPE = new Type<>(Identifier.fromNamespaceAndPath(GhostCam.MOD_ID, "camera_update"));
 	public static final StreamCodec<RegistryFriendlyByteBuf, CameraUpdatePayload> STREAM_CODEC = StreamCodec.composite(
 			ByteBufCodecs.BOOL, CameraUpdatePayload::active,
@@ -30,6 +36,7 @@ public record CameraUpdatePayload(
 			ByteBufCodecs.FLOAT, CameraUpdatePayload::pitch,
 			Identifier.STREAM_CODEC, CameraUpdatePayload::dimension,
 			ByteBufCodecs.OPTIONAL_VAR_INT, CameraUpdatePayload::followEntityId,
+			ByteBufCodecs.OPTIONAL_VAR_INT, CameraUpdatePayload::subjectId,
 			GhostNet.enumCodec(AudioMode.values()), CameraUpdatePayload::audioMode,
 			CameraUpdatePayload::new);
 

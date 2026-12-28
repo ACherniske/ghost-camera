@@ -7,11 +7,13 @@ import com.mojang.blaze3d.platform.InputConstants;
 import ghostcam.client.camera.CameraRig;
 import ghostcam.client.camera.Keys;
 import ghostcam.client.camera.SettingsFile;
+import ghostcam.client.director.AutoDirector;
 import ghostcam.client.ui.CameraHud;
 import ghostcam.client.view.GhostView;
 import ghostcam.core.camera.CameraPose;
 import ghostcam.core.camera.ClientSettings;
 import ghostcam.core.camera.FollowMode;
+import ghostcam.core.director.Shot;
 import ghostcam.core.geom.Box3i;
 import ghostcam.core.geom.Pos;
 import ghostcam.core.rules.ServerConfig;
@@ -27,11 +29,13 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import java.util.Optional;
+import java.util.Random;
 import java.util.Set;
 import java.util.UUID;
 import java.util.function.Consumer;
 import java.util.function.Predicate;
 import java.util.function.UnaryOperator;
+import java.util.random.RandomGenerator;
 import net.fabricmc.fabric.api.client.gametest.v1.FabricClientGameTest;
 import net.fabricmc.fabric.api.client.gametest.v1.context.ClientGameTestContext;
 import net.fabricmc.fabric.api.client.gametest.v1.context.TestSingleplayerContext;
@@ -63,6 +67,7 @@ import net.minecraft.world.entity.EntityTypes;
 import net.minecraft.world.entity.EquipmentSlot;
 import net.minecraft.world.entity.animal.pig.Pig;
 import net.minecraft.world.entity.item.ItemEntity;
+import net.minecraft.world.entity.monster.Ravager;
 import net.minecraft.world.entity.monster.zombie.Zombie;
 import net.minecraft.world.entity.player.Inventory;
 import net.minecraft.world.inventory.AbstractContainerMenu;
@@ -153,6 +158,16 @@ public class HudClientTests implements FabricClientGameTest {
 			kit.test("totemsAndToolsAreTold", this::totemsAndToolsAreTold, this::reset);
 			kit.test("pickupsAreCounted", this::pickupsAreCounted, this::reset);
 			kit.test("deathHasACard", this::deathHasACard, this::reset);
+			kit.test("huntersShotStillTellsOfThePrey", this::huntersShotStillTellsOfThePrey, () -> {
+				context.runOnClient(mc -> {
+					if (AutoDirector.get().on()) {
+						AutoDirector.get().toggle();
+					}
+					AutoDirector.get().setRandomForTest(new Random(1));
+					AutoDirector.get().setStillComesForTest(false);
+				});
+				reset();
+			});
 			kit.test("opponentIsShownIfWanted", this::opponentIsShownIfWanted, this::reset);
 			kit.test("clicksOfTheScreenAreHeard", this::clicksOfTheScreenAreHeard, this::reset);
 			kit.test("openChestIsShown", this::openChestIsShown, this::reset);
@@ -504,6 +519,44 @@ public class HudClientTests implements FabricClientGameTest {
 		}
 		context.waitTicks(150);
 		check(allTexts().stream().noneMatch(t -> t.startsWith("Survived")), "gone after a while, was " + allTexts());
+	}
+
+	/** The film is about alice, also while it is seen through the eyes of what hunts her. */
+	private void huntersShotStillTellsOfThePrey() {
+		followAlice();
+		// Always the last choice: a hunter's view when there is one.
+		RandomGenerator last = new RandomGenerator() {
+			@Override
+			public long nextLong() {
+				return -1;
+			}
+
+			@Override
+			public double nextDouble() {
+				return 0.999;
+			}
+		};
+		context.runOnClient(mc -> {
+			AutoDirector.get().setLooseForTest(last);
+			AutoDirector.get().toggle();
+		});
+		context.waitTicks(20);
+		command("summon ravager %.3f %.3f %.3f {NoAI:1b,PersistenceRequired:1b,Rotation:[0f,0f]}".formatted(far.x, far.y, far.z - 6));
+		wears(p -> p.level().getEntitiesOfClass(Ravager.class, p.getBoundingBox().inflate(10)).forEach(r -> r.setAggressive(true)));
+		context.runOnClient(mc -> AutoDirector.get().setStillComesForTest(true));
+		for (int i = 0; i < 400 && !hunters(); i++) {
+			context.waitTick();
+		}
+		context.waitTicks(3);
+		check(hunters(), "the ravager's view, was " + context.computeOnClient(mc -> AutoDirector.get().shot()));
+		wears(p -> p.hurtServer(p.level(), p.damageSources().lava(), 1000));
+		waitUntil(mc -> FrameProbe.allTexts.stream().anyMatch(t -> t.startsWith("Survived")), "her end, were " + allTexts());
+		context.waitTicks(10);
+		context.takeScreenshot("info-death-hunter");
+	}
+
+	private boolean hunters() {
+		return context.computeOnClient(mc -> AutoDirector.get().shot().filter(s -> s.kind() == Shot.Kind.HUNTER).isPresent());
 	}
 
 	private void opponentIsShownIfWanted() {
