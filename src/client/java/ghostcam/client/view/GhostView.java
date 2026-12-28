@@ -2,6 +2,7 @@ package ghostcam.client.view;
 
 import ghostcam.client.body.BodyGuard;
 import ghostcam.client.camera.CameraRig;
+import ghostcam.client.director.AutoDirector;
 import ghostcam.core.camera.CameraPose;
 import ghostcam.core.camera.ViewState;
 import ghostcam.core.camera.ZoneBounds;
@@ -39,6 +40,7 @@ public final class GhostView {
 
 	/** What the last update said besides the camera. */
 	private OptionalInt sentFollowed = OptionalInt.empty();
+	private OptionalInt sentSubject = OptionalInt.empty();
 	private AudioMode sentAudio = AudioMode.CAMERA;
 
 	private GhostView() {
@@ -91,7 +93,8 @@ public final class GhostView {
 		var dimension = body.level().dimension().identifier();
 		OptionalInt followed = followed(rig);
 		AudioMode audio = rig.hearsTarget() ? AudioMode.RUNNER : AudioMode.CAMERA;
-		if (!followed.equals(sentFollowed) || audio != sentAudio) {
+		OptionalInt subject = AutoDirector.get().on() ? AutoDirector.get().subject().map(e -> OptionalInt.of(e.getId())).orElse(followed) : followed;
+		if (!followed.equals(sentFollowed) || !subject.equals(sentSubject) || audio != sentAudio) {
 			state.resend();
 		}
 		var update = rig.active()
@@ -100,8 +103,9 @@ public final class GhostView {
 		update.ifPresent(u -> {
 			CameraPose pose = u instanceof ViewState.Update.Active(CameraPose p) ? p : rig.pose();
 			ClientPlayNetworking.send(new CameraUpdatePayload(u instanceof ViewState.Update.Active, pose.pos().x(), pose.pos().y(), pose.pos().z(),
-					pose.yaw(), pose.pitch(), dimension, followed, audio));
+					pose.yaw(), pose.pitch(), dimension, followed, subject, audio));
 			sentFollowed = followed;
+			sentSubject = subject;
 			sentAudio = audio;
 		});
 	}

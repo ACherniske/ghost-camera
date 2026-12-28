@@ -23,6 +23,8 @@ abstract class HudProbeMixin {
 	private void newFrame(CallbackInfo ci) {
 		FrameProbe.texts.clear();
 		FrameProbe.allTexts.clear();
+		FrameProbe.sprites.clear();
+		FrameProbe.textures.clear();
 	}
 
 	@Inject(method = "extractCrosshair", at = @At(value = "INVOKE", target = "Lnet/minecraft/client/gui/GuiGraphicsExtractor;nextStratum()V"))

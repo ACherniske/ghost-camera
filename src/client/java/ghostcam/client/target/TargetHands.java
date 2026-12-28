@@ -126,7 +126,7 @@ public final class TargetHands {
 	}
 
 	/** Whether the client knows what is on a map in this hand. */
-	private static boolean map(Player player, ItemStack item, MapRenderState out) {
+	public static boolean map(Player player, ItemStack item, MapRenderState out) {
 		var id = item.get(DataComponents.MAP_ID);
 		var data = id == null ? null : MapItem.getSavedData(id, player.level());
 		if (data == null) {

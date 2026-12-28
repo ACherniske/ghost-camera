@@ -72,6 +72,11 @@ public final class Finish {
 		return on && AutoDirector.get().subject().filter(s -> s.getId() == entity.getId()).isPresent();
 	}
 
+	/** How high each cinema bar is now. */
+	public int bar(GuiGraphicsExtractor graphics) {
+		return (int) Math.round(Math.max(0, graphics.guiHeight() - graphics.guiWidth() / CINEMA) / 2 * bars / BAR_TICKS);
+	}
+
 	/** Below all texts. */
 	public void extract(GuiGraphicsExtractor graphics, float partialTick) {
 		int width = graphics.guiWidth();
@@ -79,7 +84,7 @@ public final class Finish {
 		if (fade > 0) {
 			graphics.fill(0, 0, width, height, (int) (255 * Math.clamp((fade - partialTick) / FADE_TICKS, 0, 1)) << 24);
 		}
-		int bar = (int) Math.round(Math.max(0, height - width / CINEMA) / 2 * bars / BAR_TICKS);
+		int bar = bar(graphics);
 		if (bar > 0) {
 			graphics.fill(0, 0, width, bar, 0xFF000000);
 			graphics.fill(0, height - bar, width, height, 0xFF000000);

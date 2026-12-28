@@ -12,6 +12,7 @@ import ghostcam.net.CameraUpdatePayload;
 import ghostcam.server.GhostSessions;
 import java.util.List;
 import java.util.Locale;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.OptionalInt;
 import java.util.Set;
@@ -28,6 +29,7 @@ import net.minecraft.network.protocol.game.ClientboundExplodePacket;
 import net.minecraft.network.protocol.game.ClientboundLevelEventPacket;
 import net.minecraft.network.protocol.game.ClientboundLevelParticlesPacket;
 import net.minecraft.network.protocol.game.ClientboundRemoveMobEffectPacket;
+import net.minecraft.network.protocol.game.ClientboundSoundEntityPacket;
 import net.minecraft.network.protocol.game.ClientboundSoundPacket;
 import net.minecraft.network.protocol.game.ClientboundStopSoundPacket;
 import net.minecraft.network.protocol.game.ClientboundUpdateMobEffectPacket;
@@ -37,6 +39,20 @@ import net.minecraft.sounds.SoundSource;
 import net.minecraft.world.effect.MobEffect;
 import net.minecraft.world.effect.MobEffectInstance;
 import net.minecraft.world.effect.MobEffects;
+import net.minecraft.world.entity.EntitySpawnReason;
+import net.minecraft.world.entity.EntityTypes;
+import net.minecraft.world.inventory.AbstractContainerMenu;
+import net.minecraft.world.inventory.AnvilMenu;
+import net.minecraft.world.inventory.ContainerInput;
+import net.minecraft.world.inventory.ContainerLevelAccess;
+import net.minecraft.world.inventory.GrindstoneMenu;
+import net.minecraft.world.inventory.MerchantMenu;
+import net.minecraft.world.inventory.SmithingMenu;
+import net.minecraft.world.inventory.StonecutterMenu;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
+import net.minecraft.world.item.trading.ItemCost;
+import net.minecraft.world.item.trading.MerchantOffer;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.LevelEvent;
@@ -506,6 +522,64 @@ public class BroadcastGameTests {
 					helper.assertValueEqual(notesAt(capture, at), 0L, "after the view");
 				})
 				.thenSucceed();
+	}
+
+	/** Minecraft plays them where the block is, for all who are near the runner. */
+	@GameTest
+	public void workstationsAreHeard(GameTestHelper helper) {
+		Vec3 camera = tallZone(helper);
+		Vec3 at = camera.add(0, -170, 0);
+		ServerPlayer player = TestPlayers.survivalAt(helper, camera.add(BODY_OFFSET));
+		ServerPlayer runner = TestPlayers.survivalAt(helper, at);
+		var block = ContainerLevelAccess.create(runner.level(), BlockPos.containing(at));
+		PacketCapture capture = PacketCapture.of(player);
+		listening(helper, player, runner, camera, AudioMode.RUNNER, capture)
+				.thenExecute(() -> {
+					runner.setExperienceLevels(30);
+					var sword = new ItemStack(Items.DIAMOND_SWORD);
+					sword.setDamageValue(1000);
+					take(runner, new AnvilMenu(1, runner.getInventory(), block), 2, sword, new ItemStack(Items.DIAMOND));
+					helper.assertTrue(events(capture).stream().anyMatch(e -> e == LevelEvent.SOUND_ANVIL_USED || e == LevelEvent.SOUND_ANVIL_BROKEN), "the anvil");
+					take(runner, new GrindstoneMenu(2, runner.getInventory(), block), 2, sword.copy(), sword.copy());
+					helper.assertTrue(events(capture).contains(LevelEvent.SOUND_GRINDSTONE_USED), "the grindstone");
+					take(runner, new SmithingMenu(3, runner.getInventory(), block), 3, new ItemStack(Items.NETHERITE_UPGRADE_SMITHING_TEMPLATE), sword.copy(), new ItemStack(Items.NETHERITE_INGOT));
+					helper.assertTrue(events(capture).contains(LevelEvent.SOUND_SMITHING_TABLE_USED), "the smithing table");
+					var cutter = new StonecutterMenu(4, runner.getInventory(), block);
+					cutter.getSlot(0).set(new ItemStack(Items.STONE, 3));
+					cutter.clickMenuButton(runner, 1);
+					cutter.clicked(1, 0, ContainerInput.PICKUP, runner);
+					helper.assertTrue(sounds(capture).contains("ui.stonecutter.take_result"), "the stonecutter");
+					var villager = EntityTypes.VILLAGER.create(runner.level(), EntitySpawnReason.COMMAND);
+					villager.snapTo(at);
+					runner.level().addFreshEntity(villager);
+					villager.getOffers().clear();
+					villager.getOffers().add(new MerchantOffer(new ItemCost(Items.EMERALD, 2), new ItemStack(Items.BREAD), 12, 1, 0));
+					villager.setTradingPlayer(runner);
+					villager.ambientSoundTime = 0;
+					capture.drain();
+					take(runner, new MerchantMenu(5, runner.getInventory(), villager), 2, new ItemStack(Items.EMERALD, 6));
+					var trade = sounds(capture);
+					helper.assertTrue(trade.contains("entity.villager.yes"), "the villager, was " + trade);
+					villager.discard();
+				})
+				.thenSucceed();
+	}
+
+	private static void take(ServerPlayer player, AbstractContainerMenu menu, int result, ItemStack... items) {
+		for (int i = 0; i < items.length; i++) {
+			menu.getSlot(i).set(items[i]);
+		}
+		menu.setCarried(ItemStack.EMPTY);
+		menu.clicked(result, 0, ContainerInput.PICKUP, player);
+	}
+
+	private static List<Integer> events(PacketCapture capture) {
+		return capture.ofType(ClientboundLevelEventPacket.class).stream().map(ClientboundLevelEventPacket::getType).toList();
+	}
+
+	private static List<String> sounds(PacketCapture capture) {
+		return capture.drain().stream().map(p -> p instanceof ClientboundSoundPacket s ? s.getSound() : p instanceof ClientboundSoundEntityPacket e ? e.getSound() : null)
+				.filter(Objects::nonNull).map(s -> s.value().location().getPath()).toList();
 	}
 
 	/** Voice chat reads this from its own threads. */

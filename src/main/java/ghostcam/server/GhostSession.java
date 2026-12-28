@@ -20,22 +20,38 @@ import net.minecraft.world.phys.Vec3;
 /**
  * One viewer's active ghost view.
  *
- * @param followed the entity the client follows, if any
+ * @param followed whom the client follows, if anybody
  * @param audio whether to hear what a followed player hears
  * @param sentRadius the radius last sent in the chunk-cache radius packet
  */
-public record GhostSession(ServerPlayer player, String zoneId, ResourceKey<Level> dimension, Vec3 camera, OptionalInt followed, AudioMode audio, ChunkPlan plan,
+public record GhostSession(ServerPlayer player, String zoneId, ResourceKey<Level> dimension, Vec3 camera, Followed followed, AudioMode audio, ChunkPlan plan,
 		GhostChunkView view, int sentRadius) {
 	/** How far vanilla sends level events. */
 	private static final double LEVEL_EVENT_RANGE = 64;
 
-	/** What the client follows, as long as the viewer can see it anyway: alive and in the zone. */
+	/**
+	 * @param camera whom the camera is with
+	 * @param subject whom the film is about: for a moment it may be seen through the eyes of what hunts them
+	 */
+	public record Followed(OptionalInt camera, OptionalInt subject) {
+	}
+
+	/** Whom the camera is with, as long as the viewer can see it anyway: alive and in the zone. */
 	public Optional<Entity> target() {
-		if (followed.isEmpty()) {
+		return seen(followed.camera()).filter(Entity::isAlive);
+	}
+
+	/** Whom the film is about, also in the moment of their death. */
+	Optional<ServerPlayer> subject() {
+		return seen(followed.subject()).filter(ServerPlayer.class::isInstance).map(ServerPlayer.class::cast);
+	}
+
+	private Optional<Entity> seen(OptionalInt id) {
+		if (id.isEmpty()) {
 			return Optional.empty();
 		}
-		Entity target = player.level().getEntity(followed.getAsInt());
-		if (target == null || target == player || !target.isAlive() || target.isSpectator()) {
+		Entity target = player.level().getEntity(id.getAsInt());
+		if (target == null || target == player || target.isSpectator()) {
 			return Optional.empty();
 		}
 		Vec3 eyes = target.getEyePosition();

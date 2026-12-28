@@ -1,5 +1,10 @@
 package ghostcam.test.client;
 
+import ghostcam.net.TargetInfoPayload;
+import java.util.Collections;
+import net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
 import static ghostcam.test.client.ClientTestKit.check;
 
 import com.mojang.authlib.GameProfile;
@@ -2482,6 +2487,10 @@ public class DirectorClientTests implements FabricClientGameTest {
 				var chest = BlockPos.containing(start.add(0, 0, 4));
 				s.overworld().blockEvent(chest, s.overworld().getBlockState(chest).getBlock(), 1, 1);
 			});
+			// There is no zone here, so this is said by hand. Before the cut, as in a game.
+			world.getServer().runOnServer(s -> ServerPlayNetworking.send(s.getPlayerList().getPlayers().getFirst(), new TargetInfoPayload(s.getPlayerList().getPlayers().getLast().getId(), 20, List.of(), 0,
+					Collections.nCopies(9, ItemStack.EMPTY), Optional.of(new TargetInfoPayload.OpenContainer(Component.literal("Loot"), Collections.nCopies(27, new ItemStack(Items.BREAD)), ItemStack.EMPTY, ItemStack.EMPTY,
+							Optional.of(Identifier.withDefaultNamespace("generic_9x3")), List.of(), Optional.empty())))));
 			waitForKind(Shot.Kind.HAND);
 			context.waitTicks(10);
 			Pos at = camera().pos();
@@ -2490,6 +2499,15 @@ public class DirectorClientTests implements FabricClientGameTest {
 			check(chest.distanceTo(new Vec3(at.x(), at.y(), at.z())) < 3.5, "from near, was " + at);
 			check(visible("alice"), "and alice");
 			context.takeScreenshot("director-hand");
+			waitUntil(mc -> FrameProbe.allTexts.contains("Loot"), "what is in it");
+			context.waitTicks(9);
+			check(kind() == Shot.Kind.HAND, "still the close-up, was " + kind());
+			// In this shot she is at one side, and the chest at the other.
+			Vec3 to = start.add(0, 1.6, 2).subtract(at.x(), at.y(), at.z());
+			boolean right = look().cross(new Vec3(0, 1, 0)).dot(to) > 0;
+			double panel = context.computeOnClient(mc -> FrameProbe.textAt.get("Loot"));
+			check(right ? panel < 0.2 : panel > 0.4, "the panel is not over her at the " + (right ? "right" : "left") + ", was at " + panel);
+			context.takeScreenshot("director-hand-panel");
 		} finally {
 			command("setblock ~ ~ ~4 air");
 		}

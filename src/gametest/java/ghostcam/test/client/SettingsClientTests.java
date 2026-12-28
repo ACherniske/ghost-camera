@@ -32,7 +32,8 @@ import net.minecraft.world.phys.Vec3;
 
 /** The camera settings, their screen and their file. */
 public class SettingsClientTests implements FabricClientGameTest {
-	private static final ClientSettings OTHER = new ClientSettings(25, true, 3, 8, 0.5, false, 0.5, false, true, ClientSettings.Look.NOIR, 0.2, true);
+	private static final ClientSettings OTHER = new ClientSettings(25, true, 3, 8, 0.5, false, 0.5, false, true, ClientSettings.Look.NOIR, 0.2, true, ClientSettings.Panel.SIMPLE,
+			new ClientSettings.Info(false, false, false, false, false, false, false, true, false, ClientSettings.HeldMap.LOWER_LEFT));
 	private static final int FOV = 70;
 
 	private ClientGameTestContext context;
@@ -60,6 +61,9 @@ public class SettingsClientTests implements FabricClientGameTest {
 			kit.test("otherSettingsKeepTheWheelsSpeed", this::otherSettingsKeepTheWheelsSpeed, this::reset);
 			kit.test("distanceAndSmoothingReachTheCamera", this::distanceAndSmoothingReachTheCamera, this::reset);
 			kit.test("listOpensTheSettings", this::listOpensTheSettings, this::reset);
+			kit.test("panelsCanBeChanged", this::panelsCanBeChanged, this::reset);
+			kit.test("everyPopupHasAToggle", this::everyPopupHasAToggle, this::reset);
+			kit.test("heldMapCanBeShown", this::heldMapCanBeShown, this::reset);
 			kit.test("lookingWritesNothing", this::lookingWritesNothing, this::reset);
 			kit.test("stoppedGlideKeepsItsFov", this::stoppedGlideKeepsItsFov, this::reset);
 		});
@@ -182,7 +186,7 @@ public class SettingsClientTests implements FabricClientGameTest {
 		click("Hear What the Player Hears", 0.5);
 		press(InputConstants.KEY_ESCAPE);
 		checkScreen(null);
-		var wanted = new ClientSettings(100, true, 10, 32, 0, false, 1, true, false, ClientSettings.Look.NATURAL, 0.7, false);
+		var wanted = new ClientSettings(100, true, 10, 32, 0, false, 1, true, false, ClientSettings.Look.NATURAL, 0.7, false, ClientSettings.Panel.PARCHMENT, ClientSettings.Info.DEFAULTS);
 		check(settings().equals(wanted), wanted + ", was " + settings());
 		context.runOnClient(mc -> {
 			SettingsFile.get().set(ClientSettings.DEFAULTS);
@@ -238,7 +242,7 @@ public class SettingsClientTests implements FabricClientGameTest {
 	}
 
 	private void glideTimeIsUsed() {
-		context.runOnClient(mc -> SettingsFile.get().set(new ClientSettings(10, true, 4, 5, 1, true, 1, true, false, ClientSettings.Look.NATURAL, 0.7, false)));
+		context.runOnClient(mc -> SettingsFile.get().set(new ClientSettings(10, true, 4, 5, 1, true, 1, true, false, ClientSettings.Look.NATURAL, 0.7, false, ClientSettings.Panel.PARCHMENT, ClientSettings.Info.DEFAULTS)));
 		cameraOnWithAShot(null);
 		context.getInput().pressKey(InputConstants.KEY_1);
 		context.waitTicks(45);
@@ -279,7 +283,7 @@ public class SettingsClientTests implements FabricClientGameTest {
 	}
 
 	private void distanceAndSmoothingReachTheCamera() {
-		context.runOnClient(mc -> SettingsFile.get().set(new ClientSettings(10, false, 1.5, 10, 0, true, 1, true, false, ClientSettings.Look.NATURAL, 0.7, false)));
+		context.runOnClient(mc -> SettingsFile.get().set(new ClientSettings(10, false, 1.5, 10, 0, true, 1, true, false, ClientSettings.Look.NATURAL, 0.7, false, ClientSettings.Panel.PARCHMENT, ClientSettings.Info.DEFAULTS)));
 		world.getServer().runCommand("summon pig %.3f %.3f %.3f {NoAI:1b,CustomName:\"Pig\"}".formatted(start.x, start.y, start.z + 8));
 		context.waitFor(mc -> pig(mc).isPresent());
 		context.runOnClient(mc -> {
@@ -316,6 +320,46 @@ public class SettingsClientTests implements FabricClientGameTest {
 		checkScreen(PickerScreen.class);
 	}
 
+	private void panelsCanBeChanged() {
+		open();
+		click("Info", 0.5);
+		check(texts().contains("Panels: Parchment"), "parchment at first, were " + texts());
+		click("Panels", 0.5);
+		check(texts().contains("Panels: Normal Inventory"), "the next one, were " + texts());
+		context.takeScreenshot("settings-panels");
+		click("Done", 0.5);
+		press(InputConstants.KEY_ESCAPE);
+		check(onDisk().panel() == ClientSettings.Panel.INVENTORY, "saved, was " + onDisk());
+	}
+
+	private void heldMapCanBeShown() {
+		open();
+		click("Info", 0.5);
+		check(texts().contains("Held Map: OFF"), "off at first, were " + texts());
+		click("Held Map", 0.5);
+		check(texts().contains("Held Map: Upper Left"), "the first place, were " + texts());
+		context.takeScreenshot("settings-info");
+		click("Done", 0.5);
+		press(InputConstants.KEY_ESCAPE);
+		check(onDisk().info().heldMap() == ClientSettings.HeldMap.UPPER_LEFT, "saved, was " + onDisk());
+	}
+
+	private void everyPopupHasAToggle() {
+		open();
+		context.takeScreenshot("settings-main");
+		click("Info", 0.5);
+		for (String name : List.of("Hearts", "Effects", "Air and Hunger", "Totems and Tools", "Pickups", "Advancements", "Death Card", "Opponent's Health", "Screen Clicks")) {
+			boolean on = !name.equals("Opponent's Health");
+			check(texts().contains(name + (on ? ": ON" : ": OFF")), name + " at first, were " + texts());
+			click(name, 0.5);
+			check(texts().contains(name + (on ? ": OFF" : ": ON")), name + " after a click, were " + texts());
+		}
+		click("Done", 0.5);
+		press(InputConstants.KEY_ESCAPE);
+		check(onDisk().info().equals(new ClientSettings.Info(false, false, false, false, false, false, false, true, false, ClientSettings.HeldMap.OFF)), "saved, was " + onDisk());
+	}
+
+
 	private void lookingWritesNothing() {
 		open();
 		press(InputConstants.KEY_ESCAPE);
@@ -324,7 +368,7 @@ public class SettingsClientTests implements FabricClientGameTest {
 	}
 
 	private void stoppedGlideKeepsItsFov() {
-		context.runOnClient(mc -> SettingsFile.get().set(new ClientSettings(10, true, 4, 5, 1, true, 1, true, false, ClientSettings.Look.NATURAL, 0.7, false)));
+		context.runOnClient(mc -> SettingsFile.get().set(new ClientSettings(10, true, 4, 5, 1, true, 1, true, false, ClientSettings.Look.NATURAL, 0.7, false, ClientSettings.Panel.PARCHMENT, ClientSettings.Info.DEFAULTS)));
 		cameraOnWithAShot(40.0);
 		context.getInput().pressKey(InputConstants.KEY_1);
 		context.waitTicks(40);

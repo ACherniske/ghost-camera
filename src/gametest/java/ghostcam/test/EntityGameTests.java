@@ -1,5 +1,6 @@
 package ghostcam.test;
 
+import ghostcam.net.TargetAdvancementPayload;
 import net.minecraft.core.component.DataComponents;
 import net.minecraft.network.protocol.game.ClientboundMapItemDataPacket;
 import net.minecraft.world.InteractionHand;
@@ -462,7 +463,7 @@ public class EntityGameTests {
 				.thenSucceed();
 	}
 
-	private static void follow(GhostSessions sessions, ServerPlayer player, Zone zone, OptionalInt target) {
+	static void follow(GhostSessions sessions, ServerPlayer player, Zone zone, OptionalInt target) {
 		Vec3 camera = cameraOf(zone);
 		sessions.submit(player, new CameraUpdatePayload(true, camera.x, camera.y, camera.z, 0, 0, player.level().dimension().identifier(), target, AudioMode.CAMERA));
 	}
@@ -513,7 +514,7 @@ public class EntityGameTests {
 				.thenSucceed();
 	}
 
-	private static List<TargetInfoPayload> infos(ServerPlayer player) {
+	static List<TargetInfoPayload> infos(ServerPlayer player) {
 		return GhostTestKit.RecordingSink.INSTANCE.sentTo(player, TargetInfoPayload.class);
 	}
 
@@ -575,10 +576,10 @@ public class EntityGameTests {
 					kill(helper, EntityTypes.RAVAGER, runner);
 					helper.assertValueEqual(news(player, "defeated"), 1L, "news of a big one");
 					// The spider was the first monster, which is an advancement as well.
-					long before = news(player, "advanced");
+					long before = advancements(player);
 					var advancement = helper.getLevel().getServer().getAdvancements().get(Identifier.withDefaultNamespace("story/mine_stone"));
 					advancement.value().criteria().keySet().forEach(c -> runner.getAdvancements().award(advancement, c));
-					helper.assertValueEqual(news(player, "advanced"), before + 1, "news of the advancement");
+					helper.assertValueEqual(advancements(player), before + 1, "news of the advancement");
 				})
 				.thenSucceed();
 	}
@@ -587,6 +588,10 @@ public class EntityGameTests {
 		var mob = helper.spawn(type, 1, 1, 1);
 		mob.hurtServer(helper.getLevel(), helper.getLevel().damageSources().playerAttack(killer), 1000);
 		mob.discard();
+	}
+
+	private static long advancements(ServerPlayer player) {
+		return GhostTestKit.RecordingSink.INSTANCE.sentTo(player, TargetAdvancementPayload.class).size();
 	}
 
 	private static long news(ServerPlayer player, String what) {

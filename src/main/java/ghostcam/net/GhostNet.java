@@ -13,6 +13,7 @@ public final class GhostNet {
 	public static void register() {
 		PayloadTypeRegistry.serverboundPlay().register(CameraUpdatePayload.TYPE, CameraUpdatePayload.STREAM_CODEC);
 		PayloadTypeRegistry.serverboundPlay().register(ZoneEditPayload.TYPE, ZoneEditPayload.STREAM_CODEC);
+		PayloadTypeRegistry.serverboundPlay().register(OwnScreenPayload.TYPE, OwnScreenPayload.STREAM_CODEC);
 		PayloadTypeRegistry.clientboundPlay().register(ZoneEditResultPayload.TYPE, ZoneEditResultPayload.STREAM_CODEC);
 		PayloadTypeRegistry.clientboundPlay().register(ViewGrantedPayload.TYPE, ViewGrantedPayload.STREAM_CODEC);
 		PayloadTypeRegistry.clientboundPlay().register(ViewRevokedPayload.TYPE, ViewRevokedPayload.STREAM_CODEC);
@@ -21,6 +22,8 @@ public final class GhostNet {
 		PayloadTypeRegistry.clientboundPlay().register(TargetViewPayload.TYPE, TargetViewPayload.STREAM_CODEC);
 		PayloadTypeRegistry.clientboundPlay().register(TargetInfoPayload.TYPE, TargetInfoPayload.STREAM_CODEC);
 		PayloadTypeRegistry.clientboundPlay().register(TargetNewsPayload.TYPE, TargetNewsPayload.STREAM_CODEC);
+		PayloadTypeRegistry.clientboundPlay().register(TargetAdvancementPayload.TYPE, TargetAdvancementPayload.STREAM_CODEC);
+		PayloadTypeRegistry.clientboundPlay().register(TargetDeathPayload.TYPE, TargetDeathPayload.STREAM_CODEC);
 	}
 
 	/** An enum as its ordinal; an unknown ordinal fails the decode instead of picking a default. */
