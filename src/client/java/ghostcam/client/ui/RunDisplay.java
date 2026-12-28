@@ -3,7 +3,6 @@ package ghostcam.client.ui;
 import ghostcam.client.camera.SettingsFile;
 import ghostcam.client.director.Finish;
 import ghostcam.client.mixin.BossBarsAccess;
-import ghostcam.core.camera.ClientSettings;
 import ghostcam.core.camera.ClientSettings.Toggle;
 import ghostcam.core.run.RunClock;
 import ghostcam.net.TargetRunPayload;
@@ -11,14 +10,10 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import org.jspecify.annotations.Nullable;
 
-/** The clock of a timed run, at the top in the middle. It stops with a jump, and then tells the hundredths. */
+/** The clock of a timed run, at the top in the middle. When it stops it tells the hundredths. */
 final class RunDisplay {
 	private static final int TICKS = 20;
 	private static final int FADE = 8;
-	private static final int JUMP = 10;
-	private static final int HEIGHT = 15;
-	private static final int EDGE = 7;
-	private static final int MARGIN = 4;
 	/** A boss bar with its name, and what is above the first. */
 	private static final int BOSS_BAR = 19;
 	private static final int ABOVE_BARS = 3;
@@ -78,33 +73,17 @@ final class RunDisplay {
 		if (in == 0 || state == RunClock.State.NONE || !settings.shows(Toggle.RUN_TIMER)) {
 			return;
 		}
-		var look = PanelLook.valueOf(settings.style(ClientSettings.Part.RUN_TIMER).name());
-		boolean running = state == RunClock.State.RUNNING;
+		var face = TimerFace.valueOf(settings.timerLook().name());
 		int bars = ((BossBarsAccess) Minecraft.getInstance().gui.hud.getBossOverlay()).ghostcam$events().size();
-		double top = Math.max(Finish.get().bar(graphics), bars == 0 ? 0 : ABOVE_BARS + bars * BOSS_BAR) + MARGIN + look.border / 2.0;
+		double top = Math.max(Finish.get().bar(graphics), bars == 0 ? 0 : ABOVE_BARS + bars * BOSS_BAR) + face.margin;
 		double shown = PlayerInfo.smooth(in / (double) FADE);
-		double y = top - (1 - shown) * (top + HEIGHT + look.border);
-		double jump = running ? 0 : Math.max(0, 1 - (since + partialTick) / JUMP);
+		double y = top - (1 - shown) * (top + face.height);
 		var pose = graphics.pose();
 		pose.pushMatrix();
-		pose.translate(graphics.guiWidth() / 2f, (float) y + HEIGHT / 2f);
-		pose.scale((float) (1 + 0.35 * jump * jump));
-		draw(graphics, look, state, ticks);
+		pose.translate(graphics.guiWidth() / 2f, (float) y);
+		face.draw(graphics, new TimerFace.Now(state, ticks, since + partialTick, partialTick, settings.timerWood()));
 		pose.popMatrix();
-		bottom = Math.max(0, y + HEIGHT + look.border / 2.0);
-	}
-
-	/** Around the middle. */
-	static void draw(GuiGraphicsExtractor graphics, PanelLook look, RunClock.State state, int ticks) {
-		var font = Minecraft.getInstance().font;
-		boolean running = state == RunClock.State.RUNNING;
-		String text = running ? time(ticks) : exact(ticks);
-		// Its edges do not move with every second.
-		int width = font.width(text.replaceAll("\\d", "0")) + 2 * EDGE;
-		graphics.pose().translate(-width / 2f, -HEIGHT / 2f);
-		look.panel(graphics, width, HEIGHT, 0, running ? 0x8A6A40 : state == RunClock.State.FINISHED ? Toasts.GOLD : Toasts.RED);
-		int color = running ? look.ink : state == RunClock.State.FINISHED ? Toasts.gold(look) : Toasts.red(look);
-		graphics.text(font, text, EDGE, 4, color, look.shadow);
+		bottom = Math.max(0, y + face.height);
 	}
 
 	/** Hours only if there are any. */
@@ -113,7 +92,7 @@ final class RunDisplay {
 		return seconds < 3600 ? "%d:%02d".formatted(seconds / 60, seconds % 60) : "%d:%02d:%02d".formatted(seconds / 3600, seconds / 60 % 60, seconds % 60);
 	}
 
-	private static String exact(int ticks) {
+	static String exact(int ticks) {
 		return "%s.%02d".formatted(time(ticks), ticks % TICKS * 100 / TICKS);
 	}
 }

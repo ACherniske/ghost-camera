@@ -356,6 +356,10 @@ public class SettingsClientTests implements FabricClientGameTest {
 				.orElseThrow(() -> new AssertionError("expected: a widget " + text));
 	}
 
+	private boolean visible(String text) {
+		return context.computeOnClient(mc -> widget(mc, text).visible);
+	}
+
 	private boolean active(String text) {
 		return context.computeOnClient(mc -> widget(mc, text).active);
 	}
@@ -446,7 +450,7 @@ public class SettingsClientTests implements FabricClientGameTest {
 	private void oneStyleMakesItCustom() {
 		open();
 		tab("Style");
-		for (String name : List.of("Chests", "Popups:", "Run Timer", "Death Card", "Map Preview")) {
+		for (String name : List.of("Chests", "Popups:", "Death Card", "Map Preview")) {
 			click(name, 0.5);
 			for (int i = 0; i < 3; i++) {
 				context.waitTicks(2);
@@ -458,8 +462,24 @@ public class SettingsClientTests implements FabricClientGameTest {
 			click(name, 0.5);
 			check(texts().contains("Style: Parchment"), "all the same again, were " + texts());
 		}
-		click("Run Timer", 0.5);
-		check(settings().style(ClientSettings.Part.RUN_TIMER) == ClientSettings.Panel.INVENTORY && settings().style(ClientSettings.Part.POPUPS) == ClientSettings.Panel.PARCHMENT, "only the timer, was " + settings());
+		check(visible("Sign Wood"), "it is a sign");
+		for (var wood : ClientSettings.SignWood.values()) {
+			check(settings().timerWood() == wood, wood + ", was " + settings());
+			click("Sign Wood", 0.5);
+			context.waitTicks(2);
+			context.takeScreenshot("style-wood-" + wood.name().toLowerCase(Locale.ROOT));
+		}
+		for (var look : ClientSettings.TimerLook.values()) {
+			check(settings().timerLook() == look, look + ", was " + settings());
+			context.waitTicks(2);
+			context.takeScreenshot("style-timer-" + look.name().toLowerCase(Locale.ROOT));
+			check(visible("Sign Wood") == (look == ClientSettings.TimerLook.SIGN), "wood only of a sign, not of " + look);
+			click("Run Timer", 0.5);
+		}
+		check(visible("Sign Wood"), "a sign again");
+		check(texts().contains("Style: Parchment"), "the timer has its own, were " + texts());
+		click("Death Card", 0.5);
+		check(settings().style(ClientSettings.Part.DEATH_CARD) == ClientSettings.Panel.INVENTORY && settings().style(ClientSettings.Part.POPUPS) == ClientSettings.Panel.PARCHMENT, "only the card, was " + settings());
 		click("Style: Custom", 0.5);
 		check(settings().style().isPresent(), "all the same, was " + settings());
 	}

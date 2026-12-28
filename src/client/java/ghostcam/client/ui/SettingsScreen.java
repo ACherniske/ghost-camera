@@ -9,6 +9,8 @@ import ghostcam.core.camera.ClientSettings.Look;
 import ghostcam.core.camera.ClientSettings.Pace;
 import ghostcam.core.camera.ClientSettings.Panel;
 import ghostcam.core.camera.ClientSettings.Part;
+import ghostcam.core.camera.ClientSettings.SignWood;
+import ghostcam.core.camera.ClientSettings.TimerLook;
 import ghostcam.core.camera.ClientSettings.Toggle;
 import ghostcam.core.camera.ClientSettings.ZonesShown;
 import ghostcam.core.camera.Flight;
@@ -110,8 +112,10 @@ public class SettingsScreen extends Screen {
 	private final Map<Entry, AbstractWidget> shown = new LinkedHashMap<>();
 	private final Map<Part, CycleButton<Panel>> styles = new EnumMap<>(Part.class);
 	private @Nullable CycleButton<Optional<Panel>> style;
-	/** Whose example is there: the one the mouse was on last. */
-	private Part example = Part.CHESTS;
+	/** Whose example is there: the one the mouse was on last. Null is the timer. */
+	private @Nullable Part example = Part.CHESTS;
+	private @Nullable AbstractWidget timerLook;
+	private @Nullable AbstractWidget timerWood;
 	private EditBox search;
 	private StringWidget message;
 	private Button reset;
@@ -213,6 +217,8 @@ public class SettingsScreen extends Screen {
 		shown.clear();
 		styles.clear();
 		style = null;
+		timerLook = null;
+		timerWood = null;
 		message.setMessage(Component.empty());
 		if (searches()) {
 			showFound(search.getValue().strip().toLowerCase(Locale.ROOT));
@@ -237,8 +243,9 @@ public class SettingsScreen extends Screen {
 				add(entry, left + place / SHOT_ROWS * ((WIDTH + GAP) / 3), TOP + place % SHOT_ROWS * SHOT_ROW, (WIDTH + GAP) / 3 - 2, HEIGHT);
 				place++;
 			} else if (tab == Tab.STYLE) {
-				// The example is beside them.
-				add(entry, left, top + place++ * ROW, HALF, HEIGHT);
+				// The example is beside them, and the last one is below it.
+				boolean last = entry == entries.getLast();
+				add(entry, last ? left + HALF + GAP : left, top + (last ? place - 1 : place++) * ROW, HALF, HEIGHT);
 			} else {
 				add(entry, left + place % 2 * (HALF + GAP), top + place / 2 * ROW, HALF, HEIGHT);
 				place++;
@@ -299,11 +306,15 @@ public class SettingsScreen extends Screen {
 		}
 		// These have told what they do anew.
 		shown.forEach((entry, widget) -> {
-			if (entry.tab == Tab.STYLE) {
+			if (entry.tab == Tab.STYLE && !searches()) {
 				// A tip would lie over the example.
 				widget.setTooltip(entry.big ? Tooltip.create(tip(entry)) : null);
 			}
 		});
+		if (timerWood != null) {
+			// Whoever searches for it is told instead what it needs.
+			timerWood.visible = timerWood.active || searches();
+		}
 	}
 
 	private static String key(Toggle toggle) {
@@ -376,6 +387,11 @@ public class SettingsScreen extends Screen {
 				return button;
 			}, s -> s));
 		}
+		var timer = choice(Tab.STYLE, "style.run_timer", TimerLook.values(), named("ghostcam.timer_look."), ClientSettings::timerLook, ClientSettings::withTimerLook);
+		all.add(new Entry(timer.tab, timer.key, false, timer.needs, (x, y, width, height) -> timerLook = timer.maker.make(x, y, width, height), timer.reset));
+		var wood = choice(Tab.STYLE, "style.timer_wood", SignWood.values(), named("ghostcam.wood."), ClientSettings::timerWood, ClientSettings::withTimerWood);
+		var sign = new Need(KEY + "style.sign", s -> s.timerLook() == TimerLook.SIGN);
+		all.add(new Entry(wood.tab, wood.key, false, List.of(sign), (x, y, width, height) -> timerWood = wood.maker.make(x, y, width, height), wood.reset));
 
 		var zones = new Need(KEY + "show_zones", s -> s.markers().zones() != ZonesShown.OFF);
 		var cameras = new Need(KEY + "show_cameras", s -> s.on(Toggle.SHOW_CAMERAS));
@@ -506,7 +522,17 @@ public class SettingsScreen extends Screen {
 					example = part;
 				}
 			});
-			StyleExample.extract(graphics, example, now().style(example), left() + HALF + GAP, BELOW_BIG, HALF, Part.values().length * ROW - (ROW - HEIGHT));
+			if (timerLook != null && timerLook.isHovered() || timerWood != null && timerWood.visible && timerWood.isHovered()) {
+				example = null;
+			}
+			int x = left() + HALF + GAP;
+			int rows = Part.values().length + (timerWood != null && timerWood.visible ? 0 : 1);
+			int height = rows * ROW - (ROW - HEIGHT);
+			if (example == null) {
+				StyleExample.timer(graphics, now(), x, BELOW_BIG, HALF, height);
+			} else {
+				StyleExample.extract(graphics, example, now().style(example), x, BELOW_BIG, HALF, height);
+			}
 		}
 	}
 

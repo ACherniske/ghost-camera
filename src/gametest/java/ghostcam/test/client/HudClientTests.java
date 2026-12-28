@@ -17,6 +17,7 @@ import ghostcam.core.director.Shot;
 import ghostcam.core.geom.Box3i;
 import ghostcam.core.geom.Pos;
 import ghostcam.core.rules.ServerConfig;
+import ghostcam.core.run.RunClock;
 import ghostcam.core.zone.Area;
 import ghostcam.core.zone.ZoneEdit;
 import ghostcam.core.zone.ZoneEdits;
@@ -33,6 +34,7 @@ import java.io.UncheckedIOException;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Optional;
 import java.util.Random;
 import java.util.Set;
@@ -41,6 +43,7 @@ import java.util.function.Consumer;
 import java.util.function.Predicate;
 import java.util.function.UnaryOperator;
 import java.util.random.RandomGenerator;
+import java.util.stream.Stream;
 import javax.imageio.ImageIO;
 import net.fabricmc.fabric.api.client.gametest.v1.FabricClientGameTest;
 import net.fabricmc.fabric.api.client.gametest.v1.context.ClientGameTestContext;
@@ -172,6 +175,8 @@ public class HudClientTests implements FabricClientGameTest {
 			kit.test("noToastWithoutPlayerInfo", this::noToastWithoutPlayerInfo, this::reset);
 			kit.test("findIsToldOnce", this::findIsToldOnce, this::reset);
 			kit.test("runIsTimedFromRoomToRoom", this::runIsTimedFromRoomToRoom, this::resetRooms);
+			kit.test("timerHasManyLooks", this::timerHasManyLooks, this::resetRooms);
+			kit.test("signIsOfAnyWood", this::signIsOfAnyWood, this::resetRooms);
 			kit.test("deathEndsTheRun", this::deathEndsTheRun, this::resetRooms);
 			kit.test("runTimerIsUnderBossBarsAndCanBeOff", this::runTimerIsUnderBossBarsAndCanBeOff, this::resetRooms);
 			kit.test("pickupsAreCounted", this::pickupsAreCounted, this::reset);
@@ -654,6 +659,52 @@ public class HudClientTests implements FabricClientGameTest {
 		context.takeScreenshot("info-run-finished");
 		context.waitTicks(220);
 		check(!says(CLOCK + ".*"), "gone after a while, were " + allTexts());
+	}
+
+	private void timerHasManyLooks() {
+		rooms();
+		followAlice();
+		var marks = Map.of(ClientSettings.TimerLook.SIGN, "textures/block/warped_planks.png", ClientSettings.TimerLook.CLOCK, "textures/item/clock_", ClientSettings.TimerLook.SCULK, "textures/block/sculk.png");
+		for (var look : ClientSettings.TimerLook.values()) {
+			String name = look.name().toLowerCase(Locale.ROOT);
+			context.runOnClient(mc -> SettingsFile.get().set(SettingsFile.get().settings().withTimerLook(look)));
+			goes(5);
+			context.waitTicks(8);
+			context.takeScreenshot("timer-" + name + "-begins");
+			context.waitTicks(37);
+			// Every digit of the counter is by itself.
+			boolean counter = look == ClientSettings.TimerLook.COUNTER;
+			check(says(counter ? "2" : "0:02") && says(CLOCK) != counter, name + " runs, were " + allTexts());
+			check(marks.entrySet().stream().allMatch(m -> marked(m.getValue()) == (m.getKey() == look)), name + " looks like itself");
+			context.takeScreenshot("timer-" + name);
+			goes(0);
+			waitUntil(mc -> FrameProbe.allTexts.stream().anyMatch(t -> t.matches(counter ? "\\." : CLOCK + "\\.\\d\\d")), "the result of " + name);
+			context.waitTicks(14);
+			context.takeScreenshot("timer-" + name + "-finished");
+			// Whoever is back sooner goes on with the same run.
+			context.waitTicks(RunClock.SHOWN);
+		}
+	}
+
+	private void signIsOfAnyWood() {
+		rooms();
+		followAlice();
+		goes(5);
+		// Until it hangs still.
+		context.waitTicks(80);
+		for (var wood : ClientSettings.SignWood.values()) {
+			String name = wood.name().toLowerCase(Locale.ROOT);
+			context.runOnClient(mc -> SettingsFile.get().set(SettingsFile.get().settings().withTimerWood(wood)));
+			context.waitTicks(3);
+			// A name that Minecraft does not know would be a black and pink board.
+			check(context.computeOnClient(mc -> mc.getResourceManager().getResource(Identifier.withDefaultNamespace("textures/block/" + name + "_planks.png")).isPresent()), "there is " + name);
+			check(marked("textures/block/" + name + "_planks.png"), "a sign of " + name);
+			context.takeScreenshot("wood-" + name);
+		}
+	}
+
+	private boolean marked(String picture) {
+		return context.computeOnClient(mc -> Stream.concat(FrameProbe.sprites.stream(), FrameProbe.textures.stream()).anyMatch(p -> p.startsWith(picture)));
 	}
 
 	private void deathEndsTheRun() {
