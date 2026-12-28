@@ -54,6 +54,10 @@ public final class FrameProbe {
 	public static final Map<String, Double> textAt = new LinkedHashMap<>();
 	/** The names of all sprites of the last frame. */
 	public static final Set<String> sprites = new LinkedHashSet<>();
+	/** Where the last of each kind was, from 0 at the left of the window to 1 at the right. Never emptied. */
+	public static final Map<String, Double> spriteAt = new LinkedHashMap<>();
+	/** The names of all whole textures of the last frame. */
+	public static final Set<String> textures = new LinkedHashSet<>();
 	/** Where the last map began, in pixels of the screen's scale. */
 	public static float mapX;
 	public static float mapY;

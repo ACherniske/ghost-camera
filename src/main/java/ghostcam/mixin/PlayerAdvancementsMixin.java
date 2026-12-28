@@ -2,7 +2,6 @@ package ghostcam.mixin;
 
 import ghostcam.server.GhostSessions;
 import net.minecraft.advancements.AdvancementHolder;
-import net.minecraft.network.chat.Component;
 import net.minecraft.server.PlayerAdvancements;
 import net.minecraft.server.level.ServerPlayer;
 import org.spongepowered.asm.mixin.Mixin;
@@ -20,6 +19,6 @@ abstract class PlayerAdvancementsMixin {
 	@Inject(method = "award", at = @At(value = "INVOKE", target = "Lnet/minecraft/advancements/AdvancementRewards;grant(Lnet/minecraft/server/level/ServerPlayer;)V"))
 	private void ghostcam$tellViewers(AdvancementHolder holder, String criterion, CallbackInfoReturnable<Boolean> cir) {
 		holder.value().display().filter(display -> display.announceToChat())
-				.ifPresent(display -> GhostSessions.running(player.level().getServer()).ifPresent(s -> s.news(player, Component.translatable("ghostcam.info.advanced", player.getDisplayName(), display.title()))));
+				.ifPresent(display -> GhostSessions.running(player.level().getServer()).ifPresent(s -> s.advanced(player, display)));
 	}
 }

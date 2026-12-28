@@ -66,6 +66,28 @@ final class ContainerPanel {
 		new ContainerPanel(graphics, open, PanelLook.valueOf(panel.name())).extract(left, in);
 	}
 
+	/** How much of the picture's width it takes from its side when it is all there. */
+	static double reach(GuiGraphicsExtractor graphics, OpenContainer open, ClientSettings.Panel panel) {
+		return new ContainerPanel(graphics, open, PanelLook.valueOf(panel.name())).measure().reach();
+	}
+
+	private record Size(PanelLayout layout, int width, int height, int border, int noteTop, float scale) {
+		private double reach() {
+			return (width + border) * scale + MARGIN;
+		}
+	}
+
+	private Size measure() {
+		boolean book = book();
+		var layout = PanelLayout.of(kind(), open.items().size(), look.roomy, graphics.guiHeight() - 2 * (look.border + MARGIN));
+		int width = book ? PanelLook.BOOK_WIDTH : Math.max(layout.width(), Math.max(font.width(open.title()), font.width(cost())) + 2 * TITLE_X);
+		int height = book ? PanelLook.BOOK_HEIGHT : layout.height();
+		int border = book ? 0 : look.border;
+		int noteTop = height + border + NOTE_GAP + look.border;
+		// The same with a note and without, or it would change as the mouse moves.
+		return new Size(layout, width, height, border, noteTop, scale(width + 2 * border, book ? 0 : border + noteTop + NOTE_ROOM + look.border));
+	}
+
 	private String kind() {
 		return open.kind().map(Identifier::toString).orElse("");
 	}
@@ -76,13 +98,13 @@ final class ContainerPanel {
 
 	private void extract(boolean left, double in) {
 		boolean book = book();
-		var layout = PanelLayout.of(kind(), open.items().size(), look.roomy, graphics.guiHeight() - 2 * (look.border + MARGIN));
-		int width = book ? PanelLook.BOOK_WIDTH : Math.max(layout.width(), Math.max(font.width(open.title()), font.width(cost())) + 2 * TITLE_X);
-		int height = book ? PanelLook.BOOK_HEIGHT : layout.height();
-		int border = book ? 0 : look.border;
-		int noteTop = height + border + NOTE_GAP + look.border;
-		// The same with a note and without, or it would change as the mouse moves.
-		float scale = scale(width + 2 * border, book ? 0 : border + noteTop + NOTE_ROOM + look.border);
+		var size = measure();
+		var layout = size.layout;
+		int width = size.width;
+		int height = size.height;
+		int border = size.border;
+		int noteTop = size.noteTop;
+		float scale = size.scale;
 		var note = note();
 		int most = (int) ((graphics.guiHeight() - 2 * MARGIN) / scale) - border - noteTop - look.border;
 		double top = (graphics.guiHeight() - height * scale) / 2;
@@ -91,7 +113,7 @@ final class ContainerPanel {
 		top -= lift(Math.clamp(over, 0, Math.max(0, top - border * scale - MARGIN)));
 		var pose = graphics.pose();
 		pose.pushMatrix();
-		double shown = ((width + border) * scale + MARGIN) * in;
+		double shown = size.reach() * in;
 		pose.translate((float) Math.round(left ? shown - width * scale : graphics.guiWidth() - shown), Math.round(top));
 		pose.scale(scale);
 		if (book) {

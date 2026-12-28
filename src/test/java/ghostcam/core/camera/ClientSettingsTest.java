@@ -13,7 +13,7 @@ import org.junit.jupiter.api.io.TempDir;
 
 class ClientSettingsTest {
 	private static final ClientSettings OTHER = new ClientSettings(25, true, 3, 8, 0.5, false, 0.5, false, true, ClientSettings.Look.NOIR, 0.2, true, ClientSettings.Panel.SIMPLE,
-			new ClientSettings.Info(false, false, false, false, false, false, true, false, ClientSettings.HeldMap.LOWER_LEFT));
+			new ClientSettings.Info(false, false, false, false, false, false, false, true, false, ClientSettings.HeldMap.LOWER_LEFT));
 
 	@TempDir
 	private Path folder;
@@ -106,7 +106,7 @@ class ClientSettingsTest {
 
 	@Test
 	void opponentIsOffUntilWanted() {
-		assertEquals(new ClientSettings.Info(true, true, true, true, true, true, false, true, ClientSettings.HeldMap.OFF), ClientSettings.DEFAULTS.info());
+		assertEquals(new ClientSettings.Info(true, true, true, true, true, true, true, false, true, ClientSettings.HeldMap.OFF), ClientSettings.DEFAULTS.info());
 	}
 
 	@Test

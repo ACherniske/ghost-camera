@@ -53,43 +53,47 @@ public record ClientSettings(double startSpeed, boolean glide, double glideSecon
 	 * @param opponent the health of what they fight
 	 * @param clicks the sounds that their own screen makes
 	 */
-	public record Info(boolean hearts, boolean effects, boolean airAndHunger, boolean moments, boolean pickups, boolean deathCard, boolean opponent, boolean clicks, HeldMap heldMap) {
-		public static final Info DEFAULTS = new Info(true, true, true, true, true, true, false, true, HeldMap.OFF);
+	public record Info(boolean hearts, boolean effects, boolean airAndHunger, boolean moments, boolean pickups, boolean advancements, boolean deathCard, boolean opponent, boolean clicks, HeldMap heldMap) {
+		public static final Info DEFAULTS = new Info(true, true, true, true, true, true, true, false, true, HeldMap.OFF);
 
 		public Info withHearts(boolean hearts) {
-			return new Info(hearts, effects, airAndHunger, moments, pickups, deathCard, opponent, clicks, heldMap);
+			return new Info(hearts, effects, airAndHunger, moments, pickups, advancements, deathCard, opponent, clicks, heldMap);
 		}
 
 		public Info withEffects(boolean effects) {
-			return new Info(hearts, effects, airAndHunger, moments, pickups, deathCard, opponent, clicks, heldMap);
+			return new Info(hearts, effects, airAndHunger, moments, pickups, advancements, deathCard, opponent, clicks, heldMap);
 		}
 
 		public Info withAirAndHunger(boolean airAndHunger) {
-			return new Info(hearts, effects, airAndHunger, moments, pickups, deathCard, opponent, clicks, heldMap);
+			return new Info(hearts, effects, airAndHunger, moments, pickups, advancements, deathCard, opponent, clicks, heldMap);
 		}
 
 		public Info withMoments(boolean moments) {
-			return new Info(hearts, effects, airAndHunger, moments, pickups, deathCard, opponent, clicks, heldMap);
+			return new Info(hearts, effects, airAndHunger, moments, pickups, advancements, deathCard, opponent, clicks, heldMap);
 		}
 
 		public Info withPickups(boolean pickups) {
-			return new Info(hearts, effects, airAndHunger, moments, pickups, deathCard, opponent, clicks, heldMap);
+			return new Info(hearts, effects, airAndHunger, moments, pickups, advancements, deathCard, opponent, clicks, heldMap);
+		}
+
+		public Info withAdvancements(boolean advancements) {
+			return new Info(hearts, effects, airAndHunger, moments, pickups, advancements, deathCard, opponent, clicks, heldMap);
 		}
 
 		public Info withDeathCard(boolean deathCard) {
-			return new Info(hearts, effects, airAndHunger, moments, pickups, deathCard, opponent, clicks, heldMap);
+			return new Info(hearts, effects, airAndHunger, moments, pickups, advancements, deathCard, opponent, clicks, heldMap);
 		}
 
 		public Info withOpponent(boolean opponent) {
-			return new Info(hearts, effects, airAndHunger, moments, pickups, deathCard, opponent, clicks, heldMap);
+			return new Info(hearts, effects, airAndHunger, moments, pickups, advancements, deathCard, opponent, clicks, heldMap);
 		}
 
 		public Info withClicks(boolean clicks) {
-			return new Info(hearts, effects, airAndHunger, moments, pickups, deathCard, opponent, clicks, heldMap);
+			return new Info(hearts, effects, airAndHunger, moments, pickups, advancements, deathCard, opponent, clicks, heldMap);
 		}
 
 		public Info withHeldMap(HeldMap heldMap) {
-			return new Info(hearts, effects, airAndHunger, moments, pickups, deathCard, opponent, clicks, heldMap);
+			return new Info(hearts, effects, airAndHunger, moments, pickups, advancements, deathCard, opponent, clicks, heldMap);
 		}
 	}
 
@@ -211,6 +215,7 @@ public record ClientSettings(double startSpeed, boolean glide, double glideSecon
 						bool(o, "airAndHunger", Info.DEFAULTS.airAndHunger),
 						bool(o, "moments", Info.DEFAULTS.moments),
 						bool(o, "pickups", Info.DEFAULTS.pickups),
+						bool(o, "advancements", Info.DEFAULTS.advancements),
 						bool(o, "deathCard", Info.DEFAULTS.deathCard),
 						bool(o, "opponent", Info.DEFAULTS.opponent),
 						bool(o, "clicks", Info.DEFAULTS.clicks),
@@ -269,6 +274,7 @@ public record ClientSettings(double startSpeed, boolean glide, double glideSecon
 		o.addProperty("airAndHunger", info.airAndHunger);
 		o.addProperty("moments", info.moments);
 		o.addProperty("pickups", info.pickups);
+		o.addProperty("advancements", info.advancements);
 		o.addProperty("deathCard", info.deathCard);
 		o.addProperty("opponent", info.opponent);
 		o.addProperty("clicks", info.clicks);

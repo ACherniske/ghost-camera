@@ -111,10 +111,11 @@ public class SettingsScreen extends Screen {
 		toggle("air_and_hunger", left, 2, info.airAndHunger(), ClientSettings.Info::withAirAndHunger);
 		toggle("moments", right, 2, info.moments(), ClientSettings.Info::withMoments);
 		toggle("pickups", left, 3, info.pickups(), ClientSettings.Info::withPickups);
-		toggle("death_card", right, 3, info.deathCard(), ClientSettings.Info::withDeathCard);
-		toggle("opponent", left, 4, info.opponent(), ClientSettings.Info::withOpponent);
+		toggle("advancements", right, 3, info.advancements(), ClientSettings.Info::withAdvancements);
+		toggle("death_card", left, 4, info.deathCard(), ClientSettings.Info::withDeathCard);
+		toggle("opponent", right, 4, info.opponent(), ClientSettings.Info::withOpponent);
 		toggle("clicks", left, 5, info.clicks(), ClientSettings.Info::withClicks);
-		addRenderableWidget(CycleButton.builder(SettingsScreen::name, info.heldMap()).withValues(ClientSettings.HeldMap.values()).create(right, TOP + 4 * ROW, COLUMN, HEIGHT,
+		addRenderableWidget(CycleButton.builder(SettingsScreen::name, info.heldMap()).withValues(ClientSettings.HeldMap.values()).create(right, TOP + 5 * ROW, COLUMN, HEIGHT,
 				Component.translatable("ghostcam.settings.held_map"), (button, place) -> changeInfo(i -> i.withHeldMap(place))));
 		addRenderableWidget(Button.builder(CommonComponents.GUI_DONE, b -> onClose()).bounds((width - WIDTH) / 2, TOP + 6 * ROW + 8, WIDTH, HEIGHT).build());
 	}

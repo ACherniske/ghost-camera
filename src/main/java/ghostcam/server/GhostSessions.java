@@ -16,6 +16,7 @@ import ghostcam.core.zone.Zone;
 import ghostcam.mixin.ChunkMapAccess;
 import ghostcam.net.BodyDamagedPayload;
 import ghostcam.net.CameraUpdatePayload;
+import ghostcam.net.TargetAdvancementPayload;
 import ghostcam.net.TargetDeathPayload;
 import ghostcam.net.TargetNewsPayload;
 import ghostcam.net.TargetViewPayload;
@@ -38,6 +39,7 @@ import java.util.UUID;
 import java.util.function.Consumer;
 import java.util.function.Supplier;
 import java.util.stream.IntStream;
+import net.minecraft.advancements.DisplayInfo;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
 import net.minecraft.network.protocol.game.ClientboundSetChunkCacheCenterPacket;
@@ -291,6 +293,11 @@ public final class GhostSessions {
 	/** Tells everybody who follows this player. */
 	public void news(ServerPlayer about, Component text) {
 		tell(about, new TargetNewsPayload(text));
+	}
+
+	/** Tells everybody who follows this player of an advancement. */
+	public void advanced(ServerPlayer about, DisplayInfo display) {
+		tell(about, new TargetAdvancementPayload(display));
 	}
 
 	/** Tells everybody who follows this player how it ended. Before their things are dropped. */

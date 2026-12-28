@@ -17,7 +17,6 @@ import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.ItemStack;
-import net.minecraft.world.item.Items;
 import org.jspecify.annotations.Nullable;
 
 /** What happens to the followed player and is soon over: a find, a tool that breaks, a totem, a fight, the end. */
@@ -64,6 +63,7 @@ public final class Moments {
 	private int fightIn;
 	private @Nullable TargetDeathPayload death;
 	private int deathTicks;
+	private final TotemShow totem = new TotemShow();
 
 	Moments() {
 	}
@@ -106,12 +106,7 @@ public final class Moments {
 			return;
 		}
 		if (event == EntityEvent.PROTECTED_FROM_DEATH) {
-			var totem = new ItemStack(Items.TOTEM_OF_UNDYING);
-			PlayerInfo.get().say(Component.translatable("ghostcam.info.saved", who.getDisplayName()), totem);
-			var body = Minecraft.getInstance().player;
-			if (PlayerInfo.own(who) && body != null) {
-				body.displayItemActivation(totem);
-			}
+			totem.start();
 			return;
 		}
 		EquipmentSlot slot = switch (event) {
@@ -161,7 +156,9 @@ public final class Moments {
 			worn.clear();
 			opponent = null;
 			fightIn = fightTicks = 0;
+			totem.stop();
 		}
+		totem.tick();
 		player = now;
 		if (now == null) {
 			return;
@@ -219,6 +216,7 @@ public final class Moments {
 			if (fightIn > 0 && opponent != null) {
 				fight(graphics, opponent, PlayerInfo.own(player));
 			}
+			totem.extract(graphics, player, partialTick);
 		}
 		if (death != null && deathTicks > CARD_AFTER) {
 			double at = deathTicks - CARD_AFTER + partialTick;

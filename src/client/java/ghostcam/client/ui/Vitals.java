@@ -36,9 +36,8 @@ final class Vitals {
 	private static final int HUNGRY = 6;
 	/** More hearts than this are shown as one and a number, or they would cover the picture. */
 	private static final int MOST_HEARTS = 20;
-	/** Ten hearts, and an effect with its time. */
-	private static final int ROW_WIDTH = 81;
-	private static final int EFFECT_WIDTH = 40;
+	/** Ten hearts; an effect with its time is less. */
+	static final int ROW_WIDTH = 81;
 	private static final int WHITE = 0xFFFFFF;
 
 	private static final class Shown {
@@ -123,23 +122,19 @@ final class Vitals {
 		return heartsIn + foodIn + airIn == 0 && effects.isEmpty();
 	}
 
-	/** In pixels, with all that is there now. */
-	int width() {
-		return heartsIn + foodIn + airIn > 0 ? ROW_WIDTH : EFFECT_WIDTH;
-	}
-
-	/** From the top down, beside the player. */
-	void extract(GuiGraphicsExtractor graphics, Player player, int x, int top) {
+	/** From the top down, beside the player: from {@code edge} to the right, or to the left. */
+	void extract(GuiGraphicsExtractor graphics, Player player, int edge, int top, boolean right, double alpha) {
+		int x = right ? edge : edge - ROW_WIDTH;
 		double y = top;
 		if (heartsIn > 0) {
-			y += (3 + 10 * hearts(graphics, player, x, top, 1, part(heartsIn))) * part(heartsIn);
+			y += (3 + 10 * hearts(graphics, player, x, top, 1, part(heartsIn) * alpha)) * part(heartsIn);
 		}
 		if (foodIn > 0) {
-			food(graphics, x, (int) y, 1, part(foodIn));
+			food(graphics, x, (int) y, 1, part(foodIn) * alpha);
 			y += 12 * part(foodIn);
 		}
 		if (airIn > 0) {
-			air(graphics, player, x, (int) y, 1, part(airIn));
+			air(graphics, player, x, (int) y, 1, part(airIn) * alpha);
 			y += 12 * part(airIn);
 		}
 		if (info == null) {
@@ -154,9 +149,10 @@ final class Vitals {
 			// Small as long as there is no more to say than that it lasts.
 			double clock = part(shown.clock);
 			int size = 9 + (int) Math.round(3 * clock);
-			graphics.blitSprite(RenderPipelines.GUI_TEXTURED, Hud.getMobEffectSprite(effect.getEffect()), x, (int) y, size, size, white(0.75 + 0.25 * clock));
-			if (clock > 0) {
-				graphics.text(font, time(effect.getDuration()), x + 15, (int) y + 2, white(clock));
+			graphics.blitSprite(RenderPipelines.GUI_TEXTURED, Hud.getMobEffectSprite(effect.getEffect()), right ? edge : edge - size, (int) y, size, size, white((0.75 + 0.25 * clock) * alpha));
+			if (clock * alpha > 0.05) {
+				String time = time(effect.getDuration());
+				graphics.text(font, time, right ? edge + 15 : edge - 15 - font.width(time), (int) y + 2, white(clock * alpha));
 			}
 			y += size + 2;
 		}

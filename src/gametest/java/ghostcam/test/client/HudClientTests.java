@@ -9,6 +9,7 @@ import ghostcam.client.camera.Keys;
 import ghostcam.client.camera.SettingsFile;
 import ghostcam.client.director.AutoDirector;
 import ghostcam.client.ui.CameraHud;
+import ghostcam.client.ui.PlayerInfo;
 import ghostcam.client.view.GhostView;
 import ghostcam.core.camera.CameraPose;
 import ghostcam.core.camera.ClientSettings;
@@ -51,6 +52,7 @@ import net.minecraft.network.Connection;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.protocol.PacketFlow;
 import net.minecraft.network.protocol.game.ServerboundPlayerLoadedPacket;
+import net.minecraft.resources.Identifier;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerPlayer;
@@ -155,19 +157,13 @@ public class HudClientTests implements FabricClientGameTest {
 			kit.test("effectsAreNotUnderThePanel", this::effectsAreNotUnderThePanel, this::reset);
 			kit.test("effectsAreCalm", this::effectsAreCalm, this::reset);
 			kit.test("airAndHungerOnlyInNeed", this::airAndHungerOnlyInNeed, this::reset);
-			kit.test("totemsAndToolsAreTold", this::totemsAndToolsAreTold, this::reset);
+			kit.test("barsKeepTheirSide", this::barsKeepTheirSide, this::reset);
+			kit.test("totemHasItsShow", this::totemHasItsShow, this::reset);
+			kit.test("advancementIsAToast", this::advancementIsAToast, this::reset);
+			kit.test("toolsAreTold", this::toolsAreTold, this::reset);
 			kit.test("pickupsAreCounted", this::pickupsAreCounted, this::reset);
 			kit.test("deathHasACard", this::deathHasACard, this::reset);
-			kit.test("huntersShotStillTellsOfThePrey", this::huntersShotStillTellsOfThePrey, () -> {
-				context.runOnClient(mc -> {
-					if (AutoDirector.get().on()) {
-						AutoDirector.get().toggle();
-					}
-					AutoDirector.get().setRandomForTest(new Random(1));
-					AutoDirector.get().setStillComesForTest(false);
-				});
-				reset();
-			});
+			kit.test("huntersShotStillTellsOfThePrey", this::huntersShotStillTellsOfThePrey, this::resetDirector);
 			kit.test("opponentIsShownIfWanted", this::opponentIsShownIfWanted, this::reset);
 			kit.test("clicksOfTheScreenAreHeard", this::clicksOfTheScreenAreHeard, this::reset);
 			kit.test("openChestIsShown", this::openChestIsShown, this::reset);
@@ -357,12 +353,12 @@ public class HudClientTests implements FabricClientGameTest {
 		followAlice();
 		command("effect give alice speed 90 0");
 		context.waitTicks(20);
-		check(effectAt() > 0.5, "at her right, was " + effectAt());
+		double before = effectAt();
 		wears(p -> p.openMenu(new SimpleMenuProvider((id, inventory, q) -> ChestMenu.threeRows(id, inventory), Component.literal("Loot"))));
 		waitUntil(mc -> FrameProbe.allTexts.contains("Loot"), "the chest");
 		context.waitTicks(12);
 		context.takeScreenshot("info-effects-chest");
-		check(effectAt() < 0.5, "at her left, as the chest is at the right, was " + effectAt());
+		check(effectAt() < 0.5 && Math.abs(effectAt() - before) < 0.02, "at her left, as the chest is at the right, was " + effectAt() + ", before " + before);
 	}
 
 	private void openChestIsShown() {
@@ -441,12 +437,100 @@ public class HudClientTests implements FabricClientGameTest {
 		check(!drawn("hud/food_empty"), "turned off");
 	}
 
-	private void totemsAndToolsAreTold() {
+	/** An open chest must not send them from one side of her to the other and back. */
+	private void barsKeepTheirSide() {
 		followAlice();
+		wears(p -> p.getFoodData().setFoodLevel(5));
+		context.waitTicks(15);
+		check(drawn("hud/food_empty"), "hungry");
+		double at = foodAt();
+		for (int i = 0; i < 2; i++) {
+			wears(p -> p.openMenu(new SimpleMenuProvider((id, inventory, q) -> ChestMenu.threeRows(id, inventory), Component.literal("Loot"))));
+			waitUntil(mc -> FrameProbe.allTexts.contains("Loot"), "the chest");
+			foodStays(at, "with the chest open");
+			context.takeScreenshot("info-hunger-chest");
+			wears(ServerPlayer::closeContainer);
+			foodStays(at, "with the chest closed");
+		}
+		context.runOnClient(mc -> PlayerInfo.get().cut());
+		foodStays(at, "after a cut");
+	}
+
+	private double foodAt() {
+		return context.computeOnClient(mc -> FrameProbe.spriteAt.get("hud/food_empty"));
+	}
+
+	private void foodStays(double at, String when) {
+		for (int i = 0; i < 16; i++) {
+			context.waitTick();
+			check(drawn("hud/food_empty") && Math.abs(foodAt() - at) < 0.02, "still at " + at + " " + when + ", was " + foodAt());
+		}
+	}
+
+	private boolean totemDrawn() {
+		return context.computeOnClient(mc -> FrameProbe.textures.contains("textures/item/totem_of_undying.png"));
+	}
+
+	/** Seen from outside and through her eyes. */
+	private void totemHasItsShow() {
+		followAlice();
+		for (String view : List.of("outside", "eyes")) {
+			wears(p -> p.level().broadcastEntityEvent(p, EntityEvent.PROTECTED_FROM_DEATH));
+			waitUntil(mc -> FrameProbe.textures.contains("textures/item/totem_of_undying.png"), "the totem from " + view);
+			check(allTexts().stream().noneMatch(t -> t.contains("totem")), "no words, were " + allTexts());
+			for (int i = 0; i < 8; i++) {
+				context.takeScreenshot("info-totem-" + view + "-" + i);
+				context.waitTicks(6);
+			}
+			context.waitTicks(20);
+			check(!totemDrawn(), "over");
+			context.runOnClient(mc -> {
+				while (CameraRig.get().mode() != FollowMode.FIRST_PERSON) {
+					CameraRig.get().nextMode();
+				}
+			});
+			context.waitTicks(5);
+		}
+		info(i -> i.withMoments(false));
 		wears(p -> p.level().broadcastEntityEvent(p, EntityEvent.PROTECTED_FROM_DEATH));
-		waitUntil(mc -> FrameProbe.allTexts.contains("alice was saved by a totem"), "the totem");
 		context.waitTicks(8);
-		context.takeScreenshot("info-totem");
+		check(!totemDrawn(), "turned off");
+	}
+
+	private void advancementIsAToast() {
+		followAlice();
+		for (var panel : ClientSettings.Panel.values()) {
+			context.runOnClient(mc -> {
+				SettingsFile.get().set(SettingsFile.get().settings().withPanel(panel));
+				FrameProbe.sounds.clear();
+			});
+			advance("story/mine_stone");
+			advance("nether/all_effects");
+			waitUntil(mc -> FrameProbe.allTexts.contains("Stone Age") && FrameProbe.allTexts.contains("How Did We Get Here?"), "both, were " + allTexts());
+			check(allTexts().contains("Advancement Made!") && allTexts().contains("Challenge Complete!"), "what they are, were " + allTexts());
+			check(allTexts().stream().noneMatch(t -> t.startsWith("alice: ")), "no caption, were " + allTexts());
+			context.waitTicks(10);
+			context.takeScreenshot("info-toast-" + panel.name().toLowerCase(java.util.Locale.ROOT));
+			check(context.computeOnClient(mc -> FrameProbe.sounds.contains("ui.toast.challenge_complete")), "it is heard");
+			context.waitTicks(110);
+			check(!allTexts().contains("Stone Age"), "gone after a while, were " + allTexts());
+		}
+	}
+
+	private void advance(String name) {
+		wears(p -> {
+			var advancement = p.level().getServer().getAdvancements().get(Identifier.withDefaultNamespace(name));
+			for (String criterion : advancement.value().criteria().keySet()) {
+				p.getAdvancements().revoke(advancement, criterion);
+			}
+			for (String criterion : advancement.value().criteria().keySet()) {
+				p.getAdvancements().award(advancement, criterion);
+			}
+		});
+	}
+
+	private void toolsAreTold() {
+		followAlice();
 		tool(1000);
 		context.waitTicks(10);
 		tool(1500);
@@ -455,11 +539,6 @@ public class HudClientTests implements FabricClientGameTest {
 		context.takeScreenshot("info-tool");
 		wears(p -> p.level().broadcastEntityEvent(p, EntityEvent.MAINHAND_BREAK));
 		waitUntil(mc -> FrameProbe.allTexts.contains("alice's Diamond Pickaxe broke"), "the end of it, was " + allTexts());
-		context.waitTicks(70);
-		info(i -> i.withMoments(false));
-		wears(p -> p.level().broadcastEntityEvent(p, EntityEvent.PROTECTED_FROM_DEATH));
-		context.waitTicks(8);
-		check(!allTexts().contains("alice was saved by a totem"), "turned off");
 	}
 
 	private void tool(int damage) {
@@ -553,6 +632,17 @@ public class HudClientTests implements FabricClientGameTest {
 		waitUntil(mc -> FrameProbe.allTexts.stream().anyMatch(t -> t.startsWith("Survived")), "her end, were " + allTexts());
 		context.waitTicks(10);
 		context.takeScreenshot("info-death-hunter");
+	}
+
+	private void resetDirector() {
+		context.runOnClient(mc -> {
+			if (AutoDirector.get().on()) {
+				AutoDirector.get().toggle();
+			}
+			AutoDirector.get().setRandomForTest(new Random(1));
+			AutoDirector.get().setStillComesForTest(false);
+		});
+		reset();
 	}
 
 	private boolean hunters() {
@@ -1082,10 +1172,10 @@ public class HudClientTests implements FabricClientGameTest {
 		context.waitTicks(10);
 		check(allTexts().equals(List.of("Chase: alice", "Zone: arena")), "nothing about dirt, was " + allTexts());
 		give(new ItemStack(Items.COBBLESTONE));
-		waitUntil(mc -> FrameProbe.allTexts.contains("alice: Stone Age"), "the advancement");
+		waitUntil(mc -> FrameProbe.allTexts.contains("Stone Age"), "the advancement");
 		give(new ItemStack(Items.ENCHANTED_GOLDEN_APPLE));
 		waitUntil(mc -> FrameProbe.allTexts.contains("alice found Enchanted Golden Apple"), "the find");
-		context.waitTicks(70);
+		context.waitTicks(120);
 		check(allTexts().equals(List.of("Chase: alice", "Zone: arena")), "gone after a while, was " + allTexts());
 		world.getServer().runOnServer(s -> GhostSessions.running(s).orElseThrow().news(s.getPlayerList().getPlayerByName("alice"), Component.translatable("ghostcam.info.defeated", "alice", "Ravager")));
 		waitUntil(mc -> FrameProbe.allTexts.contains("alice defeated Ravager"), "the kill");

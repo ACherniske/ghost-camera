@@ -42,5 +42,12 @@ abstract class GuiTextProbeMixin {
 	@Inject(method = "blitSprite(Lcom/mojang/renderpearl/api/pipeline/RenderPipeline;Lnet/minecraft/resources/Identifier;IIIII)V", at = @At("HEAD"))
 	private void readSprite(RenderPipeline pipeline, Identifier sprite, int x, int y, int width, int height, int color, CallbackInfo ci) {
 		FrameProbe.sprites.add(sprite.getPath());
+		var graphics = (GuiGraphicsExtractor) (Object) this;
+		FrameProbe.spriteAt.put(sprite.getPath(), (double) (graphics.pose().m20() + graphics.pose().m00() * x) / graphics.guiWidth());
+	}
+
+	@Inject(method = "innerBlit(Lcom/mojang/renderpearl/api/pipeline/RenderPipeline;Lnet/minecraft/resources/Identifier;IIIIFFFFI)V", at = @At("HEAD"))
+	private void readTexture(RenderPipeline pipeline, Identifier texture, int left, int right, int top, int bottom, float u0, float u1, float v0, float v1, int color, CallbackInfo ci) {
+		FrameProbe.textures.add(texture.getPath());
 	}
 }

@@ -8,9 +8,11 @@ import ghostcam.client.target.TargetHands;
 import ghostcam.client.target.Targets;
 import ghostcam.core.camera.ClientSettings;
 import ghostcam.core.camera.FollowMode;
+import ghostcam.core.camera.KeptSide;
 import ghostcam.core.camera.Projection;
 import ghostcam.core.director.Alarm;
 import ghostcam.core.geom.Pos;
+import ghostcam.net.TargetAdvancementPayload;
 import ghostcam.net.TargetDeathPayload;
 import ghostcam.net.TargetInfoPayload;
 import ghostcam.net.TargetNewsPayload;
@@ -70,11 +72,14 @@ public final class PlayerInfo {
 	private float health;
 	private final Vitals vitals = new Vitals();
 	private final Moments moments = new Moments();
+	private final Toasts toasts = new Toasts();
 	/** The last open container, kept while it slides out. */
 	private TargetInfoPayload.@Nullable OpenContainer container;
 	private int containerIn;
 	/** Whether it is at the left, for as long as it is open and the shot lasts; null until it is drawn. */
 	private @Nullable Boolean containerLeft;
+	/** Of the hearts and what is below them. */
+	private final KeptSide side = new KeptSide();
 	private int mapIn;
 	private ClientSettings.HeldMap mapPlace = ClientSettings.HeldMap.UPPER_LEFT;
 	/** Where the texts of the camera end. */
@@ -102,6 +107,7 @@ public final class PlayerInfo {
 	public static void register() {
 		ClientPlayNetworking.registerGlobalReceiver(TargetInfoPayload.TYPE, (payload, context) -> INSTANCE.receive(payload));
 		ClientPlayNetworking.registerGlobalReceiver(TargetNewsPayload.TYPE, (payload, context) -> INSTANCE.say(payload.text()));
+		ClientPlayNetworking.registerGlobalReceiver(TargetAdvancementPayload.TYPE, (payload, context) -> INSTANCE.toasts.add(payload.display()));
 		ClientPlayNetworking.registerGlobalReceiver(TargetDeathPayload.TYPE, (payload, context) -> INSTANCE.moments.died(payload));
 	}
 
@@ -131,6 +137,7 @@ public final class PlayerInfo {
 
 	/** The director cuts: the name belongs to the shot before, and the player may be elsewhere in the picture. */
 	public void cut() {
+		side.cut();
 		containerLeft = null;
 		if (saysName) {
 			captionTicks = 0;
@@ -169,6 +176,7 @@ public final class PlayerInfo {
 	/** Once per game tick. */
 	public void tick() {
 		captionTicks--;
+		toasts.tick();
 		moments.tick(player().orElse(null));
 		Player player = player().orElse(null);
 		if (player == null) {
@@ -213,6 +221,11 @@ public final class PlayerInfo {
 			info.container().ifPresent(c -> container = c);
 		}
 		vitals.tick(player, info);
+		if (vitals.nothing()) {
+			side.cut();
+		} else {
+			side.tick();
+		}
 		boolean open = info != null && info.container().isPresent();
 		containerIn = Math.clamp(containerIn + (open ? 1 : -1), 0, FADE);
 		if (containerIn == 0) {
@@ -281,6 +294,7 @@ public final class PlayerInfo {
 			}
 		});
 		moments.extract(graphics, partialTick);
+		toasts.extract(graphics, containerIn > 0 && Boolean.FALSE.equals(containerLeft), partialTick);
 		if (captionTicks > 0 && caption != null) {
 			var font = Minecraft.getInstance().font;
 			double alpha = Math.min(1, Math.min(captionTicks, CAPTION_TICKS - captionTicks + 1) / (double) FADE);
@@ -336,7 +350,7 @@ boolean atLeft = mapPlace == ClientSettings.HeldMap.UPPER_LEFT || mapPlace == Cl
 	}
 
 	/** Where the head is in the picture, from -1 to 1, if it is before the camera. */
-	private static Optional<Projection.Point> onScreen(GuiGraphicsExtractor graphics, Player player, float partialTick) {
+	static Optional<Projection.Point> onScreen(GuiGraphicsExtractor graphics, Player player, float partialTick) {
 		CameraRig rig = CameraRig.get();
 		var eyes = player.getEyePosition(partialTick);
 		return Projection.of(new Pos(eyes.x, eyes.y, eyes.z), rig.picture(), rig.pictureFov(), graphics.guiWidth() / (double) graphics.guiHeight());
@@ -366,7 +380,7 @@ boolean atLeft = mapPlace == ClientSettings.HeldMap.UPPER_LEFT || mapPlace == Cl
 		}
 	}
 
-	/** At the right of the head. */
+	/** At one side of the head. */
 	private void besidePlayer(GuiGraphicsExtractor graphics, Player player, float partialTick) {
 		if (vitals.nothing()) {
 			return;
@@ -382,11 +396,31 @@ boolean atLeft = mapPlace == ClientSettings.HeldMap.UPPER_LEFT || mapPlace == Cl
 		double away = Math.max(1, eyes.distanceTo(new Vec3(rig.pose().pos().x(), rig.pose().pos().y(), rig.pose().pos().z())));
 		int shoulder = (int) (0.6 / (away * Math.tan(Math.toRadians(rig.pictureFov()) / 2)) * height / 2);
 		int middle = (int) ((at.get().x() + 1) / 2 * width);
-		// Not where a panel is.
-		boolean left = containerIn > 0 && Boolean.FALSE.equals(containerLeft);
-		int x = Math.clamp(left ? middle - shoulder - 8 - vitals.width() : middle + shoulder + 8, 4, width - 90);
 		int y = Math.clamp((int) ((1 - at.get().y()) / 2 * height) - 4, 30, height - 60);
-		vitals.extract(graphics, player, x, y);
+		// Not where a panel or the map is.
+		double fromLeft = 4;
+		double fromRight = 4;
+		if (containerIn > 0 && container != null) {
+			double reach = ContainerPanel.reach(graphics, container, SettingsFile.get().settings().panel());
+			if (containerLeft) {
+				fromLeft = reach;
+			} else {
+				fromRight = reach;
+			}
+		}
+		double map = graphics.guiHeight() * MAP_HEIGHT + 2 * MAP_MARGIN;
+		boolean upper = mapPlace == ClientSettings.HeldMap.UPPER_LEFT || mapPlace == ClientSettings.HeldMap.UPPER_RIGHT;
+		if (mapIn > 0 && (upper ? y < map + texts : y + 40 > height - map)) {
+			if (mapPlace == ClientSettings.HeldMap.UPPER_LEFT || mapPlace == ClientSettings.HeldMap.LOWER_LEFT) {
+				fromLeft = Math.max(fromLeft, map);
+			} else {
+				fromRight = Math.max(fromRight, map);
+			}
+		}
+		int beside = shoulder + 8;
+		side.room(middle - beside - Vitals.ROW_WIDTH - fromLeft, width - fromRight - Vitals.ROW_WIDTH - middle - beside);
+		int edge = side.right() ? Math.clamp(middle + beside, 4, width - 4 - Vitals.ROW_WIDTH) : Math.clamp(middle - beside, 4 + Vitals.ROW_WIDTH, width - 4);
+		vitals.extract(graphics, player, edge, y, side.right(), side.shown());
 	}
 
 	private static Identifier hud(String name) {
