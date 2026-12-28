@@ -51,11 +51,13 @@ public final class ShotPicker {
 	/** Blocks a second up or down that are stairs, how long a shot of them stays after them, and at most. */
 	static final double STAIRS = 1;
 	/** A shot that is ruined within this many seconds has failed. */
-	private static final double FAILS = 1;
+	private static final double FAILS = 1.5;
 	static final double STAIRS_PAST = 1.5;
 	private static final double STAIRS_MOST = 14;
 	/** A surprise is over soon, so it need not wait as long; and it is one only if it is rare. */
 	static final double SURPRISE_WAIT = 1;
+	/** But no picture is shorter than this only because another one would be good too. A chase that goes on is still the same picture. */
+	static final double PICTURE = 2;
 	/** The same for what the target has seen itself, after a shot that needs time to be understood. */
 	private static final double RARE_WAIT = 2.5;
 	static final double SURPRISE_PAUSE = 20;
@@ -118,6 +120,8 @@ public final class ShotPicker {
 	private int failed;
 	/** When it was cut to; {@link #since} is later if it was shown again. */
 	private double began;
+	/** When the last cut was that one saw. */
+	private double cut;
 	/** When the camera last did anything else than chase. */
 	private double chasing;
 	private boolean inDanger;
@@ -274,7 +278,7 @@ public final class ShotPicker {
 		if (shot != before) {
 			began = seconds;
 			if (!shot.continues(before)) {
-				chasing = seconds;
+				chasing = cut = seconds;
 			}
 		}
 		// The same shot again is no cut.
@@ -292,7 +296,7 @@ public final class ShotPicker {
 
 	/** The target has seen a mob and may turn round at any moment: the viewer must see it now to know why. Null if there is nothing to show. */
 	private @Nullable Shot spotted(Situation now, double seconds, Predicate<Shot> lasts) {
-		if (now.spotted() == null || seconds - lastSpotted < SPOTTED_PAUSE || shot != null && (seconds - began < (shot.kind() == Kind.FLY_BY || shot.kind() == Kind.DOORWAY ? RARE_WAIT : SURPRISE_WAIT) || switch (shot.kind()) {
+		if (now.spotted() == null || seconds - lastSpotted < SPOTTED_PAUSE || shot != null && (seconds - cut < PICTURE || seconds - began < (shot.kind() == Kind.FLY_BY || shot.kind() == Kind.DOORWAY ? RARE_WAIT : SURPRISE_WAIT) || switch (shot.kind()) {
 			case HUNTER, PURSUIT, SURPRISE, MONSTER, FIRST_PERSON -> true;
 			case CHASE, SIDE, ORBIT, CAMERA, HERO, HIGH, TOP, CRANE, REVEAL, STAIRS, TOGETHER, FACE, HAND, FLY_BY, PASS_OVER, LOW, DOORWAY, SILHOUETTE -> false;
 		})) {
@@ -444,6 +448,14 @@ public final class ShotPicker {
 	private Shot pick(Situation now, double seconds, Predicate<Shot> good, Predicate<Shot> best) {
 		if (shot != null && shot.kind() == Kind.STAIRS && !now.danger()) {
 			// From the stairs it goes on without a cut.
+			for (Shot chase : chases(now, length(now))) {
+				if (best.test(chase)) {
+					return chase;
+				}
+			}
+		}
+		if (failed > 0 && !shot.follows()) {
+			// Where that had no room, a chase has: another short one would be worse.
 			for (Shot chase : chases(now, length(now))) {
 				if (best.test(chase)) {
 					return chase;

@@ -868,6 +868,31 @@ class ShotPickerTest {
 		}
 	}
 
+	/** A wall has ended a shot from the side at once. The next one from elsewhere may end like that too, but a chase goes on. */
+	@Test
+	void afterAShotThatFailedComesAChase() {
+		for (int seed = 0; seed < 50; seed++) {
+			var picker = new ShotPicker(new Random(seed), false);
+			Situation ruined = new Situation(4, false, false, List.of(1, 4), true, null, true, false);
+			assertEquals(Kind.SIDE, picker.step(RUNNING, 0, s -> s.kind() == Kind.SIDE).kind());
+			assertEquals(Kind.CHASE, picker.step(ruined, 1.3).kind());
+		}
+	}
+
+	/** What she sees must not cut off a picture that has only just begun. */
+	@Test
+	void whatTheTargetSeesWaitsForAPictureThatHasJustBegun() {
+		var picker = new ShotPicker(new Random(5), false);
+		assertEquals(Kind.SIDE, picker.step(RUNNING, 0, s -> s.kind() == Kind.SIDE).kind());
+		Situation ruined = new Situation(4, false, false, List.of(), true, null, true, false);
+		assertEquals(Kind.CHASE, picker.step(ruined, 5, s -> s.kind() == Kind.CHASE).kind());
+		Situation sees = RUNNING.spotting(new Surprise(30.0));
+		for (double t = 5.05; t < 6.9; t += TICK) {
+			assertEquals(Kind.CHASE, picker.step(sees, t).kind(), "at " + t);
+		}
+		assertEquals(Kind.SURPRISE, picker.step(sees, 7.05).kind());
+	}
+
 	@Test
 	void nobodyIsInTheEyesForLong() {
 		int seen = 0;
