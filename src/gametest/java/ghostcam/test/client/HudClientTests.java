@@ -160,6 +160,7 @@ public class HudClientTests implements FabricClientGameTest {
 			kit.test("barsKeepTheirSide", this::barsKeepTheirSide, this::reset);
 			kit.test("totemHasItsShow", this::totemHasItsShow, this::reset);
 			kit.test("advancementIsAToast", this::advancementIsAToast, this::reset);
+			kit.test("toastIsNotOverThePanel", this::toastIsNotOverThePanel, this::reset);
 			kit.test("toolsAreTold", this::toolsAreTold, this::reset);
 			kit.test("pickupsAreCounted", this::pickupsAreCounted, this::reset);
 			kit.test("deathHasACard", this::deathHasACard, this::reset);
@@ -515,6 +516,21 @@ public class HudClientTests implements FabricClientGameTest {
 			context.waitTicks(110);
 			check(!allTexts().contains("Stone Age"), "gone after a while, were " + allTexts());
 		}
+	}
+
+	private void toastIsNotOverThePanel() {
+		followAlice();
+		wears(p -> p.openMenu(new SimpleMenuProvider((id, inventory, q) -> ChestMenu.threeRows(id, inventory), Component.literal("A chest with quite a long name on it"))));
+		waitUntil(mc -> FrameProbe.allTexts.contains("A chest with quite a long name on it"), "the chest");
+		context.waitTicks(10);
+		advance("nether/all_effects");
+		world.getServer().runOnServer(s -> GhostSessions.running(s).orElseThrow().news(s.getPlayerList().getPlayerByName("alice"), Component.literal("A deal")));
+		context.waitTicks(14);
+		context.takeScreenshot("info-toast-chest");
+		double end = context.computeOnClient(mc -> FrameProbe.textAt.get("How Did We Get Here?") + (double) mc.font.width("How Did We Get Here?") / mc.getWindow().getGuiScaledWidth());
+		double panel = context.computeOnClient(mc -> FrameProbe.textAt.get("A chest with quite a long name on it"));
+		check(end < panel - 0.02, "beside it, was to " + end + ", the panel from " + panel);
+		check(context.computeOnClient(mc -> FrameProbe.textY.get("A deal") > FrameProbe.textY.get("How Did We Get Here?") + 12), "the caption is below it");
 	}
 
 	private void advance(String name) {

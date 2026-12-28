@@ -2,7 +2,6 @@ package ghostcam.client.ui;
 
 import ghostcam.client.camera.SettingsFile;
 import ghostcam.client.director.Finish;
-import ghostcam.core.camera.ClientSettings;
 import java.util.ArrayList;
 import java.util.List;
 import net.minecraft.advancements.AdvancementType;
@@ -30,8 +29,8 @@ final class Toasts {
 		private final DisplayInfo display;
 		private final ItemStack icon;
 		private int ticks;
-		/** In the middle, where a panel or the map has the corner; the same for as long as it is there. */
-		private boolean middle;
+		/** What a panel or the map has of the right side; the same for as long as it is there. */
+		private double taken;
 
 		private Toast(DisplayInfo display) {
 			this.display = display;
@@ -44,6 +43,12 @@ final class Toasts {
 	}
 
 	private final List<Toast> toasts = new ArrayList<>();
+	private double bottom;
+
+	/** Where those near the middle end, or 0. */
+	double bottom() {
+		return bottom;
+	}
 
 	void add(DisplayInfo display) {
 		var settings = SettingsFile.get().settings();
@@ -66,7 +71,9 @@ final class Toasts {
 		toasts.removeIf(t -> t.ticks > TICKS);
 	}
 
-	void extract(GuiGraphicsExtractor graphics, boolean panelAtRight, float partialTick) {
+	/** {@code taken} is what a panel or the map has of the right side. */
+	void extract(GuiGraphicsExtractor graphics, double taken, float partialTick) {
+		bottom = 0;
 		var settings = SettingsFile.get().settings();
 		var look = PanelLook.valueOf(settings.panel().name());
 		double y = Finish.get().bar(graphics) + MARGIN + look.border;
@@ -75,11 +82,14 @@ final class Toasts {
 				continue;
 			}
 			if (toast.ticks == 1) {
-				toast.middle = panelAtRight || settings.info().heldMap() == ClientSettings.HeldMap.UPPER_RIGHT;
+				toast.taken = taken;
 			}
 			double t = toast.ticks - 1 + partialTick;
 			double in = t < SLIDE ? over(t / SLIDE) : PlayerInfo.smooth((TICKS - t) / SLIDE);
 			toast(graphics, look, toast, y, in, t);
+			if (toast.taken > 0) {
+				bottom = (y + HEIGHT + look.border) * Math.clamp(in, 0, 1);
+			}
 			y += (HEIGHT + 2 * look.border + 2) * Math.clamp(in, 0, 1);
 		}
 	}
@@ -101,8 +111,10 @@ final class Toasts {
 		double reach = width + look.border + MARGIN;
 		var pose = graphics.pose();
 		pose.pushMatrix();
-		if (toast.middle) {
-			pose.translate((graphics.guiWidth() - width) / 2f, (float) (y - (1 - in) * (y + HEIGHT + look.border)));
+		if (toast.taken > 0) {
+			// From above, near the middle.
+			double x = Math.min((graphics.guiWidth() - width) / 2.0, graphics.guiWidth() - toast.taken - 2 * look.border - MARGIN - width);
+			pose.translate((float) Math.max(look.border, x), (float) (y - (1 - in) * (y + HEIGHT + look.border)));
 		} else {
 			pose.translate((float) (graphics.guiWidth() - reach * in), (float) y);
 		}

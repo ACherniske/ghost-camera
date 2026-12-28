@@ -1,6 +1,6 @@
 package ghostcam.core.camera;
 
-/** At which side of the player something is shown: always the same, unless there is no room for it. Then it fades out, and in again at the other. */
+/** At which side of the player something is shown: at the left if there is room when a shot begins, and the same for as long as it lasts. Only if the room is gone it fades out, and in again at the other. */
 public final class KeptSide {
 	private static final int FADE = 6;
 	/** The other side must have more than just enough room, or it would go to and fro. */
@@ -17,7 +17,7 @@ public final class KeptSide {
 		this.left = left;
 		this.rightRoom = right;
 		if (unseen) {
-			if (mustChange()) {
+			if (this.right ? left >= MORE : mustChange()) {
 				this.right = !this.right;
 			}
 			in = FADE;

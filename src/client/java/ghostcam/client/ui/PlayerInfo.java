@@ -294,12 +294,18 @@ public final class PlayerInfo {
 			}
 		});
 		moments.extract(graphics, partialTick);
-		toasts.extract(graphics, containerIn > 0 && Boolean.FALSE.equals(containerLeft), partialTick);
+		double taken = 0;
+		if (containerIn > 0 && container != null && Boolean.FALSE.equals(containerLeft)) {
+			taken = ContainerPanel.reach(graphics, container, SettingsFile.get().settings().panel());
+		} else if (SettingsFile.get().settings().info().heldMap() == ClientSettings.HeldMap.UPPER_RIGHT) {
+			taken = mapRoom(graphics);
+		}
+		toasts.extract(graphics, taken, partialTick);
 		if (captionTicks > 0 && caption != null) {
 			var font = Minecraft.getInstance().font;
 			double alpha = Math.min(1, Math.min(captionTicks, CAPTION_TICKS - captionTicks + 1) / (double) FADE);
 			// Above the player, as the chat and the hotbar are below; under cinema bars and boss bars.
-int y = Math.max(CAPTION_TOP, graphics.guiHeight() / 6);
+			int y = Math.max(Math.max(CAPTION_TOP, graphics.guiHeight() / 6), (int) toasts.bottom() + 6);
 			int before = captionItem.isEmpty() ? 0 : 20;
 			int wide = font.width(caption) + before;
 			// An open panel leaves one side free.
@@ -308,6 +314,10 @@ int y = Math.max(CAPTION_TOP, graphics.guiHeight() / 6);
 			graphics.text(font, caption, x + before, y, argb(alpha, WHITE));
 			Moments.icon(graphics, captionItem, x, y - 4, alpha);
 		}
+	}
+
+	private static double mapRoom(GuiGraphicsExtractor graphics) {
+		return graphics.guiHeight() * MAP_HEIGHT + 2 * MAP_MARGIN;
 	}
 
 	private boolean holdsMap(Player player) {
@@ -322,7 +332,7 @@ int y = Math.max(CAPTION_TOP, graphics.guiHeight() / 6);
 		float scale = graphics.guiHeight() * MAP_HEIGHT / MAP_PAPER;
 		var pose = graphics.pose();
 		pose.pushMatrix();
-boolean atLeft = mapPlace == ClientSettings.HeldMap.UPPER_LEFT || mapPlace == ClientSettings.HeldMap.LOWER_LEFT;
+		boolean atLeft = mapPlace == ClientSettings.HeldMap.UPPER_LEFT || mapPlace == ClientSettings.HeldMap.LOWER_LEFT;
 		double size = MAP_PAPER * scale;
 		double shown = (size + MAP_MARGIN) * smooth(mapIn / (double) FADE);
 		int bar = Finish.get().bar(graphics);
@@ -408,7 +418,7 @@ boolean atLeft = mapPlace == ClientSettings.HeldMap.UPPER_LEFT || mapPlace == Cl
 				fromRight = reach;
 			}
 		}
-		double map = graphics.guiHeight() * MAP_HEIGHT + 2 * MAP_MARGIN;
+		double map = mapRoom(graphics);
 		boolean upper = mapPlace == ClientSettings.HeldMap.UPPER_LEFT || mapPlace == ClientSettings.HeldMap.UPPER_RIGHT;
 		if (mapIn > 0 && (upper ? y < map + texts : y + 40 > height - map)) {
 			if (mapPlace == ClientSettings.HeldMap.UPPER_LEFT || mapPlace == ClientSettings.HeldMap.LOWER_LEFT) {

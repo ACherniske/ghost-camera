@@ -28,6 +28,7 @@ abstract class GuiTextProbeMixin {
 		});
 		FrameProbe.allTexts.add(read.toString());
 		var graphics = (GuiGraphicsExtractor) (Object) this;
+		FrameProbe.textY.put(read.toString(), (double) (graphics.pose().m21() + graphics.pose().m11() * y));
 		FrameProbe.textAt.put(read.toString(), (double) (graphics.pose().m20() + graphics.pose().m00() * x) / graphics.guiWidth());
 	}
 
