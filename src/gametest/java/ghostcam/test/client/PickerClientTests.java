@@ -24,9 +24,11 @@ import net.fabricmc.fabric.api.client.gametest.v1.context.ClientGameTestContext;
 import net.fabricmc.fabric.api.client.gametest.v1.context.TestSingleplayerContext;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.components.Button;
+import net.minecraft.client.gui.components.Checkbox;
 import net.minecraft.client.gui.components.ObjectSelectionList;
 import net.minecraft.client.gui.components.StringWidget;
 import net.minecraft.core.SectionPos;
+import net.minecraft.locale.Language;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.phys.Vec3;
@@ -244,7 +246,16 @@ public class PickerClientTests implements FabricClientGameTest {
 
 	/** Clicks a filter, and checks which mobs are left, by name. */
 	private void filter(String name, String... left) {
-		context.clickScreenButton("ghostcam.picker.filter." + name);
+		double[] at = context.computeOnClient(mc -> {
+			String label = Language.getInstance().getOrDefault("ghostcam.picker.filter." + name);
+			var box = mc.gui.screen().children().stream().filter(c -> c instanceof Checkbox b && b.getMessage().getString().equals(label)).map(Checkbox.class::cast).findFirst().orElseThrow();
+			check(box.getX() >= 0 && box.getRight() <= mc.gui.screen().width, label + " is on the screen");
+			double scale = (double) mc.getWindow().getScreenWidth() / mc.getWindow().getGuiScaledWidth();
+			return new double[] {(box.getX() + 8) * scale, (box.getY() + box.getHeight() / 2.0) * scale};
+		});
+		context.getInput().setCursorPos(at[0], at[1]);
+		context.waitTick();
+		context.getInput().pressMouse(InputConstants.MOUSE_BUTTON_LEFT);
 		context.waitTicks(5);
 		check(rows().stream().sorted().toList().equals(List.of(left)), name + ": " + List.of(left) + ", were " + rows());
 	}
@@ -264,7 +275,8 @@ public class PickerClientTests implements FabricClientGameTest {
 		filter("hostile", "Bob (Husk)", "Creeper", "Husk");
 		context.takeScreenshot("mobs-hostile");
 		filter("stays", "Creeper");
-		filter("passive", "Cow");
+		filter("passive", "Cow", "Creeper");
+		filter("hostile", "Cow");
 		filter("passive", "Cow", "Creeper");
 		filter("stays", "Bob (Husk)", "Cow", "Creeper", "Husk");
 		filter("named", "Bob (Husk)");

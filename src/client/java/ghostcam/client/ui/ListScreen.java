@@ -52,11 +52,15 @@ abstract class ListScreen extends Screen {
 		return tab;
 	}
 
+	private void fill() {
+		list.show(rows().stream().map(Row::asButton).toList());
+	}
+
 	private void show(int chosen) {
 		tab = chosen;
 		showOpenTab();
 		if (shown != null) {
-			list.show(rows());
+			fill();
 			list.setScrollAmount(0);
 		}
 	}
@@ -88,7 +92,7 @@ abstract class ListScreen extends Screen {
 		addRenderableWidget(new StringWidget((width - font.width(title)) / 2, TITLE_Y, font.width(title), font.lineHeight, title, font));
 		double scrolled = list == null ? 0 : list.scrollAmount();
 		int top = tabs.isEmpty() ? LIST_Y : LIST_Y + TAB_HEIGHT + TAB_GAP;
-		list = addRenderableWidget(new ActionList(minecraft, width, height - top - BOTTOM, top));
+		list = addRenderableWidget(new ActionList(minecraft, width, height - top - BOTTOM, top, TABS_WIDTH));
 		tabButtons.clear();
 		for (int i = 0; i < tabs.size(); i++) {
 			int place = i;
@@ -100,7 +104,7 @@ abstract class ListScreen extends Screen {
 				.bounds((width - BUTTON_WIDTH) / 2, height - BOTTOM + 4, BUTTON_WIDTH, BUTTON_HEIGHT).build());
 		shown = source();
 		if (shown != null) {
-			list.show(rows());
+			fill();
 			list.setScrollAmount(scrolled);
 		}
 	}
@@ -113,7 +117,7 @@ abstract class ListScreen extends Screen {
 		} else if (!Objects.equals(now, shown)) {
 			shown = now;
 			double scrolled = list.scrollAmount();
-			list.show(rows());
+			fill();
 			list.setScrollAmount(scrolled);
 		}
 	}

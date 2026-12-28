@@ -726,7 +726,7 @@ public class SavedCameraClientTests implements FabricClientGameTest {
 	}
 
 	private void edit(String camera) {
-		click(camera, width("Remove") + 12);
+		click(camera, width("Remove") + 20);
 	}
 
 	private void choose(String row) {

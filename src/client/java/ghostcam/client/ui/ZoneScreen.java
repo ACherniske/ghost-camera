@@ -90,6 +90,7 @@ public class ZoneScreen extends ListScreen {
 
 	private List<Row> boxes(ZoneInfo zone) {
 		var rows = new ArrayList<Row>();
+		rows.add(new Row(line(zone.boxes().size() == 1 ? "one_box" : "all_boxes"), null));
 		for (int i = 0; i < zone.boxes().size(); i++) {
 			Box3i box = zone.boxes().get(i);
 			String label = line("box", i + 1, ZoneEditor.describe(box));
@@ -114,6 +115,7 @@ public class ZoneScreen extends ListScreen {
 
 	private List<Row> areas(ZoneInfo zone) {
 		var rows = new ArrayList<Row>();
+		rows.add(new Row(line("what_areas"), null));
 		var timer = zone.rights().orElseThrow().timer();
 		for (Area area : zone.areas()) {
 			String label = line(timer.areas().contains(area.id()) ? "area_in_run" : "area", area.name(), area.cameraIds().size());

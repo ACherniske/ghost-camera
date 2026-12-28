@@ -240,7 +240,7 @@ public class ZoneEditorClientTests implements FabricClientGameTest {
 			while (!label(all.get(at)).startsWith(row)) {
 				at++;
 			}
-			list.setScrollAmount(at * 18 - list.getHeight() / 2.0);
+			list.setScrollAmount(at * 20 - list.getHeight() / 2.0);
 		});
 		context.waitTick();
 		double[] at = context.computeOnClient(mc -> {
@@ -412,7 +412,7 @@ public class ZoneEditorClientTests implements FabricClientGameTest {
 		choose("Use camera B");
 		check(labels().stream().filter(l -> l.matches("\\d\\. .*")).toList().equals(List.of("1. A", "2. B")), "in order, were " + labels());
 		int remove = context.computeOnClient(mc -> mc.font.width("Remove"));
-		click("2. B", remove + 15);
+		click("2. B", remove + 20);
 		check(zone().areas().equals(List.of(new Area("yard", "Yard", List.of(box(start, start.offset(4, 4, 4))), List.of("b", "a")))), "B first, was " + zone().areas());
 		click("2. A", 5);
 		check(zone().areas().getFirst().cameraIds().equals(List.of("b")), "A removed, was " + zone().areas());
@@ -605,6 +605,10 @@ public class ZoneEditorClientTests implements FabricClientGameTest {
 
 	private void everySectionHasItsRows() {
 		makeZone("Home");
+		ask(new ZoneEdit.AddBox("home", box(start.offset(11, -2, 0), start.offset(30, 5, 10))));
+		ask(new ZoneEdit.AddCamera("home", camera("Door", start.offset(0, 5, 0))));
+		ask(new ZoneEdit.PutArea("home", new Area("", "Yard", List.of(box(start, start.offset(4, 4, 4))), List.of())));
+		mark(start.offset(31, 0, 0), start.offset(35, 5, 5));
 		cameraAt(start.offset(2, 6, 3), 90);
 		edit("Home");
 		for (String name : List.of("General", "Boxes", "Cameras", "Areas", "Access")) {
@@ -640,7 +644,7 @@ public class ZoneEditorClientTests implements FabricClientGameTest {
 		context.runOnClient(mc -> CameraFile.get().cameras().add("Tower", "minecraft:overworld", new CameraPose(new Pos(start.getX(), start.getY() + 5, start.getZ()), 10, 20), 50.0, CameraKind.FIXED));
 		openTab("cameras");
 		int remove = context.computeOnClient(mc -> mc.font.width("Remove"));
-		click("1: Tower", remove + 12);
+		click("1: Tower", remove + 20);
 		choose("Share it in the zone Home");
 		check(zone().cameras().size() == 1 && zone().cameras().getFirst().name().equals("Tower") && zone().cameras().getFirst().yaw() == 10, "shared, were " + zone().cameras());
 	}

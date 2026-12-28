@@ -26,8 +26,8 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking;
-import net.minecraft.ChatFormatting;
 import net.minecraft.client.gui.components.Button;
+import net.minecraft.client.gui.components.Checkbox;
 import net.minecraft.client.gui.components.EditBox;
 import net.minecraft.client.gui.components.StringWidget;
 import net.minecraft.client.gui.components.Tooltip;
@@ -50,6 +50,7 @@ public class PickerScreen extends Screen {
 	private static final int LIST_Y = 72;
 	/** Only over the mobs, whose list begins that much lower. */
 	private static final int FILTERS_HEIGHT = TAB_HEIGHT + TAB_GAP;
+	private static final int FILTER_GAP = 8;
 	private static final int BOTTOM_MARGIN = 20;
 	private static final Component EDIT = Component.translatable("ghostcam.picker.edit");
 	private static final Component REMOVE = Component.translatable("ghostcam.picker.remove");
@@ -67,12 +68,11 @@ public class PickerScreen extends Screen {
 		private final Component none = Component.translatable("ghostcam.picker.no_" + name().toLowerCase(Locale.ROOT));
 	}
 
-	/** Which mobs are listed: all those that every chosen one lets through. */
+	/** Which mobs are listed: without the first two of both kinds, and those that the others let through. */
 	private enum Filter {
 		HOSTILE, PASSIVE, NAMED, STAYS;
 
 		private final Component title = Component.translatable("ghostcam.picker.filter." + name().toLowerCase(Locale.ROOT));
-		private final Component chosenTitle = title.copy().withStyle(ChatFormatting.YELLOW, ChatFormatting.UNDERLINE);
 		private final Component tip = Component.translatable("ghostcam.picker.filter." + name().toLowerCase(Locale.ROOT) + ".tip");
 	}
 
@@ -82,7 +82,7 @@ public class PickerScreen extends Screen {
 	private static final Set<Filter> chosen = EnumSet.noneOf(Filter.class);
 
 	private final Map<Tab, Button> tabs = new EnumMap<>(Tab.class);
-	private final Map<Filter, Button> filters = new EnumMap<>(Filter.class);
+	private final Map<Filter, Checkbox> filters = new EnumMap<>(Filter.class);
 	/** Mobs that never despawn, as the server says. */
 	private Set<Integer> staying = Set.of();
 	private List<ZoneInfo> zones = List.of();
@@ -123,15 +123,11 @@ public class PickerScreen extends Screen {
 		}
 	}
 
-	private void choose(Filter filter) {
-		if (!chosen.remove(filter)) {
+	private void choose(Filter filter, boolean on) {
+		if (on) {
 			chosen.add(filter);
-			// Nothing is both.
-			if (filter == Filter.HOSTILE) {
-				chosen.remove(Filter.PASSIVE);
-			} else if (filter == Filter.PASSIVE) {
-				chosen.remove(Filter.HOSTILE);
-			}
+		} else {
+			chosen.remove(filter);
 		}
 		askWhichStay();
 		showRows();
@@ -139,7 +135,7 @@ public class PickerScreen extends Screen {
 	}
 
 	private boolean passes(Entity mob) {
-		return (!wants(Filter.HOSTILE) || Targets.hostile(mob)) && (!wants(Filter.PASSIVE) || !Targets.hostile(mob))
+		return (wants(Filter.HOSTILE) == wants(Filter.PASSIVE) || wants(Filter.HOSTILE) == Targets.hostile(mob))
 				&& (!wants(Filter.NAMED) || mob.hasCustomName()) && (!wants(Filter.STAYS) || staying.contains(mob.getId()));
 	}
 
@@ -151,7 +147,7 @@ public class PickerScreen extends Screen {
 		search = addRenderableWidget(new EditBox(font, left, SEARCH_Y, WIDTH, SEARCH_HEIGHT, search, SEARCH));
 		search.setHint(SEARCH.copy().withStyle(EditBox.SEARCH_HINT_STYLE));
 		search.setResponder(text -> showRows());
-		list = addRenderableWidget(new ActionList(minecraft, width, height - LIST_Y - BOTTOM_MARGIN, LIST_Y));
+		list = addRenderableWidget(new ActionList(minecraft, width, height - LIST_Y - BOTTOM_MARGIN, LIST_Y, WIDTH));
 		message = addRenderableWidget(new StringWidget(Component.empty(), font));
 		int tabWidth = (WIDTH - TAB_GAP * (Tab.values().length - 1)) / Tab.values().length;
 		for (Tab t : Tab.values()) {
@@ -159,8 +155,12 @@ public class PickerScreen extends Screen {
 					.bounds(left + t.ordinal() * (tabWidth + TAB_GAP), TABS_Y, tabWidth, TAB_HEIGHT).build()));
 		}
 		for (Filter f : Filter.values()) {
-			filters.put(f, addRenderableWidget(Button.builder(f.title, b -> choose(f)).tooltip(Tooltip.create(f.tip))
-					.bounds(left + f.ordinal() * (tabWidth + TAB_GAP), TABS_Y + FILTERS_HEIGHT, tabWidth, TAB_HEIGHT).build()));
+			filters.put(f, addRenderableWidget(Checkbox.builder(f.title, font).selected(chosen.contains(f)).onValueChange((b, on) -> choose(f, on)).tooltip(Tooltip.create(f.tip)).build()));
+		}
+		int x = (width - filters.values().stream().mapToInt(b -> b.getWidth() + FILTER_GAP).sum() + FILTER_GAP) / 2;
+		for (Checkbox filter : filters.values()) {
+			filter.setPosition(x, TABS_Y + FILTERS_HEIGHT);
+			x += filter.getWidth() + FILTER_GAP;
 		}
 		addRenderableWidget(Button.builder(SETTINGS, b -> minecraft.gui.setScreen(new SettingsScreen(this)))
 				.bounds(left + WIDTH - SETTINGS_WIDTH, SETTINGS_Y, SETTINGS_WIDTH, SETTINGS_HEIGHT).build());
@@ -246,7 +246,6 @@ public class PickerScreen extends Screen {
 		filters.forEach((f, button) -> {
 			button.visible = tab == Tab.MOBS;
 			button.active = f != Filter.STAYS || knowsStaying();
-			button.setMessage(wants(f) ? f.chosenTitle : f.title);
 		});
 		String wanted = search.getValue().toLowerCase(Locale.ROOT);
 		var rows = new ArrayList<Row>();
@@ -257,7 +256,7 @@ public class PickerScreen extends Screen {
 				zones.forEach(z -> z.cameras().forEach(c -> rows.add(shared(z, c))));
 			}
 			case ZONES -> {
-				ZoneEditor.get().box().ifPresent(box -> rows.add(new Row(Component.translatable("ghostcam.picker.new_zone").getString(), () -> newZone(box))));
+				ZoneEditor.get().box().ifPresent(box -> rows.add(new Row(Component.translatable("ghostcam.picker.new_zone").getString(), () -> newZone(box)).asButton()));
 				zones.forEach(z -> rows.add(zone(z)));
 			}
 			case MOBS -> Targets.mobs(wanted).stream().filter(this::passes).forEach(m -> rows.add(follow(m)));
