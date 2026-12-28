@@ -47,6 +47,12 @@ public final class Framing {
 		return height / (2 * distance * Math.tan(Math.toRadians(fov) / 2));
 	}
 
+	/** How much of the whole picture something fills in the middle of it, from 0 to 1. {@code aspect} is how wide the picture is for its height. */
+	public static double filled(double width, double height, double distance, double fov, double aspect) {
+		double near = Math.max(distance, 0.05);
+		return Math.min(1, part(height, near, fov)) * Math.min(1, part(width, near, fov) / aspect);
+	}
+
 	public static boolean big(double part) {
 		return part >= BIG;
 	}

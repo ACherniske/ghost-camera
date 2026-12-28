@@ -404,6 +404,13 @@ public final class CameraRig {
 		}
 	}
 
+	/** Turns the camera to a place at once, as right after a cut. */
+	public void lookAt(Pos at) {
+		double x = at.x() - pose.pos().x();
+		double z = at.z() - pose.pos().z();
+		pose = new CameraPose(pose.pos(), (float) Math.toDegrees(Math.atan2(-x, z)), (float) -Math.toDegrees(Math.atan2(at.y() - pose.pos().y(), Math.hypot(x, z))));
+	}
+
 	/** Draws the camera back from somebody who died, from where it is to {@code to}. */
 	public void farewell(Pos body, Pos to) {
 		farewell = new Farewell(pose, body, to);

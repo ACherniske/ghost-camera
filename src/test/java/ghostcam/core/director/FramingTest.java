@@ -32,6 +32,14 @@ class FramingTest {
 	}
 
 	@Test
+	void whatIsNearFillsThePicture() {
+		double ravager = Framing.filled(1.95, 2.2, 1.2, 70, 16 / 9.0);
+		assertTrue(ravager > 0.5 && ravager < 0.8, "a ravager in reach, was " + ravager);
+		assertTrue(Framing.filled(0.6, 1.95, 2.5, 70, 16 / 9.0) < 0.1, "a zombie a few steps away");
+		assertEquals(1, Framing.filled(2, 2, 0, 70, 16 / 9.0), 0.001);
+	}
+
+	@Test
 	void wallsMayTakeALittle() {
 		assertTrue(Framing.roomy(7, 10));
 		assertFalse(Framing.roomy(6.9, 10));
