@@ -333,7 +333,13 @@ public class SettingsClientTests implements FabricClientGameTest {
 		context.waitTick();
 		check(Math.abs(camera().yaw() - yaw - 30) < 0.01, "turned 30 degrees at once, was " + (camera().yaw() - yaw));
 
-		context.runOnClient(mc -> CameraRig.get().unfollow());
+		context.runOnClient(mc -> {
+			// The mode outlives the target, also for the tests that come next.
+			while (CameraRig.get().mode() != FollowMode.CHASE) {
+				CameraRig.get().nextMode();
+			}
+			CameraRig.get().unfollow();
+		});
 		var before = camera();
 		context.getInput().holdKeyFor(o -> o.keyJump, 5);
 		context.waitTick();
