@@ -5,6 +5,7 @@ import ghostcam.core.geom.Pos;
 import ghostcam.core.zone.Camera;
 import ghostcam.core.zone.CameraKind;
 import ghostcam.core.zone.Zone;
+import ghostcam.core.zone.RunTimer;
 import ghostcam.core.zone.ZoneEdit;
 import ghostcam.core.zone.ZoneInfo;
 import ghostcam.net.ZoneEditPayload;
@@ -71,7 +72,7 @@ public class ZoneEditGameTests {
 		helper.assertValueEqual(edit(owner, new ZoneEdit.BroadcastGroup(zone, Optional.of("Commentary"))), "", "group set");
 		var rights = told(owner, zone).orElseThrow().rights().orElseThrow();
 		helper.assertValueEqual(rights, new ZoneInfo.Rights(List.of(new ZoneInfo.Person(owner.getUUID(), owner.getGameProfile().name())),
-				Optional.empty(), Optional.of("Commentary")), "the owner's copy");
+				Optional.empty(), Optional.of("Commentary"), RunTimer.OFF), "the owner's copy");
 		helper.assertTrue(told(other, zone).orElseThrow().rights().isEmpty(), "nothing private for others");
 		helper.succeed();
 	}

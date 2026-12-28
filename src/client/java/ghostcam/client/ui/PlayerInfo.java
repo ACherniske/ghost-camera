@@ -15,7 +15,8 @@ import ghostcam.core.geom.Pos;
 import ghostcam.net.TargetAdvancementPayload;
 import ghostcam.net.TargetDeathPayload;
 import ghostcam.net.TargetInfoPayload;
-import ghostcam.net.TargetNewsPayload;
+import ghostcam.net.TargetRunPayload;
+import ghostcam.net.TargetWinPayload;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -36,6 +37,7 @@ import net.minecraft.world.effect.MobEffects;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
 import net.minecraft.world.item.Rarity;
 import net.minecraft.world.phys.Vec3;
 import org.jspecify.annotations.Nullable;
@@ -73,6 +75,7 @@ public final class PlayerInfo {
 	private final Vitals vitals = new Vitals();
 	private final Moments moments = new Moments();
 	private final Toasts toasts = new Toasts();
+	private final RunDisplay run = new RunDisplay();
 	/** The last open container, kept while it slides out. */
 	private TargetInfoPayload.@Nullable OpenContainer container;
 	private int containerIn;
@@ -87,9 +90,7 @@ public final class PlayerInfo {
 	private double textsBefore = MAP_MARGIN;
 	private final MapRenderState map = new MapRenderState();
 	private @Nullable Component caption;
-	private ItemStack captionItem = ItemStack.EMPTY;
 	private int captionTicks;
-	private boolean saysName;
 	/** Who the director has said it films. */
 	private @Nullable UUID named;
 	private double tint;
@@ -106,7 +107,8 @@ public final class PlayerInfo {
 
 	public static void register() {
 		ClientPlayNetworking.registerGlobalReceiver(TargetInfoPayload.TYPE, (payload, context) -> INSTANCE.receive(payload));
-		ClientPlayNetworking.registerGlobalReceiver(TargetNewsPayload.TYPE, (payload, context) -> INSTANCE.say(payload.text()));
+		ClientPlayNetworking.registerGlobalReceiver(TargetWinPayload.TYPE, (payload, context) -> INSTANCE.toasts.add("defeated", payload.defeated(), payload.weapon().isEmpty() ? new ItemStack(Items.IRON_SWORD) : payload.weapon(), Toasts.Kind.GOOD));
+		ClientPlayNetworking.registerGlobalReceiver(TargetRunPayload.TYPE, (payload, context) -> INSTANCE.run.receive(payload));
 		ClientPlayNetworking.registerGlobalReceiver(TargetAdvancementPayload.TYPE, (payload, context) -> INSTANCE.toasts.add(payload.display()));
 		ClientPlayNetworking.registerGlobalReceiver(TargetDeathPayload.TYPE, (payload, context) -> INSTANCE.moments.died(payload));
 	}
@@ -115,7 +117,7 @@ public final class PlayerInfo {
 		if (info != null && info.entityId() == next.entityId() && !makes(info) && !makes(next)) {
 			for (ItemStack stack : next.hotbar()) {
 				if (rare(stack) && info.hotbar().stream().noneMatch(s -> ItemStack.isSameItem(s, stack))) {
-					player().ifPresent(p -> say(Component.translatable("ghostcam.info.found", p.getDisplayName(), stack.getHoverName())));
+					toasts.add("found", stack.getHoverName(), stack, Toasts.Kind.GREAT);
 				}
 			}
 		}
@@ -139,9 +141,7 @@ public final class PlayerInfo {
 	public void cut() {
 		side.cut();
 		containerLeft = null;
-		if (saysName) {
-			captionTicks = 0;
-		}
+		captionTicks = 0;
 	}
 
 	/** What Minecraft itself tells of whom it shows. */
@@ -154,16 +154,8 @@ public final class PlayerInfo {
 		return captionTicks > 0 ? Optional.ofNullable(caption) : Optional.empty();
 	}
 
-	void say(Component text) {
-		say(text, ItemStack.EMPTY);
-	}
-
-	/** With what it is about before it. */
-	void say(Component text, ItemStack item) {
-		caption = text;
-		captionItem = item;
-		saysName = false;
-		captionTicks = CAPTION_TICKS;
+	Toasts toasts() {
+		return toasts;
 	}
 
 	/** The followed player, if any. */
@@ -179,6 +171,7 @@ public final class PlayerInfo {
 		toasts.tick();
 		moments.tick(player().orElse(null));
 		Player player = player().orElse(null);
+		run.tick(player == null ? -1 : player.getId());
 		if (player == null) {
 			info = null;
 			shownFor = null;
@@ -201,10 +194,10 @@ public final class PlayerInfo {
 		} else if (!player.getUUID().equals(named)) {
 			// Once, and not again when they come back from the dead.
 			named = player.getUUID();
-			say(player.getDisplayName());
-			saysName = true;
+			caption = player.getDisplayName();
+			captionTicks = CAPTION_TICKS;
 		}
-		if (saysName && CameraRig.get().mode() == FollowMode.FIRST_PERSON) {
+		if (CameraRig.get().mode() == FollowMode.FIRST_PERSON) {
 			// Nobody has their own name before their eyes.
 			captionTicks = 0;
 		}
@@ -300,19 +293,18 @@ public final class PlayerInfo {
 		} else if (SettingsFile.get().settings().info().heldMap() == ClientSettings.HeldMap.UPPER_RIGHT) {
 			taken = mapRoom(graphics);
 		}
-		toasts.extract(graphics, taken, partialTick);
+		run.extract(graphics, partialTick);
+		toasts.extract(graphics, taken, run.bottom(), partialTick);
 		if (captionTicks > 0 && caption != null) {
 			var font = Minecraft.getInstance().font;
 			double alpha = Math.min(1, Math.min(captionTicks, CAPTION_TICKS - captionTicks + 1) / (double) FADE);
 			// Above the player, as the chat and the hotbar are below; under cinema bars and boss bars.
-			int y = Math.max(Math.max(CAPTION_TOP, graphics.guiHeight() / 6), (int) toasts.bottom() + 6);
-			int before = captionItem.isEmpty() ? 0 : 20;
-			int wide = font.width(caption) + before;
+			int y = Math.max(Math.max(CAPTION_TOP, graphics.guiHeight() / 6), (int) Math.max(toasts.bottom(), run.bottom()) + 6);
+			int wide = font.width(caption);
 			// An open panel leaves one side free.
 			double aside = containerLeft == null ? 0 : smooth(containerIn / (double) FADE) * (containerLeft ? ASIDE : -ASIDE);
 			int x = Math.clamp((int) (graphics.guiWidth() * (0.5 + aside)) - wide / 2, MAP_MARGIN, Math.max(MAP_MARGIN, graphics.guiWidth() - wide - MAP_MARGIN));
-			graphics.text(font, caption, x + before, y, argb(alpha, WHITE));
-			Moments.icon(graphics, captionItem, x, y - 4, alpha);
+			graphics.text(font, caption, x, y, argb(alpha, WHITE));
 		}
 	}
 

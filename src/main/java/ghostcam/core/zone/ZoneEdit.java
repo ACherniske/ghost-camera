@@ -57,4 +57,8 @@ public sealed interface ZoneEdit {
 
 	record RemoveArea(String zone, String area) implements ZoneEdit {
 	}
+
+	/** Whether runs through an area are timed, or through the whole zone if none is named. */
+	record TimeRuns(String zone, Optional<String> area, boolean on) implements ZoneEdit {
+	}
 }

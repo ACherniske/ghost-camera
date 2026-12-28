@@ -177,6 +177,12 @@ public class DirectorClientTests implements FabricClientGameTest {
 			kit.test("mobThatStandsAboutIsNotShown", this::mobThatStandsAboutIsNotShown, this::reset);
 			kit.test("mobThatSheSeesIsShown", this::mobThatSheSeesIsShown, this::reset);
 			kit.test("lostTargetIsHeldThenTheNextPlayer", this::lostTargetIsHeldThenTheNextPlayer, this::reset);
+			kit.test("deathInAHuntersShotShowsTheBody", this::deathInAHuntersShotShowsTheBody, this::reset);
+			kit.test("deathInANicheShowsTheBody", this::deathInANicheShowsTheBody, this::reset);
+			kit.test("deathInACornerKeepsOffTheWalls", this::deathInACornerKeepsOffTheWalls, this::reset);
+			kit.test("eyesAreLeftWhenAMobFillsThem", this::eyesAreLeftWhenAMobFillsThem, this::reset);
+			kit.test("noLanternBeforeTheLens", this::noLanternBeforeTheLens, this::reset);
+			kit.test("cornerCameraKeepsOffLanterns", this::cornerCameraKeepsOffLanterns, this::reset);
 			kit.test("hazardAheadIsShownWithHer", this::hazardAheadIsShownWithHer, this::reset);
 			kit.test("sculkIsNoHazard", this::sculkIsNoHazard, this::reset);
 			kit.test("flyByWaitsAndTurnsAfterHer", this::flyByWaitsAndTurnsAfterHer, this::reset);
@@ -2249,6 +2255,196 @@ public class DirectorClientTests implements FabricClientGameTest {
 		});
 		context.waitTicks(40);
 		check(kind() != Shot.Kind.HUNTER, "a shot that shows her, was " + shot());
+	}
+
+	/** The last picture of a film is of the one it was about, not what the beast sees then. */
+	private void deathInAHuntersShotShowsTheBody() {
+		join("alice", start.add(0, 0, 14));
+		context.runOnClient(mc -> AutoDirector.get().setLooseForTest(LAST));
+		film("alice");
+		context.waitTicks(20);
+		summon("ravager", "Beast", start.add(0, 0, 8), 0);
+		attack("Beast");
+		waitForTheHunter();
+		context.waitTicks(5);
+		command("kill alice");
+		context.waitTicks(8);
+		check(followed().equals("alice") && context.computeOnClient(mc -> CameraRig.get().mode()) != FollowMode.FIRST_PERSON, "a shot of her, was of " + followed());
+		var pose = camera();
+		Vec3 body = start.add(0, 0.5, 14);
+		Vec3 way = body.subtract(pose.pos().x(), pose.pos().y(), pose.pos().z());
+		double off = Math.abs(Math.IEEEremainder(Math.toDegrees(Math.atan2(-way.x, way.z)) - pose.yaw(), 360));
+		check(way.length() < 7 && off < 8, "near her body and turned to it, was " + way.length() + " away and " + off + " off");
+		context.takeScreenshot("director-death-in-a-hunters-shot");
+		context.waitTicks(60);
+		check(on() && followed().equals("alice"), "still, was " + followed());
+	}
+
+	/** With walls all round her there is only the way that the beast came. */
+	private void deathInANicheShowsTheBody() {
+		join("alice", start.add(0, 0, 14));
+		context.runOnClient(mc -> AutoDirector.get().setLooseForTest(LAST));
+		film("alice");
+		context.waitTicks(20);
+		summon("ravager", "Beast", start.add(0, 0, 8), 0);
+		attack("Beast");
+		waitForTheHunter();
+		command("fill " + box(-1, 0, 13, 1, 3, 15) + "stone");
+		command("fill " + box(0, 0, 13, 0, 2, 14) + "air");
+		command("tp @e[name=Beast,limit=1] %.2f %.2f %.2f".formatted(start.x, start.y, start.z + 11.6));
+		try {
+			context.waitTicks(3);
+			command("kill alice");
+			context.waitTicks(8);
+			check(followed().equals("alice"), "a shot of her, was of " + followed());
+			var pose = camera();
+			Vec3 way = start.add(0, 0.5, 14).subtract(pose.pos().x(), pose.pos().y(), pose.pos().z());
+			double off = Math.abs(Math.IEEEremainder(Math.toDegrees(Math.atan2(-way.x, way.z)) - pose.yaw(), 360));
+			check(way.length() < 7 && off < 8, "near her body and turned to it, was " + way.length() + " away and " + off + " off");
+			context.takeScreenshot("director-death-in-a-niche");
+		} finally {
+			command("fill " + box(-1, 0, 13, 1, 3, 15) + "air");
+		}
+	}
+
+	/** A lens right beside a wall looks into it. */
+	private void deathInACornerKeepsOffTheWalls() {
+		// How far round from the way along the wall the killer comes from.
+		for (int from : new int[] {19, 71}) {
+			int side = 1;
+			// Nearer to the wall than a block.
+			Vec3 at = start.add(0.2 * side, 0, 14.2);
+			join("alice", at);
+			context.runOnClient(mc -> AutoDirector.get().setLooseForTest(LAST));
+			film("alice");
+			context.waitTicks(20);
+			summon("ravager", "Beast", start.add(0, 0, 8), 0);
+			attack("Beast");
+			waitForTheHunter();
+			command("fill " + box(side, 0, 4, side, 4, 15) + "stone");
+			command("fill " + box(-8, 0, 15, 8, 4, 15) + "stone");
+			try {
+				double turn = Math.toRadians(from);
+				command("tp @e[name=Beast,limit=1] %.2f %.2f %.2f".formatted(at.x - 3 * Math.sin(turn), at.y, at.z - 3 * Math.cos(turn)));
+				context.waitTicks(3);
+				command("kill alice");
+				for (int i = 0; i < 60; i++) {
+					context.waitTick();
+					if (i < 5) {
+						continue;
+					}
+					Pos camera = camera().pos();
+					check(followed().equals("alice"), "a shot of her, was of " + followed());
+					double beside = Math.min(Math.abs(Math.floor(start.x) + (side > 0 ? 1 : 0) - camera.x()), start.z + 14.5 - camera.z());
+					check(beside > 0.35, "off the walls, was " + beside + " after " + i + " ticks, the beast from " + from);
+				}
+				context.takeScreenshot("director-death-in-a-corner");
+			} finally {
+				command("fill " + box(-8, 0, 4, 8, 4, 15) + "air");
+			}
+			reset();
+		}
+	}
+
+	/** With every number that the director may draw, as it does not often choose the eyes. */
+	private void eyesAreLeftWhenAMobFillsThem() {
+		int most = 0;
+		for (int i = 0; i < 10; i++) {
+			double number = (i + 0.5) / 10;
+			join("alice", start.add(0, 0, 14));
+			context.runOnClient(mc -> AutoDirector.get().setLooseForTest(new RandomGenerator() {
+				@Override
+				public long nextLong() {
+					return 0x5DEECE66DL * 77;
+				}
+
+				@Override
+				public double nextDouble() {
+					return number;
+				}
+			}));
+			// Right before her face.
+			summon("ravager", "Beast", start.add(0, 0, 16.2), 180);
+			attack("Beast");
+			film("alice");
+			int eyes = 0;
+			for (int tick = 0; tick < 200; tick++) {
+				context.waitTick();
+				eyes = kind() == Shot.Kind.FIRST_PERSON ? eyes + 1 : 0;
+				most = Math.max(most, eyes);
+			}
+			if (eyes > 0) {
+				context.takeScreenshot("director-beast-in-the-eyes");
+			}
+			reset();
+		}
+		check(most < 10, "nothing but the beast for " + most + " ticks");
+	}
+
+	/** Wherever it is in the picture. One that is far away or beside the picture does no harm. */
+	private void cornerCameraKeepsOffLanterns() {
+		join("alice", start.add(0, 0, 14));
+		// The middle of a block, looking a little down at her.
+		Vec3 camera = new Vec3(Math.floor(start.x) + 0.5, start.y + 4.3, Math.floor(start.z) + 0.5);
+		String wrong = "";
+		// Blocks from the camera: to the side, up, ahead, and whether it is in the way.
+		int[][] places = {{0, 0, 1, 1}, {0, 0, 2, 1}, {0, -1, 2, 1}, {1, 0, 2, 1}, {-1, 0, 2, 1}, {0, 0, 7, 0}, {0, 0, -1, 0}, {3, 0, 1, 0}, {0, 2, 1, 0}};
+		for (int[] place : places) {
+			String at = "%d %d %d ".formatted((int) Math.floor(camera.x) + place[0], (int) start.y + 4 + place[1], (int) Math.floor(camera.z) + place[2]);
+			command("setblock " + at + "lantern[hanging=true] strict");
+			context.waitTicks(3);
+			boolean clear = context.computeOnClient(mc -> AutoDirector.clearOfThings(camera, entity(mc, "alice").orElseThrow().getEyePosition(), entity(mc, "alice").orElseThrow()));
+			wrong += clear == (place[3] == 0) ? "" : java.util.Arrays.toString(place) + " ";
+			command("setblock " + at + "air");
+		}
+		check(wrong.isEmpty(), "each lantern judged as it looks, not " + wrong);
+	}
+
+	/** Under a ceiling as low as they are, a camera above her would have each of them right before it. */
+	private void noLanternBeforeTheLens() {
+		join("alice", start.add(0, 0, 8));
+		String at = "%d %d %d %d %d %d".formatted((int) Math.floor(start.x) - 2, (int) start.y - 1, (int) start.z, (int) Math.floor(start.x) + 2, (int) start.y + 3, (int) start.z + 110);
+		command("fill " + at + " stone hollow");
+		for (int z = 4; z < 110; z += 5) {
+			command("setblock %d %d %d lantern[hanging=true]".formatted((int) Math.floor(start.x), (int) start.y + 2, (int) start.z + z));
+		}
+		try {
+			film("alice");
+			double z = 8;
+			int chases = 0;
+			int hidden = 0;
+			double worst = 0;
+			String when = "";
+			for (int i = 0; i < 380; i++) {
+				z += 0.25;
+				run(z, false);
+				if (kind() != Shot.Kind.CHASE) {
+					continue;
+				}
+				chases++;
+				var pose = camera();
+				// The next one before it.
+				double along = 5 - ((pose.pos().z() - start.z - 4) % 5 + 5) % 5;
+				Vec3 lantern = new Vec3(Math.floor(start.x) + 0.5 - pose.pos().x(), start.y + 2.3 - pose.pos().y(), along);
+				double up = Math.toDegrees(Math.atan2(lantern.y, Math.hypot(lantern.x, lantern.z))) + pose.pitch();
+				double beside = Math.abs(Math.IEEEremainder(Math.toDegrees(Math.atan2(-lantern.x, lantern.z)) - pose.yaw(), 360));
+				// How high it is in the picture, of 60 degrees.
+				double size = 0.5 / lantern.length();
+				if (up < 30 && beside < 48 && size > 0.4) {
+					hidden++;
+				}
+				if (up < 30 && beside < 48 && size > worst) {
+					worst = size;
+					when = "%.2f away, %.0f up, %.0f beside, camera %.2f above the floor in %s".formatted(lantern.length(), up, beside, pose.pos().y() - start.y, shot());
+					context.takeScreenshot("director-lantern");
+				}
+			}
+			check(chases > 30, "a chase, was " + chases);
+			check(hidden == 0, "a lantern before the lens for " + hidden + " of " + chases + " ticks, the worst " + when);
+		} finally {
+			command("fill " + at + " air");
+			command("fill %d %d %d %d %d %d grass_block".formatted((int) Math.floor(start.x) - 2, (int) start.y - 1, (int) start.z, (int) Math.floor(start.x) + 2, (int) start.y - 1, (int) start.z + 110));
+		}
 	}
 
 	private void lostTargetIsHeldThenTheNextPlayer() {

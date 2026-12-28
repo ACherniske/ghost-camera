@@ -18,8 +18,8 @@ import ghostcam.net.BodyDamagedPayload;
 import ghostcam.net.CameraUpdatePayload;
 import ghostcam.net.TargetAdvancementPayload;
 import ghostcam.net.TargetDeathPayload;
-import ghostcam.net.TargetNewsPayload;
 import ghostcam.net.TargetViewPayload;
+import ghostcam.net.TargetWinPayload;
 import ghostcam.net.ViewGrantedPayload;
 import ghostcam.net.ViewRevokedPayload;
 import ghostcam.net.ZoneEditPayload;
@@ -80,6 +80,7 @@ public final class GhostSessions {
 	private final SharedEffects effects = new SharedEffects();
 	private final TargetInfo info = new TargetInfo();
 	private final TargetMaps maps = new TargetMaps();
+	private final RunTimers runs = new RunTimers();
 	private final ZoneEditing editing = new ZoneEditing();
 	private volatile List<Listening> listening = List.of();
 
@@ -274,9 +275,12 @@ public final class GhostSessions {
 				p.whenDecided().accept(new Decision.Deny("player left"));
 			}
 		}
+		runs.tick(server);
 		for (GhostSession s : sessions.values()) {
 			if (sessionOf(s.player()).isPresent()) {
 				sendTargetView(server, s);
+				// Also how it ended.
+				s.subject().ifPresentOrElse(runner -> runs.tell(s.player(), runner, server.getTickCount(), sink), () -> runs.tellTheEnd(s.player(), server.getTickCount(), sink));
 				if (s.subject().filter(ServerPlayer::isAlive).orElse(null) instanceof ServerPlayer runner) {
 					info.tick(s.player(), runner, server.getTickCount(), sink);
 					maps.tick(s.player(), runner, server.getTickCount());
@@ -290,9 +294,9 @@ public final class GhostSessions {
 		listening = listeningNow(server);
 	}
 
-	/** Tells everybody who follows this player. */
-	public void news(ServerPlayer about, Component text) {
-		tell(about, new TargetNewsPayload(text));
+	/** Tells everybody who follows this player whom they have defeated. */
+	public void won(ServerPlayer about, Component defeated) {
+		tell(about, new TargetWinPayload(defeated, about.getMainHandItem().copy()));
 	}
 
 	/** Tells everybody who follows this player of an advancement. */
@@ -352,6 +356,7 @@ public final class GhostSessions {
 		effects.forget(player);
 		info.forget(player);
 		maps.forget(player);
+		runs.forget(player);
 		boolean inWorld = !player.isRemoved();
 		if (inWorld) {
 			// Vanilla re-applies the body view; its centre differs from ours, so it also sends the centre.
@@ -443,6 +448,8 @@ public final class GhostSessions {
 		info.forget(player);
 		maps.forget(player);
 		editing.forget(id);
+		runs.forget(player);
+		runs.left(id);
 		lastReason.computeIfPresent(id, (k, r) -> r.player() == player ? null : r);
 		hits.remove(id);
 		untold.remove(id);

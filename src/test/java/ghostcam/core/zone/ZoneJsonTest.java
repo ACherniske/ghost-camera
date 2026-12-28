@@ -21,11 +21,20 @@ class ZoneJsonTest {
 		var z = new Zone("do3", "Decked Out 3", "minecraft:overworld",
 				List.of(Box3i.of(-100, -64, -100, 100, 120, 100), Box3i.of(101, 0, 0, 150, 50, 20)),
 				Set.of(a), new Access.Listed(Set.of(a, b)), List.of(area), List.of(c1, c2),
-				new ZoneSettings(6.0, AudioMode.CAMERA, Optional.of("Decked Out")));
+				new ZoneSettings(6.0, AudioMode.CAMERA, Optional.of("Decked Out"), new RunTimer(true, Set.of("a", "b"))));
 		var z2 = new Zone("empty", "Plain", "minecraft:the_nether", List.of(Box3i.of(0, 0, 0, 1, 1, 1)),
 				Set.of(b), new Access.Everyone(), List.of(), List.of(), ZoneSettings.defaults());
 
 		assertEquals(List.of(z, z2), ZoneJson.fromJson(ZoneJson.toJson(List.of(z, z2))));
+	}
+
+	/** Zones from before there was a timer have none. */
+	@Test
+	void noTimerIsNotWritten() {
+		var z = new Zone("a", "A", "w", List.of(Box3i.of(0, 0, 0, 1, 1, 1)), Set.of(), new Access.Everyone(), List.of(), List.of(), ZoneSettings.defaults());
+		String json = ZoneJson.toJson(List.of(z));
+		assertFalse(json.contains("timer"), json);
+		assertEquals(RunTimer.OFF, ZoneJson.fromJson(json).getFirst().settings().timer());
 	}
 
 	@Test

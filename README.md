@@ -37,6 +37,8 @@ The director also uses the lens: wide for a chase, tight for a fight, and slowly
 
 **Zones without commands**: press U at two opposite corners (the block the camera is in, or without the camera the one you look at); the box is outlined. Then the list (J) under Zones offers "New zone from the marked box". "Edit" next to a zone you own is for everything else: name, boxes, who may view it, owners, the voice chat group viewers may hear, shared cameras and areas. Shared cameras are in everybody's list and used by the director, those of the area the player is in first. Admins may edit every zone.
 
+**Run timer**: in the zone's "Edit", "Run timer" times runs through the whole zone. If a lobby or a hall is in the zone too, make every room an area instead and say "Part of the timed run: yes" in each. The clock starts when the filmed player goes into the first one, goes on from room to room, and stops when they are out of all of them for 3 seconds, or die. Whoever comes back within 10 seconds goes on with the same run. The time does not count those last seconds outside.
+
 ## Settings
 
 Changes count at once. They are kept in `config/ghostcam-client.json`, and saved cameras in `config/ghostcam/cameras`, one file per server or world. A file with a mistake is copied before it is replaced.
@@ -50,7 +52,7 @@ Changes count at once. They are kept in `config/ghostcam-client.json`, and saved
 | Smoothing: how softly the camera flies and follows, except in first person | `smoothing` | 0 (off) to 3 | 1 (100%) |
 | Hear What the Player Hears: sounds and voice chat as the followed player gets them, instead of those around the camera. Needs the mod on the server, and Simple Voice Chat for the voices | `hearTarget` | on or off | on |
 | Camera Motion: how much the director's camera sways, and shakes with hits and explosions | `cameraMotion` | 0 (off) to 2 | 1 (100%) |
-| Player Info: hearts when the player is hurt, their effects, the chest they have open, a caption for a rare find, a big kill or an advancement, and in first person their hotbar. All but the hearts need the mod on the server, and the player's own inventory cannot be shown | `playerInfo` | on or off | on |
+| Player Info: hearts when the player is hurt, their effects, the chest they have open, a notice for a rare find, a breaking tool, a big kill or an advancement, the time of a timed run, and in first person their hotbar. All but the hearts need the mod on the server, and the player's own inventory cannot be shown | `playerInfo` | on or off | on |
 | Cinema Bars: black bars above and below the director's picture | `cinemaBars` | on or off | off |
 | Look: the colors of the director's picture; Natural only darkens the corners a little | `look` | `off`, `natural`, `warm`, `cold` or `noir` | `natural` |
 | Brighten Dark Places: how much the director lifts what is almost black where the player is in the dark | `brightenDark` | 0 (off) to 1 | 0.7 (70%) |

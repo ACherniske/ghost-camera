@@ -33,7 +33,7 @@ import net.minecraft.world.phys.Vec3;
 /** The camera settings, their screen and their file. */
 public class SettingsClientTests implements FabricClientGameTest {
 	private static final ClientSettings OTHER = new ClientSettings(25, true, 3, 8, 0.5, false, 0.5, false, true, ClientSettings.Look.NOIR, 0.2, true, ClientSettings.Panel.SIMPLE,
-			new ClientSettings.Info(false, false, false, false, false, false, false, true, false, ClientSettings.HeldMap.LOWER_LEFT));
+			new ClientSettings.Info(false, false, false, false, false, false, false, true, false, false, ClientSettings.HeldMap.LOWER_LEFT));
 	private static final int FOV = 70;
 
 	private ClientGameTestContext context;
@@ -348,7 +348,7 @@ public class SettingsClientTests implements FabricClientGameTest {
 		open();
 		context.takeScreenshot("settings-main");
 		click("Info", 0.5);
-		for (String name : List.of("Hearts", "Effects", "Air and Hunger", "Totems and Tools", "Pickups", "Advancements", "Death Card", "Opponent's Health", "Screen Clicks")) {
+		for (String name : List.of("Hearts", "Effects", "Air and Hunger", "Totems and Tools", "Pickups", "Advancements", "Death Card", "Opponent's Health", "Screen Clicks", "Run Timer")) {
 			boolean on = !name.equals("Opponent's Health");
 			check(texts().contains(name + (on ? ": ON" : ": OFF")), name + " at first, were " + texts());
 			click(name, 0.5);
@@ -356,7 +356,7 @@ public class SettingsClientTests implements FabricClientGameTest {
 		}
 		click("Done", 0.5);
 		press(InputConstants.KEY_ESCAPE);
-		check(onDisk().info().equals(new ClientSettings.Info(false, false, false, false, false, false, false, true, false, ClientSettings.HeldMap.OFF)), "saved, was " + onDisk());
+		check(onDisk().info().equals(new ClientSettings.Info(false, false, false, false, false, false, false, true, false, false, ClientSettings.HeldMap.OFF)), "saved, was " + onDisk());
 	}
 
 

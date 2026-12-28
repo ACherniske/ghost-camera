@@ -18,6 +18,8 @@ import ghostcam.core.director.Shot;
 import ghostcam.core.geom.Box3i;
 import ghostcam.core.geom.Pos;
 import ghostcam.core.rules.ServerConfig;
+import ghostcam.core.zone.Area;
+import ghostcam.core.zone.ZoneEdit;
 import ghostcam.core.zone.ZoneEdits;
 import ghostcam.net.OwnScreenPayload;
 import ghostcam.net.TargetInfoPayload;
@@ -162,8 +164,14 @@ public class HudClientTests implements FabricClientGameTest {
 			kit.test("advancementIsAToast", this::advancementIsAToast, this::reset);
 			kit.test("toastIsNotOverThePanel", this::toastIsNotOverThePanel, this::reset);
 			kit.test("toolsAreTold", this::toolsAreTold, this::reset);
+			kit.test("noToastWithoutPlayerInfo", this::noToastWithoutPlayerInfo, this::reset);
+			kit.test("findIsToldOnce", this::findIsToldOnce, this::reset);
+			kit.test("runIsTimedFromRoomToRoom", this::runIsTimedFromRoomToRoom, this::resetRooms);
+			kit.test("deathEndsTheRun", this::deathEndsTheRun, this::resetRooms);
+			kit.test("runTimerIsUnderBossBarsAndCanBeOff", this::runTimerIsUnderBossBarsAndCanBeOff, this::resetRooms);
 			kit.test("pickupsAreCounted", this::pickupsAreCounted, this::reset);
 			kit.test("deathHasACard", this::deathHasACard, this::reset);
+			kit.test("noToastOverTheDeathCard", this::noToastOverTheDeathCard, this::reset);
 			kit.test("huntersShotStillTellsOfThePrey", this::huntersShotStillTellsOfThePrey, this::resetDirector);
 			kit.test("opponentIsShownIfWanted", this::opponentIsShownIfWanted, this::reset);
 			kit.test("clicksOfTheScreenAreHeard", this::clicksOfTheScreenAreHeard, this::reset);
@@ -183,7 +191,7 @@ public class HudClientTests implements FabricClientGameTest {
 			kit.test("manyHeartsAreCounted", this::manyHeartsAreCounted, this::reset);
 			kit.test("madeThingsAreNoFinds", this::madeThingsAreNoFinds, this::reset);
 			kit.test("captionIsNotOverThePanel", this::captionIsNotOverThePanel, this::reset);
-			kit.test("newsIsACaption", this::newsIsACaption, this::reset);
+			kit.test("newsIsAToast", this::newsIsAToast, this::reset);
 			kit.test("firstPersonHasTheHotbar", this::firstPersonHasTheHotbar, this::reset);
 			kit.test("playerInfoCanBeTurnedOff", this::playerInfoCanBeTurnedOff, this::reset);
 			kit.test("targetIsShown", this::targetIsShown, this::reset);
@@ -524,13 +532,13 @@ public class HudClientTests implements FabricClientGameTest {
 		waitUntil(mc -> FrameProbe.allTexts.contains("A chest with quite a long name on it"), "the chest");
 		context.waitTicks(10);
 		advance("nether/all_effects");
-		world.getServer().runOnServer(s -> GhostSessions.running(s).orElseThrow().news(s.getPlayerList().getPlayerByName("alice"), Component.literal("A deal")));
+		context.runOnClient(mc -> AutoDirector.get().toggle());
 		context.waitTicks(14);
 		context.takeScreenshot("info-toast-chest");
 		double end = context.computeOnClient(mc -> FrameProbe.textAt.get("How Did We Get Here?") + (double) mc.font.width("How Did We Get Here?") / mc.getWindow().getGuiScaledWidth());
 		double panel = context.computeOnClient(mc -> FrameProbe.textAt.get("A chest with quite a long name on it"));
 		check(end < panel - 0.02, "beside it, was to " + end + ", the panel from " + panel);
-		check(context.computeOnClient(mc -> FrameProbe.textY.get("A deal") > FrameProbe.textY.get("How Did We Get Here?") + 12), "the caption is below it");
+		check(context.computeOnClient(mc -> FrameProbe.textY.get("alice") > FrameProbe.textY.get("How Did We Get Here?") + 12), "the caption is below it");
 	}
 
 	private void advance(String name) {
@@ -550,11 +558,126 @@ public class HudClientTests implements FabricClientGameTest {
 		tool(1000);
 		context.waitTicks(10);
 		tool(1500);
-		waitUntil(mc -> FrameProbe.allTexts.contains("alice's Diamond Pickaxe is about to break"), "the warning, was " + allTexts());
+		waitUntil(mc -> FrameProbe.allTexts.contains("About to Break") && FrameProbe.allTexts.contains("Diamond Pickaxe"), "the warning, was " + allTexts());
 		context.waitTicks(8);
 		context.takeScreenshot("info-tool");
 		wears(p -> p.level().broadcastEntityEvent(p, EntityEvent.MAINHAND_BREAK));
-		waitUntil(mc -> FrameProbe.allTexts.contains("alice's Diamond Pickaxe broke"), "the end of it, was " + allTexts());
+		waitUntil(mc -> FrameProbe.allTexts.contains("Broken!"), "the end of it, was " + allTexts());
+	}
+
+	private void noToastWithoutPlayerInfo() {
+		followAlice();
+		context.runOnClient(mc -> {
+			SettingsFile.get().set(SettingsFile.get().settings().withPlayerInfo(false));
+			FrameProbe.sounds.clear();
+		});
+		give(new ItemStack(Items.ENCHANTED_GOLDEN_APPLE));
+		context.waitTicks(20);
+		check(context.computeOnClient(mc -> FrameProbe.sounds.stream().noneMatch(s -> s.startsWith("ui.toast"))), "nothing is heard of what is not shown");
+	}
+
+	/** It is seen on the ground and in the hotbar. */
+	private void findIsToldOnce() {
+		followAlice();
+		finds(new ItemStack(Items.ENCHANTED_GOLDEN_APPLE));
+		context.waitTicks(20);
+		check(allTexts().stream().filter(t -> t.equals("Rare Find!")).count() == 1, "one toast, were " + allTexts());
+	}
+
+	private static final String CLOCK = "\\d+:\\d\\d";
+
+	private ZoneEdits.Result arena(MinecraftServer s, ZoneEdit edit) {
+		return ZoneEdits.apply(ZoneStore.get(s).registry(), ServerConfig.defaults(), new UUID(0, 0), true, edit);
+	}
+
+	/** Two rooms with a corridor between them that belongs to neither. */
+	private void rooms() {
+		world.getServer().runOnServer(s -> {
+			for (int room = 0; room < 2; room++) {
+				int x = (int) Math.floor(far.x) + 4 + 5 * room;
+				var box = Box3i.of(x, (int) Math.floor(far.y) - 1, (int) Math.floor(far.z) - 2, x + 2, (int) Math.floor(far.y) + 3, (int) Math.floor(far.z) + 2);
+				var made = arena(s, new ZoneEdit.PutArea("arena", new Area("", "Room " + room, List.of(box), List.of())));
+				check(made instanceof ZoneEdits.Result.Ok, "a room, was " + made);
+				made = arena(s, new ZoneEdit.TimeRuns("arena", Optional.of("room_" + room), true));
+				check(made instanceof ZoneEdits.Result.Ok, "timed, was " + made);
+			}
+		});
+	}
+
+	private void resetRooms() {
+		world.getServer().runOnServer(s -> {
+			arena(s, new ZoneEdit.RemoveArea("arena", "room_0"));
+			arena(s, new ZoneEdit.RemoveArea("arena", "room_1"));
+		});
+		command("bossbar remove test:bar");
+		reset();
+	}
+
+	private void goes(double x) {
+		wears(p -> p.teleportTo(p.level(), far.x + x, far.y, far.z, Set.of(), 0, 0, true));
+	}
+
+	private boolean says(String pattern) {
+		return allTexts().stream().anyMatch(t -> t.matches(pattern));
+	}
+
+	private void runIsTimedFromRoomToRoom() {
+		rooms();
+		followAlice();
+		context.waitTicks(10);
+		check(!says(CLOCK), "none in the lobby, were " + allTexts());
+		goes(5);
+		context.waitTicks(50);
+		check(says("0:02") && allTexts().stream().filter(t -> t.matches(CLOCK)).count() == 1, "it runs, were " + allTexts());
+		context.takeScreenshot("info-run");
+		goes(7.5);
+		for (int i = 0; i < 40; i++) {
+			context.waitTick();
+			check(says(CLOCK) && !says(CLOCK + "\\.\\d\\d"), "it goes on in the corridor, were " + allTexts());
+		}
+		goes(10);
+		context.waitTicks(30);
+		check(says("0:0[56]"), "and in the next room, were " + allTexts());
+		goes(0);
+		waitUntil(mc -> FrameProbe.allTexts.stream().anyMatch(t -> t.matches("0:0[67]\\.\\d\\d")), "the result");
+		context.waitTicks(12);
+		context.takeScreenshot("info-run-finished");
+		context.waitTicks(220);
+		check(!says(CLOCK + ".*"), "gone after a while, were " + allTexts());
+	}
+
+	private void deathEndsTheRun() {
+		rooms();
+		followAlice();
+		goes(5);
+		context.waitTicks(30);
+		check(says("0:01"), "it runs, were " + allTexts());
+		wears(p -> p.kill(p.level()));
+		waitUntil(mc -> FrameProbe.allTexts.stream().anyMatch(t -> t.matches("0:01\\.\\d\\d")), "how long it was");
+		context.waitTicks(12);
+		context.takeScreenshot("info-run-died");
+	}
+
+	private void runTimerIsUnderBossBarsAndCanBeOff() {
+		rooms();
+		followAlice();
+		goes(5);
+		context.waitTicks(25);
+		double alone = context.computeOnClient(mc -> clockY());
+		command("bossbar add test:bar \"The Boss\"");
+		command("bossbar set test:bar players @a");
+		context.waitTicks(10);
+		double under = context.computeOnClient(mc -> clockY());
+		context.takeScreenshot("info-run-boss");
+		check(under > alone + 10, "below the bar, was " + alone + " and " + under);
+		context.runOnClient(mc -> SettingsFile.get().set(SettingsFile.get().settings().withInfo(ClientSettings.Info.DEFAULTS.withRunTimer(false))));
+		context.waitTicks(3);
+		check(!says(CLOCK), "off, were " + allTexts());
+	}
+
+	private static double clockY() {
+		// Of the text that is there now, as earlier ones are kept.
+		return FrameProbe.textY.get(FrameProbe.allTexts.stream().filter(t -> t.matches(CLOCK)).findFirst().orElseThrow());
 	}
 
 	private void tool(int damage) {
@@ -588,12 +711,34 @@ public class HudClientTests implements FabricClientGameTest {
 		context.waitTicks(4);
 		context.takeScreenshot("info-pickups");
 		finds(new ItemStack(Items.ENCHANTED_GOLDEN_APPLE));
-		check(!allTexts().contains("+1 Enchanted Golden Apple") && allTexts().contains("alice found Enchanted Golden Apple"), "that is a caption, was " + allTexts());
+		check(!allTexts().contains("+1 Enchanted Golden Apple") && allTexts().contains("Rare Find!") && allTexts().contains("Enchanted Golden Apple"), "that is a toast, was " + allTexts());
 		context.waitTicks(80);
 		check(allTexts().stream().noneMatch(t -> t.startsWith("+")), "gone after a while, was " + allTexts());
 		info(i -> i.withPickups(false));
 		finds(new ItemStack(Items.EMERALD));
 		check(allTexts().stream().noneMatch(t -> t.startsWith("+")), "turned off, was " + allTexts());
+	}
+
+	private void noToastOverTheDeathCard() {
+		followAlice();
+		wears(p -> {
+			p.setItemSlot(EquipmentSlot.HEAD, new ItemStack(Items.IRON_HELMET));
+			p.setItemSlot(EquipmentSlot.LEGS, new ItemStack(Items.IRON_LEGGINGS));
+			p.doTick();
+		});
+		context.waitTicks(10);
+		wears(p -> {
+			for (byte event : new byte[] {EntityEvent.HEAD_BREAK, EntityEvent.LEGS_BREAK}) {
+				p.level().broadcastEntityEvent(p, event);
+			}
+		});
+		context.waitTicks(3);
+		wears(p -> p.kill(p.level()));
+		waitUntil(mc -> FrameProbe.allTexts.contains("alice was killed"), "the card");
+		context.waitTicks(12);
+		context.takeScreenshot("info-death-toasts");
+		double[] y = context.computeOnClient(mc -> new double[] {FrameProbe.textY.get("alice was killed"), FrameProbe.textY.get("Iron Leggings")});
+		check(allTexts().contains("Iron Leggings") && y[0] > y[1] + 14, "the card is below the last toast, was at " + y[0] + " and the toast at " + y[1]);
 	}
 
 	private void deathHasACard() {
@@ -1158,31 +1303,31 @@ public class HudClientTests implements FabricClientGameTest {
 		open(Blocks.ANVIL, "Repair", AnvilMenu::new, m -> { });
 		give(new ItemStack(Items.ENCHANTED_GOLDEN_APPLE));
 		context.waitTicks(10);
-		check(allTexts().stream().noneMatch(t -> t.contains("found")), "made, not found, was " + allTexts());
+		check(allTexts().stream().noneMatch(t -> t.contains("Rare Find!")), "made, not found, was " + allTexts());
 		give(ItemStack.EMPTY);
 		wears(ServerPlayer::closeContainer);
 		context.waitTicks(10);
 		wears(p -> p.openMenu(new SimpleMenuProvider((id, inventory, q) -> ChestMenu.threeRows(id, inventory), Component.literal("Loot"))));
 		waitUntil(mc -> FrameProbe.allTexts.contains("Loot"), "the chest");
 		give(new ItemStack(Items.ENCHANTED_GOLDEN_APPLE));
-		waitUntil(mc -> FrameProbe.allTexts.contains("alice found Enchanted Golden Apple"), "found in a chest");
+		waitUntil(mc -> FrameProbe.allTexts.contains("Rare Find!"), "found in a chest");
 	}
 
 	private void captionIsNotOverThePanel() {
 		followAlice();
 		open(Blocks.ANVIL, "Repair", AnvilMenu::new, m -> { });
-		world.getServer().runOnServer(s -> GhostSessions.running(s).orElseThrow().news(s.getPlayerList().getPlayerByName("alice"), Component.literal("A deal")));
+		context.runOnClient(mc -> AutoDirector.get().toggle());
 		context.waitTicks(10);
-		double at = context.computeOnClient(mc -> FrameProbe.textAt.get("A deal"));
+		double at = context.computeOnClient(mc -> FrameProbe.textAt.get("alice"));
 		double panel = context.computeOnClient(mc -> FrameProbe.textAt.get("Repair"));
 		check(panel > 0.5 && at < 0.4, "on the free side, was " + at + ", the panel " + panel);
 		wears(ServerPlayer::closeContainer);
 		context.waitTicks(14);
-		double after = context.computeOnClient(mc -> FrameProbe.textAt.get("A deal"));
+		double after = context.computeOnClient(mc -> FrameProbe.textAt.get("alice"));
 		check(after > 0.4 && after < 0.5, "in the middle again, was " + after);
 	}
 
-	private void newsIsACaption() {
+	private void newsIsAToast() {
 		followAlice();
 		give(new ItemStack(Items.DIRT));
 		context.waitTicks(10);
@@ -1190,11 +1335,11 @@ public class HudClientTests implements FabricClientGameTest {
 		give(new ItemStack(Items.COBBLESTONE));
 		waitUntil(mc -> FrameProbe.allTexts.contains("Stone Age"), "the advancement");
 		give(new ItemStack(Items.ENCHANTED_GOLDEN_APPLE));
-		waitUntil(mc -> FrameProbe.allTexts.contains("alice found Enchanted Golden Apple"), "the find");
+		waitUntil(mc -> FrameProbe.allTexts.contains("Rare Find!") && FrameProbe.allTexts.contains("Enchanted Golden Apple"), "the find");
 		context.waitTicks(120);
 		check(allTexts().equals(List.of("Chase: alice", "Zone: arena")), "gone after a while, was " + allTexts());
-		world.getServer().runOnServer(s -> GhostSessions.running(s).orElseThrow().news(s.getPlayerList().getPlayerByName("alice"), Component.translatable("ghostcam.info.defeated", "alice", "Ravager")));
-		waitUntil(mc -> FrameProbe.allTexts.contains("alice defeated Ravager"), "the kill");
+		world.getServer().runOnServer(s -> GhostSessions.running(s).orElseThrow().won(s.getPlayerList().getPlayerByName("alice"), Component.literal("Ravager")));
+		waitUntil(mc -> FrameProbe.allTexts.contains("Defeated!") && FrameProbe.allTexts.contains("Ravager"), "the kill");
 		context.waitTicks(8);
 		context.takeScreenshot("info-news");
 	}

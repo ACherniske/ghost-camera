@@ -12,17 +12,26 @@ import static ghostcam.test.GhostTestKit.centerZ;
 import static ghostcam.test.GhostTestKit.submit;
 
 import ghostcam.core.geom.Box3i;
+import ghostcam.core.rules.ServerConfig;
+import ghostcam.core.run.RunClock;
 import ghostcam.core.zone.Access;
 import ghostcam.core.zone.AudioMode;
 import ghostcam.core.zone.Zone;
+import ghostcam.core.zone.ZoneEdit;
+import ghostcam.core.zone.ZoneEdits;
 import ghostcam.net.CameraUpdatePayload;
 import ghostcam.net.TargetInfoPayload;
-import ghostcam.net.TargetNewsPayload;
+import ghostcam.net.TargetRunPayload;
 import ghostcam.net.TargetViewPayload;
+import ghostcam.net.TargetWinPayload;
 import ghostcam.server.GhostSessions;
+import ghostcam.server.ZoneStore;
 import ghostcam.test.mixin.ChunkSenderAccess;
 import java.util.List;
+import java.util.Optional;
 import java.util.OptionalInt;
+import java.util.Set;
+import java.util.UUID;
 import net.fabricmc.fabric.api.gametest.v1.GameTest;
 import net.minecraft.core.BlockPos;
 import net.minecraft.gametest.framework.GameTestHelper;
@@ -572,9 +581,9 @@ public class EntityGameTests {
 				.thenExecute(() -> {
 					kill(helper, EntityTypes.SPIDER, runner);
 					kill(helper, EntityTypes.RAVAGER, other);
-					helper.assertValueEqual(news(player, "defeated"), 0L, "news of a small one, and somebody else's");
+					helper.assertValueEqual(wins(player), 0L, "news of a small one, and somebody else's");
 					kill(helper, EntityTypes.RAVAGER, runner);
-					helper.assertValueEqual(news(player, "defeated"), 1L, "news of a big one");
+					helper.assertValueEqual(wins(player), 1L, "news of a big one");
 					// The spider was the first monster, which is an advancement as well.
 					long before = advancements(player);
 					var advancement = helper.getLevel().getServer().getAdvancements().get(Identifier.withDefaultNamespace("story/mine_stone"));
@@ -594,9 +603,51 @@ public class EntityGameTests {
 		return GhostTestKit.RecordingSink.INSTANCE.sentTo(player, TargetAdvancementPayload.class).size();
 	}
 
-	private static long news(ServerPlayer player, String what) {
-		return GhostTestKit.RecordingSink.INSTANCE.sentTo(player, TargetNewsPayload.class).stream()
-				.filter(n -> n.text().getContents() instanceof TranslatableContents t && t.getKey().equals("ghostcam.info." + what)).count();
+	private static long wins(ServerPlayer player) {
+		return GhostTestKit.RecordingSink.INSTANCE.sentTo(player, TargetWinPayload.class).size();
+	}
+
+	private static List<TargetRunPayload> runs(ServerPlayer player) {
+		return GhostTestKit.RecordingSink.INSTANCE.sentTo(player, TargetRunPayload.class);
+	}
+
+	/** Also when they are out of the zone and so out of sight. */
+	@GameTest(maxTicks = GhostTestKit.LOAD_TICKS)
+	public void runThroughAZoneIsTimed(GameTestHelper helper) {
+		GhostSessions sessions = GhostTestKit.sessions(helper);
+		Zone zone = GhostTestKit.zoneOverTest(helper, new Access.Everyone());
+		var server = helper.getLevel().getServer();
+		Vec3 inside = cameraOf(zone);
+		Vec3 outside = inside.add(0, 100, 0);
+		ServerPlayer player = TestPlayers.survivalAt(helper, inside.add(BODY_OFFSET, 0, 0));
+		ServerPlayer runner = TestPlayers.survivalAt(helper, inside);
+		runner.setNoGravity(true);
+		helper.startSequence()
+				.thenExecute(() -> {
+					var made = ZoneEdits.apply(ZoneStore.get(server).registry(), ServerConfig.defaults(), new UUID(0, 0), true, new ZoneEdit.TimeRuns(zone.id(), Optional.empty(), true));
+					helper.assertTrue(made instanceof ZoneEdits.Result.Ok, "timed, was " + made);
+					runner.teleportTo(helper.getLevel(), outside.x, outside.y, outside.z, Set.of(), 0, 0, true);
+				})
+				.thenIdle(3)
+				.thenExecute(() -> {
+					runner.teleportTo(helper.getLevel(), inside.x, inside.y, inside.z, Set.of(), 0, 0, true);
+					follow(sessions, player, zone, OptionalInt.of(runner.getId()));
+				})
+				.thenIdle(45)
+				.thenExecute(() -> {
+					var last = runs(player).getLast();
+					helper.assertTrue(last.state() == RunClock.State.RUNNING && last.ticks() >= 20 && last.entityId() == runner.getId(), "it runs, was " + last);
+					helper.assertTrue(runs(player).size() <= 4, "about once a second, were " + runs(player));
+					runner.teleportTo(helper.getLevel(), outside.x, outside.y, outside.z, Set.of(), 0, 0, true);
+				})
+				.thenIdle(RunClock.GAP + 5)
+				.thenExecute(() -> {
+					var last = runs(player).getLast();
+					helper.assertTrue(last.state() == RunClock.State.FINISHED && last.ticks() > 40 && last.ticks() < 52, "the result, was " + last);
+				})
+				.thenIdle(RunClock.SHOWN)
+				.thenExecute(() -> helper.assertTrue(runs(player).getLast().state() == RunClock.State.NONE, "over, was " + runs(player).getLast()))
+				.thenSucceed();
 	}
 
 	/** Only when something changes. */

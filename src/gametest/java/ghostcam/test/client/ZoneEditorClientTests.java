@@ -17,6 +17,7 @@ import ghostcam.core.rules.ServerConfig;
 import ghostcam.core.zone.Area;
 import ghostcam.core.zone.Camera;
 import ghostcam.core.zone.CameraKind;
+import ghostcam.core.zone.RunTimer;
 import ghostcam.core.zone.Zone;
 import ghostcam.core.zone.ZoneEdit;
 import ghostcam.core.zone.ZoneInfo;
@@ -26,6 +27,7 @@ import ghostcam.server.ZoneStore;
 import java.util.List;
 import java.util.Optional;
 import java.util.Random;
+import java.util.Set;
 import java.util.function.Predicate;
 import net.fabricmc.fabric.api.client.gametest.v1.FabricClientGameTest;
 import net.fabricmc.fabric.api.client.gametest.v1.context.ClientGameTestContext;
@@ -65,6 +67,7 @@ public class ZoneEditorClientTests implements FabricClientGameTest {
 			kit.test("boxesAreAddedAndRemoved", this::boxesAreAddedAndRemoved, this::reset);
 			kit.test("shotIsSharedAndShown", this::shotIsSharedAndShown, this::reset);
 			kit.test("areaOrdersItsCameras", this::areaOrdersItsCameras, this::reset);
+			kit.test("roomsAreTimed", this::roomsAreTimed, this::reset);
 			kit.test("viewersAndGroupAreSet", this::viewersAndGroupAreSet, this::reset);
 			kit.test("directorUsesSharedCameras", this::directorUsesSharedCameras, this::reset);
 			kit.test("outlinesComeAndGo", this::outlinesComeAndGo, this::reset);
@@ -386,6 +389,22 @@ public class ZoneEditorClientTests implements FabricClientGameTest {
 		check(zone().areas().equals(List.of(new Area("yard", "Yard", List.of(box(start, start.offset(4, 4, 4))), List.of("b", "a")))), "B first, was " + zone().areas());
 		click("2. A", 5);
 		check(zone().areas().getFirst().cameraIds().equals(List.of("b")), "A removed, was " + zone().areas());
+	}
+
+	private void roomsAreTimed() {
+		makeZone("Home");
+		mark(start, start.offset(4, 4, 4));
+		edit("Home");
+		choose("New area");
+		typeName("Yard");
+		choose("Area: Yard");
+		choose("Part of the timed run: no");
+		check(labels().contains("Part of the timed run: yes") && stored("home").settings().timer().equals(new RunTimer(false, Set.of("yard"))), "the yard, was " + stored("home").settings());
+		press(InputConstants.KEY_ESCAPE);
+		check(labels().contains("Run timer: 1 areas"), "said for the zone, were " + labels());
+		context.takeScreenshot("zone-editor-timer");
+		choose("Run timer: 1 areas");
+		check(labels().contains("Run timer: whole zone") && stored("home").settings().timer().everywhere(), "everywhere, were " + labels());
 	}
 
 	private void viewersAndGroupAreSet() {

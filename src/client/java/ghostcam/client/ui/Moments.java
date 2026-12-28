@@ -83,8 +83,7 @@ public final class Moments {
 		}
 		ItemStack stack = item.getItem();
 		if (PlayerInfo.rare(stack)) {
-			// Worth the big words.
-			PlayerInfo.get().say(Component.translatable("ghostcam.info.found", PlayerInfo.player().orElseThrow().getDisplayName(), stack.getHoverName()));
+			PlayerInfo.get().toasts().add("found", stack.getHoverName(), stack, Toasts.Kind.GREAT);
 			return;
 		}
 		for (Pickup pickup : pickups) {
@@ -123,7 +122,7 @@ public final class Moments {
 		}
 		ItemStack broken = who.getItemBySlot(slot).isEmpty() ? worn.getOrDefault(slot, ItemStack.EMPTY) : who.getItemBySlot(slot);
 		if (!broken.isEmpty()) {
-			PlayerInfo.get().say(Component.translatable("ghostcam.info.broke", who.getDisplayName(), broken.getHoverName()), broken.copy());
+			PlayerInfo.get().toasts().add("broke", broken.getHoverName(), broken, Toasts.Kind.BAD);
 		}
 	}
 
@@ -182,7 +181,7 @@ public final class Moments {
 			ItemStack before = worn.getOrDefault(slot, ItemStack.EMPTY);
 			// Only by using it: who takes up an old tool knows that it is old.
 			if (wanted().moments() && wornOut(stack) && ItemStack.isSameItem(stack, before) && !wornOut(before) && before.getDamageValue() < stack.getDamageValue()) {
-				PlayerInfo.get().say(Component.translatable("ghostcam.info.breaking", now.getDisplayName(), stack.getHoverName()), stack.copy());
+				PlayerInfo.get().toasts().add("breaking", stack.getHoverName(), stack, Toasts.Kind.BAD);
 			}
 			if (stack.isEmpty()) {
 				worn.remove(slot);
@@ -267,7 +266,7 @@ public final class Moments {
 		pose.pushMatrix();
 		// Beside the body, and above the chat, which says it too.
 		double wide = width + look.border + CARD_MARGIN;
-		pose.translate((float) (graphics.guiWidth() - wide * shown), Math.max(CARD_TOP, (graphics.guiHeight() - height) / 3));
+		pose.translate((float) (graphics.guiWidth() - wide * shown), (float) Math.max(Math.max(CARD_TOP, (graphics.guiHeight() - height) / 3), PlayerInfo.get().toasts().side() + look.border + 2));
 		look.panel(graphics, width, height, font.width(message), 0xB04038);
 		graphics.text(font, message, 8, 7, look.ink, look.shadow);
 		graphics.text(font, survived, CARD_EDGE, 21, look.soft, look.shadow);
