@@ -11,7 +11,9 @@ import ghostcam.client.ui.PickerScreen;
 import ghostcam.client.ui.SettingsScreen;
 import ghostcam.core.camera.CameraPose;
 import ghostcam.core.camera.ClientSettings;
+import ghostcam.core.camera.ClientSettings.Toggle;
 import ghostcam.core.camera.FollowMode;
+import ghostcam.core.director.Shot;
 import ghostcam.core.geom.Pos;
 import ghostcam.core.zone.CameraKind;
 import ghostcam.test.client.mixin.ChatAccess;
@@ -20,20 +22,27 @@ import java.io.UncheckedIOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
+import java.util.Locale;
+import java.util.Map;
 import java.util.Optional;
+import java.util.function.Function;
 import net.fabricmc.fabric.api.client.gametest.v1.FabricClientGameTest;
 import net.fabricmc.fabric.api.client.gametest.v1.context.ClientGameTestContext;
 import net.fabricmc.fabric.api.client.gametest.v1.context.TestSingleplayerContext;
 import net.minecraft.client.KeyMapping;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.components.AbstractWidget;
+import net.minecraft.client.gui.components.Button;
+import net.minecraft.client.gui.components.Checkbox;
+import net.minecraft.client.gui.components.StringWidget;
+import net.minecraft.locale.Language;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.phys.Vec3;
 
 /** The camera settings, their screen and their file. */
 public class SettingsClientTests implements FabricClientGameTest {
-	private static final ClientSettings OTHER = new ClientSettings(25, true, 3, 8, 0.5, false, 0.5, false, true, ClientSettings.Look.NOIR, 0.2, true, ClientSettings.Panel.SIMPLE,
-			new ClientSettings.Info(false, false, false, false, false, false, false, true, false, false, ClientSettings.HeldMap.LOWER_LEFT));
+	private static final ClientSettings OTHER = ClientSettings.DEFAULTS.withStartSpeed(25).with(Toggle.GLIDE, true).withGlideSeconds(3).withFollowDistance(8).withSmoothing(0.5).with(Toggle.PLAYER_INFO, false)
+			.withLook(ClientSettings.Look.NOIR).withStyle(ClientSettings.Panel.SIMPLE).withShot(Shot.Kind.SIDE, false).withHeldMap(ClientSettings.HeldMap.LOWER_LEFT);
 	private static final int FOV = 70;
 
 	private ClientGameTestContext context;
@@ -61,9 +70,16 @@ public class SettingsClientTests implements FabricClientGameTest {
 			kit.test("otherSettingsKeepTheWheelsSpeed", this::otherSettingsKeepTheWheelsSpeed, this::reset);
 			kit.test("distanceAndSmoothingReachTheCamera", this::distanceAndSmoothingReachTheCamera, this::reset);
 			kit.test("listOpensTheSettings", this::listOpensTheSettings, this::reset);
-			kit.test("panelsCanBeChanged", this::panelsCanBeChanged, this::reset);
+			kit.test("everythingHasRoomAndATip", this::everythingHasRoomAndATip, this::reset);
 			kit.test("everyPopupHasAToggle", this::everyPopupHasAToggle, this::reset);
-			kit.test("heldMapCanBeShown", this::heldMapCanBeShown, this::reset);
+			kit.test("playerInfoGraysTheRest", this::playerInfoGraysTheRest, this::reset);
+			kit.test("markersGrayWhatNeedsThem", this::markersGrayWhatNeedsThem, this::reset);
+			kit.test("mapCanBeShown", this::mapCanBeShown, this::reset);
+			kit.test("oneStyleMakesItCustom", this::oneStyleMakesItCustom, this::reset);
+			kit.test("shotsCanBeOff", this::shotsCanBeOff, this::reset);
+			kit.test("resetLeavesTheOtherTabs", this::resetLeavesTheOtherTabs, this::reset);
+			kit.test("searchFindsInAllTabs", this::searchFindsInAllTabs, this::reset);
+			kit.test("settingsCanBeCopied", this::settingsCanBeCopied, this::reset);
 			kit.test("lookingWritesNothing", this::lookingWritesNothing, this::reset);
 			kit.test("stoppedGlideKeepsItsFov", this::stoppedGlideKeepsItsFov, this::reset);
 		});
@@ -128,6 +144,17 @@ public class SettingsClientTests implements FabricClientGameTest {
 		check(!context.computeOnClient(Minecraft::isPaused), "the world goes on");
 	}
 
+	/** The tab of the last time may be another one. */
+	private void openCamera() {
+		open();
+		tab("Camera");
+	}
+
+	private void tab(String name) {
+		click(mc -> mc.gui.screen().children().stream().filter(c -> c instanceof Button b && b.getMessage().getString().equals(name)).map(AbstractWidget.class::cast).findFirst()
+				.orElseThrow(() -> new AssertionError("expected: a tab " + name)), 0.5);
+	}
+
 	private void checkScreen(Class<?> wanted) {
 		Object screen = context.computeOnClient(mc -> mc.gui.screen());
 		check(wanted == null ? screen == null : wanted.isInstance(screen), "screen " + wanted + ", was " + screen);
@@ -140,10 +167,12 @@ public class SettingsClientTests implements FabricClientGameTest {
 
 	/** Clicks the widget whose text starts with this, at a part of its width. */
 	private void click(String text, double part) {
+		click(mc -> widget(mc, text), part);
+	}
+
+	private void click(Function<Minecraft, AbstractWidget> which, double part) {
 		double[] at = context.computeOnClient(mc -> {
-			var widget = mc.gui.screen().children().stream().filter(AbstractWidget.class::isInstance).map(AbstractWidget.class::cast)
-					.filter(w -> w.getMessage().getString().startsWith(text)).findFirst()
-					.orElseThrow(() -> new AssertionError("expected: a widget " + text));
+			var widget = which.apply(mc);
 			double scale = (double) mc.getWindow().getScreenWidth() / mc.getWindow().getGuiScaledWidth();
 			return new double[] {(widget.getX() + 1 + (widget.getWidth() - 2) * part) * scale, (widget.getY() + widget.getHeight() / 2.0) * scale};
 		});
@@ -177,16 +206,16 @@ public class SettingsClientTests implements FabricClientGameTest {
 
 	/** The next start reads the file, as load() does here. */
 	private void settingsSurviveARestart() {
-		open();
+		openCamera();
 		click("Glide to Cameras", 0.5);
 		click("Glide Time", 1);
 		click("Start Speed", 1);
 		click("Follow Distance", 1);
 		click("Smoothing", 0);
-		click("Hear What the Player Hears", 0.5);
+		click("Sound From", 0.5);
 		press(InputConstants.KEY_ESCAPE);
 		checkScreen(null);
-		var wanted = new ClientSettings(100, true, 10, 32, 0, false, 1, true, false, ClientSettings.Look.NATURAL, 0.7, false, ClientSettings.Panel.PARCHMENT, ClientSettings.Info.DEFAULTS);
+		var wanted = ClientSettings.DEFAULTS.withStartSpeed(100).with(Toggle.GLIDE, true).withGlideSeconds(10).withFollowDistance(32).withSmoothing(0).with(Toggle.HEAR_TARGET, false);
 		check(settings().equals(wanted), wanted + ", was " + settings());
 		context.runOnClient(mc -> {
 			SettingsFile.get().set(ClientSettings.DEFAULTS);
@@ -202,10 +231,10 @@ public class SettingsClientTests implements FabricClientGameTest {
 		context.runOnClient(mc -> SettingsFile.get().load());
 		check(settings().equals(ClientSettings.DEFAULTS), "defaults, were " + settings());
 		check(context.computeOnClient(mc -> Files.exists(backup())), "a backup");
-		open();
+		openCamera();
 		click("Glide to Cameras", 0.5);
 		press(InputConstants.KEY_ESCAPE);
-		check(onDisk().equals(ClientSettings.DEFAULTS.withGlide(true)), "can be saved again, was " + onDisk());
+		check(onDisk().equals(ClientSettings.DEFAULTS.with(Toggle.GLIDE, true)), "can be saved again, was " + onDisk());
 	}
 
 	/** A folder stands in for a file that can be neither read nor copied. */
@@ -220,10 +249,10 @@ public class SettingsClientTests implements FabricClientGameTest {
 				throw new UncheckedIOException(e);
 			}
 		});
-		open();
+		openCamera();
 		click("Glide to Cameras", 0.5);
 		press(InputConstants.KEY_ESCAPE);
-		check(settings().glide(), "used until the game ends");
+		check(settings().on(Toggle.GLIDE), "used until the game ends");
 		check(!context.computeOnClient(mc -> Files.exists(SettingsFile.get().path())), "nothing written");
 		check(context.computeOnClient(mc -> FrameProbe.overlayText).startsWith("Could not save the settings"), "it says so");
 	}
@@ -233,7 +262,7 @@ public class SettingsClientTests implements FabricClientGameTest {
 		press(InputConstants.KEY_1);
 		check(Math.abs(gone() - 10) < 0.01, "a cut at first, was " + gone());
 		context.runOnClient(mc -> CameraRig.get().setPose(new CameraPose(new Pos(start.x, start.y + 5, start.z), 0, 0)));
-		open();
+		openCamera();
 		click("Glide to Cameras", 0.5);
 		press(InputConstants.KEY_ESCAPE);
 		context.getInput().pressKey(InputConstants.KEY_1);
@@ -242,7 +271,7 @@ public class SettingsClientTests implements FabricClientGameTest {
 	}
 
 	private void glideTimeIsUsed() {
-		context.runOnClient(mc -> SettingsFile.get().set(new ClientSettings(10, true, 4, 5, 1, true, 1, true, false, ClientSettings.Look.NATURAL, 0.7, false, ClientSettings.Panel.PARCHMENT, ClientSettings.Info.DEFAULTS)));
+		context.runOnClient(mc -> SettingsFile.get().set(ClientSettings.DEFAULTS.with(Toggle.GLIDE, true).withGlideSeconds(4)));
 		cameraOnWithAShot(null);
 		context.getInput().pressKey(InputConstants.KEY_1);
 		context.waitTicks(45);
@@ -252,7 +281,7 @@ public class SettingsClientTests implements FabricClientGameTest {
 	}
 
 	private void slidersCountAtOnce() {
-		open();
+		openCamera();
 		check(texts().containsAll(List.of("Start Speed: 10 blocks/s", "Glide to Cameras: OFF", "Glide Time: 1.5 s", "Follow Distance: 5 blocks", "Smoothing: 100%")),
 				"the settings, were " + texts());
 		click("Start Speed", 1);
@@ -266,7 +295,7 @@ public class SettingsClientTests implements FabricClientGameTest {
 			CameraRig.get().turnOn();
 			CameraRig.get().wheel(1);
 		});
-		open();
+		openCamera();
 		click("Glide to Cameras", 0.5);
 		press(InputConstants.KEY_ESCAPE);
 		double speed = context.computeOnClient(mc -> CameraRig.get().speed());
@@ -283,12 +312,14 @@ public class SettingsClientTests implements FabricClientGameTest {
 	}
 
 	private void distanceAndSmoothingReachTheCamera() {
-		context.runOnClient(mc -> SettingsFile.get().set(new ClientSettings(10, false, 1.5, 10, 0, true, 1, true, false, ClientSettings.Look.NATURAL, 0.7, false, ClientSettings.Panel.PARCHMENT, ClientSettings.Info.DEFAULTS)));
+		context.runOnClient(mc -> SettingsFile.get().set(ClientSettings.DEFAULTS.withFollowDistance(10).withSmoothing(0)));
 		world.getServer().runCommand("summon pig %.3f %.3f %.3f {NoAI:1b,CustomName:\"Pig\"}".formatted(start.x, start.y, start.z + 8));
 		context.waitFor(mc -> pig(mc).isPresent());
 		context.runOnClient(mc -> {
 			CameraRig.get().follow(pig(mc).orElseThrow());
-			CameraRig.get().nextMode();
+			while (CameraRig.get().mode() != FollowMode.ORBIT) {
+				CameraRig.get().nextMode();
+			}
 			CameraRig.get().turn(0, 200);
 		});
 		context.waitTicks(2);
@@ -320,45 +351,185 @@ public class SettingsClientTests implements FabricClientGameTest {
 		checkScreen(PickerScreen.class);
 	}
 
-	private void panelsCanBeChanged() {
-		open();
-		click("Info", 0.5);
-		check(texts().contains("Panels: Parchment"), "parchment at first, were " + texts());
-		click("Panels", 0.5);
-		check(texts().contains("Panels: Normal Inventory"), "the next one, were " + texts());
-		context.takeScreenshot("settings-panels");
-		click("Done", 0.5);
-		press(InputConstants.KEY_ESCAPE);
-		check(onDisk().panel() == ClientSettings.Panel.INVENTORY, "saved, was " + onDisk());
+	private AbstractWidget widget(Minecraft mc, String text) {
+		return mc.gui.screen().children().stream().filter(AbstractWidget.class::isInstance).map(AbstractWidget.class::cast).filter(w -> w.getMessage().getString().startsWith(text)).findFirst()
+				.orElseThrow(() -> new AssertionError("expected: a widget " + text));
 	}
 
-	private void heldMapCanBeShown() {
+	private boolean active(String text) {
+		return context.computeOnClient(mc -> widget(mc, text).active);
+	}
+
+	/** Every tab, with all there is in its place. */
+	private void everythingHasRoomAndATip() {
 		open();
-		click("Info", 0.5);
-		check(texts().contains("Held Map: OFF"), "off at first, were " + texts());
-		click("Held Map", 0.5);
-		check(texts().contains("Held Map: Upper Left"), "the first place, were " + texts());
-		context.takeScreenshot("settings-info");
-		click("Done", 0.5);
-		press(InputConstants.KEY_ESCAPE);
-		check(onDisk().info().heldMap() == ClientSettings.HeldMap.UPPER_LEFT, "saved, was " + onDisk());
+		for (String name : List.of("Camera", "Director", "Shots", "Player", "Popups", "Style", "World")) {
+			tab(name);
+			context.runOnClient(mc -> {
+				var widgets = mc.gui.screen().children().stream().map(AbstractWidget.class::cast).toList();
+				for (var w : widgets) {
+					String text = w.getMessage().getString();
+					check(!text.contains("ghostcam."), "a text for " + text);
+					check(w.getX() >= 0 && w.getY() >= 0 && w.getRight() <= mc.gui.screen().width && w.getBottom() <= mc.gui.screen().height, text + " is on the screen");
+					if (!(w instanceof Checkbox) && !(w instanceof StringWidget)) {
+						check(mc.font.width(text) <= w.getWidth() - 4, text + " has room");
+					}
+					for (var other : widgets) {
+						check(w == other || w.getWidth() == 0 || other.getWidth() == 0 || !w.getRectangle().overlaps(other.getRectangle()), text + " is not over " + other.getMessage().getString());
+					}
+				}
+			});
+			context.takeScreenshot("settings-" + name.toLowerCase(Locale.ROOT));
+		}
 	}
 
 	private void everyPopupHasAToggle() {
 		open();
-		context.takeScreenshot("settings-main");
-		click("Info", 0.5);
-		for (String name : List.of("Hearts", "Effects", "Air and Hunger", "Totems and Tools", "Pickups", "Advancements", "Death Card", "Opponent's Health", "Screen Clicks", "Run Timer")) {
-			boolean on = !name.equals("Opponent's Health");
-			check(texts().contains(name + (on ? ": ON" : ": OFF")), name + " at first, were " + texts());
-			click(name, 0.5);
-			check(texts().contains(name + (on ? ": OFF" : ": ON")), name + " after a click, were " + texts());
+		var wanted = ClientSettings.DEFAULTS;
+		for (var t : Map.of("Player", List.of(Toggle.HEARTS, Toggle.AIR_AND_HUNGER, Toggle.OPPONENT, Toggle.HOTBAR, Toggle.CLICKS, Toggle.LOW_HEALTH_EDGE, Toggle.EFFECT_EDGE),
+				"Popups", List.of(Toggle.RARE_FINDS, Toggle.PICKUPS, Toggle.BIG_KILLS, Toggle.TOOLS, Toggle.TOTEM, Toggle.ADVANCEMENTS, Toggle.DEATH_CARD, Toggle.RUN_TIMER, Toggle.CHESTS, Toggle.PLAYER_NAME)).entrySet()) {
+			tab(t.getKey());
+			for (Toggle toggle : t.getValue()) {
+				String name = Language.getInstance().getOrDefault("ghostcam.settings." + toggle.name().toLowerCase(Locale.ROOT));
+				boolean on = toggle != Toggle.OPPONENT;
+				check(texts().contains(name + (on ? ": ON" : ": OFF")), name + " at first, were " + texts());
+				click(name + ":", 0.5);
+				wanted = wanted.with(toggle, !on);
+				check(settings().equals(wanted), name + " after a click, was " + settings());
+			}
 		}
-		click("Done", 0.5);
 		press(InputConstants.KEY_ESCAPE);
-		check(onDisk().info().equals(new ClientSettings.Info(false, false, false, false, false, false, false, true, false, false, ClientSettings.HeldMap.OFF)), "saved, was " + onDisk());
+		check(onDisk().equals(wanted), "saved, was " + onDisk());
 	}
 
+	private void playerInfoGraysTheRest() {
+		open();
+		for (String tab : List.of("Player", "Popups")) {
+			tab(tab);
+			String other = tab.equals("Player") ? "Effects" : "Pickups";
+			check(active(other), other + " at first");
+			click("Player Info", 0.5);
+			check(!active(other) && active("Player Info"), "only the others are gray");
+			context.takeScreenshot("settings-gray-" + tab.toLowerCase(Locale.ROOT));
+			click("Player Info", 0.5);
+			check(active(other), other + " again");
+		}
+		tab("Player");
+		click("Hearts:", 0.5);
+		check(!active("Hearts Shown For"), "nothing to show for a time");
+		click("Hearts:", 0.5);
+		click("Hearts Shown For", 1);
+		check(texts().contains("Hearts Shown For: Always") && settings().heartsSeconds() == ClientSettings.ALWAYS, "always, was " + settings());
+	}
+
+	private void markersGrayWhatNeedsThem() {
+		open();
+		tab("World");
+		check(active("Areas") && !active("Camera Views") && active("Names"), "zones are shown while editing");
+		click("Show Zones", 0.5);
+		click("Show Zones", 0.5);
+		check(texts().contains("Show Zones: OFF") && !active("Areas") && !active("Names"), "nothing is shown, were " + texts());
+		click("Show Cameras", 0.5);
+		check(texts().contains("Show Cameras: ON") && active("Camera Views") && active("Names"), "cameras are, were " + texts());
+	}
+
+	private void mapCanBeShown() {
+		open();
+		tab("Player");
+		check(texts().contains("Map Preview: OFF"), "off at first, were " + texts());
+		click("Map Preview", 0.5);
+		check(texts().contains("Map Preview: Upper Left"), "the first place, were " + texts());
+		press(InputConstants.KEY_ESCAPE);
+		check(onDisk().heldMap() == ClientSettings.HeldMap.UPPER_LEFT, "saved, was " + onDisk());
+	}
+
+	private void oneStyleMakesItCustom() {
+		open();
+		tab("Style");
+		for (String name : List.of("Chests", "Popups:", "Run Timer", "Death Card", "Map Preview")) {
+			click(name, 0.5);
+			for (int i = 0; i < 3; i++) {
+				context.waitTicks(2);
+				context.takeScreenshot("style-" + name.toLowerCase(Locale.ROOT).replaceAll("\\W+", "-") + "-" + i);
+				click(name, 0.5);
+			}
+			check(texts().contains("Style: Custom"), "they differ, were " + texts());
+			click(name, 0.5);
+			click(name, 0.5);
+			check(texts().contains("Style: Parchment"), "all the same again, were " + texts());
+		}
+		click("Run Timer", 0.5);
+		check(settings().style(ClientSettings.Part.RUN_TIMER) == ClientSettings.Panel.INVENTORY && settings().style(ClientSettings.Part.POPUPS) == ClientSettings.Panel.PARCHMENT, "only the timer, was " + settings());
+		click("Style: Custom", 0.5);
+		check(settings().style().isPresent(), "all the same, was " + settings());
+	}
+
+	private void shotsCanBeOff() {
+		open();
+		tab("Shots");
+		check(!active("Chase"), "always there");
+		click("Mob's View", 0.05);
+		check(settings().equals(ClientSettings.DEFAULTS.withShot(Shot.Kind.HUNTER, false)), "only that one, was " + settings());
+		press(InputConstants.KEY_ESCAPE);
+		check(onDisk().equals(settings()), "saved, was " + onDisk());
+		open();
+		check(!active("Shots"), "the tab of the last time");
+		click("Reset Tab", 0.5);
+		check(settings().equals(ClientSettings.DEFAULTS), "as at first, was " + settings());
+	}
+
+	private void resetLeavesTheOtherTabs() {
+		context.runOnClient(mc -> SettingsFile.get().set(OTHER));
+		openCamera();
+		click("Reset Tab", 0.5);
+		check(settings().startSpeed() == ClientSettings.DEFAULTS.startSpeed() && !settings().on(Toggle.GLIDE) && settings().look() == ClientSettings.Look.NOIR && !settings().shot(Shot.Kind.SIDE),
+				"only the camera, was " + settings());
+	}
+
+	private void type(String text) {
+		context.getInput().typeChars(text);
+		context.waitTicks(2);
+	}
+
+	/** One can type as soon as it is open. */
+	private void searchFindsInAllTabs() {
+		openCamera();
+		click("Search", 0.5);
+		press(InputConstants.KEY_ESCAPE);
+		open();
+		type("hearts");
+		check(texts().stream().anyMatch(t -> t.startsWith("Hearts:")) && texts().stream().anyMatch(t -> t.startsWith("Hearts Shown For")) && texts().stream().noneMatch(t -> t.startsWith("Start Speed")),
+				"those with hearts, were " + texts());
+		check(texts().stream().filter(t -> t.startsWith("Player Info")).count() == 1, "once, were " + texts());
+		context.takeScreenshot("settings-search");
+		click("Hearts:", 0.5);
+		check(!settings().on(Toggle.HEARTS), "it can be changed here");
+		click("Shots", 0.5);
+		check(texts().contains("Silhouette") && !texts().contains("hearts"), "a tab ends the search, were " + texts());
+		type("silhou");
+		check(texts().contains("Silhouette") && !texts().contains("Chase"), "a shot, were " + texts());
+		type("xyz");
+		check(texts().contains("No setting matches"), "nothing, were " + texts());
+		for (int i = 0; i < 9; i++) {
+			press(InputConstants.KEY_BACKSPACE);
+		}
+		check(texts().contains("Chase"), "the tab again, were " + texts());
+	}
+
+	private void settingsCanBeCopied() {
+		context.runOnClient(mc -> SettingsFile.get().set(OTHER));
+		openCamera();
+		click("Export", 0.5);
+		check(texts().contains("Copied!"), "it says so, were " + texts());
+		context.runOnClient(mc -> SettingsFile.get().set(ClientSettings.DEFAULTS.withStartSpeed(33)));
+		click("Import", 0.5);
+		check(texts().contains("Imported!") && texts().contains("Start Speed: 25 blocks/s"), "shown at once, were " + texts());
+		check(settings().equals(OTHER), "all of them, was " + settings());
+		check(context.computeOnClient(mc -> ClientSettings.load(SettingsFile.get().path().resolveSibling("ghostcam-client.before-import.json")).settings().startSpeed()) == 33, "the old ones are kept");
+		context.runOnClient(mc -> mc.keyboardHandler.setClipboard("https://example.com"));
+		click("Import", 0.5);
+		check(texts().contains("Not Imported") && settings().equals(OTHER), "nothing changed, was " + settings());
+	}
 
 	private void lookingWritesNothing() {
 		open();
@@ -368,7 +539,7 @@ public class SettingsClientTests implements FabricClientGameTest {
 	}
 
 	private void stoppedGlideKeepsItsFov() {
-		context.runOnClient(mc -> SettingsFile.get().set(new ClientSettings(10, true, 4, 5, 1, true, 1, true, false, ClientSettings.Look.NATURAL, 0.7, false, ClientSettings.Panel.PARCHMENT, ClientSettings.Info.DEFAULTS)));
+		context.runOnClient(mc -> SettingsFile.get().set(ClientSettings.DEFAULTS.with(Toggle.GLIDE, true).withGlideSeconds(4)));
 		cameraOnWithAShot(40.0);
 		context.getInput().pressKey(InputConstants.KEY_1);
 		context.waitTicks(40);

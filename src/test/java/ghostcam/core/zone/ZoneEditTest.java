@@ -67,7 +67,7 @@ class ZoneEditTest {
 	private static List<ZoneEdit> all() {
 		return List.of(new ZoneEdit.Rename(ID, "x"), new ZoneEdit.AddBox(ID, NEXT), new ZoneEdit.RemoveBox(ID, BOX), new ZoneEdit.OpenToAll(ID, false),
 				new ZoneEdit.AddPlayer(ID, THIRD, true), new ZoneEdit.RemovePlayer(ID, OWNER, true), new ZoneEdit.BroadcastGroup(ID, Optional.of("g")),
-				new ZoneEdit.AddCamera(ID, camera("a", 5)), new ZoneEdit.RenameCamera(ID, "a", "b"), new ZoneEdit.RemoveCamera(ID, "a"),
+				new ZoneEdit.AddCamera(ID, camera("a", 5)), new ZoneEdit.RenameCamera(ID, "a", "b"), new ZoneEdit.ChangeCamera(ID, camera("a", 5)), new ZoneEdit.RemoveCamera(ID, "a"),
 				new ZoneEdit.PutArea(ID, new Area("", "a", List.of(BOX), List.of())), new ZoneEdit.RemoveArea(ID, "a"), new ZoneEdit.TimeRuns(ID, Optional.empty(), true), new ZoneEdit.Delete(ID));
 	}
 
@@ -175,6 +175,20 @@ class ZoneEditTest {
 		assertEquals(new Camera("door", "Gate", new Pos(5, 5, 5), 90, 10, null, CameraKind.FIXED), now().cameras().getFirst());
 		assertEquals("no such camera", edit(new ZoneEdit.RenameCamera(ID, "gate", "x")));
 		assertEquals("no such camera", edit(new ZoneEdit.RemoveCamera(ID, "gate")));
+	}
+
+	@Test
+	void cameraIsChangedInItsPlace() {
+		edit(new ZoneEdit.AddCamera(ID, camera("Door", 5)));
+		edit(new ZoneEdit.AddCamera(ID, camera("Gate", 6)));
+		var changed = new Camera("door", " Hall ", new Pos(7, 5, 5), 1, 2, 50.0, CameraKind.LOOK_AT_TARGET);
+		assertEquals("ok", edit(new ZoneEdit.ChangeCamera(ID, changed)));
+		assertEquals(List.of("door", "gate"), now().cameras().stream().map(Camera::id).toList());
+		assertEquals(new Camera("door", "Hall", new Pos(7, 5, 5), 1, 2, 50.0, CameraKind.LOOK_AT_TARGET), now().cameras().getFirst());
+		assertEquals("no such camera", edit(new ZoneEdit.ChangeCamera(ID, camera("a", 5))));
+		assertEquals("outside the zone", edit(new ZoneEdit.ChangeCamera(ID, new Camera("door", "a", new Pos(16, 5, 5), 0, 0, null, CameraKind.FIXED))));
+		assertEquals("bad camera", edit(new ZoneEdit.ChangeCamera(ID, new Camera("door", "a", new Pos(5, 5, 5), 0, 91, null, CameraKind.FIXED))));
+		assertEquals("bad name", edit(new ZoneEdit.ChangeCamera(ID, new Camera("door", " ", new Pos(5, 5, 5), 0, 0, null, CameraKind.FIXED))));
 	}
 
 	@Test

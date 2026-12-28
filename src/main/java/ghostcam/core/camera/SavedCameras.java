@@ -29,7 +29,7 @@ import java.util.TreeMap;
  * A file that could not be read in full is copied first, so that saving never loses what was in it.
  */
 public final class SavedCameras {
-	private static final int MAX = 9;
+	public static final int MAX = 9;
 	private static final int VERSION = 1;
 	/** What Minecraft's own slider allows. */
 	private static final double MIN_FOV = 30;
@@ -173,6 +173,24 @@ public final class SavedCameras {
 			Camera c = s.camera();
 			return new Saved(n, s.dimension(), new Camera(c.id(), name, c.pos(), c.yaw(), c.pitch(), c.fov(), c.kind()));
 		});
+	}
+
+	/** Another shot under the same number and name. */
+	public void replace(int number, String dimension, CameraPose pose, Double fov, CameraKind kind) {
+		byNumber.computeIfPresent(number, (n, s) -> new Saved(n, dimension, new Camera(s.camera().id(), s.camera().name(), pose.pos(), pose.yaw(), pose.pitch(), fov, kind)));
+	}
+
+	/** To another number. A camera that has it already gets the old one. */
+	public void move(int from, int to) {
+		if (to < 1 || to > MAX || !byNumber.containsKey(from)) {
+			return;
+		}
+		Saved moved = byNumber.remove(from);
+		Saved other = byNumber.remove(to);
+		byNumber.put(to, new Saved(to, moved.dimension(), moved.camera()));
+		if (other != null) {
+			byNumber.put(from, new Saved(from, other.dimension(), other.camera()));
+		}
 	}
 
 	public void remove(int number) {

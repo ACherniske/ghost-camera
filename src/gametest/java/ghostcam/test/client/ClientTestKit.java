@@ -1,10 +1,11 @@
 package ghostcam.test.client;
 
+import com.mojang.blaze3d.platform.InputConstants;
 import ghostcam.client.camera.SettingsFile;
+import ghostcam.core.camera.ClientSettings.Toggle;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.function.Consumer;
-import com.mojang.blaze3d.platform.InputConstants;
 import net.fabricmc.fabric.api.client.gametest.v1.context.ClientGameTestContext;
 import net.fabricmc.fabric.api.client.gametest.v1.context.TestSingleplayerContext;
 import net.minecraft.client.gui.components.Button;
@@ -51,7 +52,7 @@ final class ClientTestKit {
 	/** Whether saved cameras are glided to. */
 	static void glide(boolean on) {
 		var file = SettingsFile.get();
-		file.set(file.settings().withGlide(on));
+		file.set(file.settings().with(Toggle.GLIDE, on));
 	}
 
 	/** Shows a tab of the open list: players, cameras, zones or mobs. */

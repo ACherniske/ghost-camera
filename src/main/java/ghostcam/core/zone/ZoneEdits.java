@@ -165,6 +165,12 @@ public final class ZoneEdits {
 				yield put(r, with(old).cameras(old.cameras().stream()
 						.map(c -> c.id().equals(id) ? new Camera(id, name.strip(), c.pos(), c.yaw(), c.pitch(), c.fov(), c.kind()) : c).toList()));
 			}
+			case ZoneEdit.ChangeCamera(String z, Camera camera) -> {
+				if (old.cameras().stream().noneMatch(c -> c.id().equals(camera.id()))) {
+					yield rejected("no such camera");
+				}
+				yield wrong(old, camera).orElseGet(() -> put(r, with(old).cameras(old.cameras().stream().map(c -> c.id().equals(camera.id()) ? named(camera.id(), camera) : c).toList())));
+			}
 			case ZoneEdit.RemoveCamera(String z, String id) -> {
 				if (old.cameras().stream().noneMatch(c -> c.id().equals(id))) {
 					yield rejected("no such camera");
@@ -233,23 +239,27 @@ public final class ZoneEdits {
 	}
 
 	private static Result addCamera(ZoneRegistry r, Zone old, Camera camera) {
-		if (badName(camera.name())) {
-			return rejected("bad name");
-		}
 		if (old.cameras().size() >= MAX_CAMERAS) {
 			return rejected("too many cameras");
+		}
+		return wrong(old, camera).orElseGet(() -> put(r, with(old).cameras(plus(old.cameras(), named(freeId(camera.name(), old.cameras().stream().map(Camera::id).toList()), camera)))));
+	}
+
+	private static Camera named(String id, Camera c) {
+		return new Camera(id, c.name().strip(), c.pos(), c.yaw(), c.pitch(), c.fov(), c.kind());
+	}
+
+	/** Why a zone cannot have this camera. */
+	private static Optional<Result> wrong(Zone zone, Camera camera) {
+		if (badName(camera.name())) {
+			return Optional.of(rejected("bad name"));
 		}
 		boolean finite = Double.isFinite(camera.pos().x()) && Double.isFinite(camera.pos().y()) && Double.isFinite(camera.pos().z())
 				&& Float.isFinite(camera.yaw()) && Float.isFinite(camera.pitch());
 		if (!finite || Math.abs(camera.pitch()) > 90 || camera.fov() != null && !(camera.fov() >= MIN_FOV && camera.fov() <= MAX_FOV)) {
-			return rejected("bad camera");
+			return Optional.of(rejected("bad camera"));
 		}
-		if (!old.contains(camera.pos())) {
-			return rejected("outside the zone");
-		}
-		String id = freeId(camera.name(), old.cameras().stream().map(Camera::id).toList());
-		return put(r, with(old).cameras(plus(old.cameras(),
-				new Camera(id, camera.name().strip(), camera.pos(), camera.yaw(), camera.pitch(), camera.fov(), camera.kind()))));
+		return zone.contains(camera.pos()) ? Optional.empty() : Optional.of(rejected("outside the zone"));
 	}
 
 	private static Result putArea(ZoneRegistry r, Zone old, Area area) {

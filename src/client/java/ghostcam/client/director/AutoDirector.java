@@ -2,13 +2,14 @@ package ghostcam.client.director;
 
 import ghostcam.client.camera.CameraFile;
 import ghostcam.client.camera.CameraRig;
-import ghostcam.client.camera.SightLine;
 import ghostcam.client.camera.Keys;
 import ghostcam.client.camera.SettingsFile;
+import ghostcam.client.camera.SightLine;
 import ghostcam.client.target.Targets;
-import ghostcam.client.view.GhostView;
-import ghostcam.core.camera.Follow;
 import ghostcam.client.ui.PlayerInfo;
+import ghostcam.client.view.GhostView;
+import ghostcam.core.camera.ClientSettings.Toggle;
+import ghostcam.core.camera.Follow;
 import ghostcam.core.camera.Level;
 import ghostcam.core.camera.Trail;
 import ghostcam.core.director.Ambush;
@@ -57,9 +58,9 @@ import net.minecraft.world.entity.Mob;
 import net.minecraft.world.entity.monster.Enemy;
 import net.minecraft.world.entity.monster.Ravager;
 import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.level.BlockGetter;
 import net.minecraft.world.level.ClipContext;
 import net.minecraft.world.level.block.BarrelBlock;
-import net.minecraft.world.level.BlockGetter;
 import net.minecraft.world.level.block.BaseFireBlock;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.CampfireBlock;
@@ -449,11 +450,14 @@ public final class AutoDirector {
 		}
 	}
 
-	/** Shows the target's eyes only where no other shot has room, until this is asked again. */
+	/** Shows the target's eyes only where no other shot has room, until this is asked again. It is the same setting as in the menu. */
 	public void toggleEyes() {
 		if (isOn()) {
-			picker.avoidEyes(!picker.avoidsEyes());
-			CameraFile.tell(Component.translatable(picker.avoidsEyes() ? "ghostcam.director.no_eyes" : "ghostcam.director.eyes"));
+			var settings = SettingsFile.get().settings();
+			boolean avoids = settings.shot(Shot.Kind.FIRST_PERSON);
+			SettingsFile.get().set(settings.withShot(Shot.Kind.FIRST_PERSON, !avoids));
+			SettingsFile.get().save();
+			CameraFile.tell(Component.translatable(avoids ? "ghostcam.director.no_eyes" : "ghostcam.director.eyes"));
 		}
 	}
 
@@ -462,7 +466,7 @@ public final class AutoDirector {
 	}
 
 	public boolean avoidsEyes() {
-		return on() && picker.avoidsEyes();
+		return on() && !SettingsFile.get().settings().shot(Shot.Kind.FIRST_PERSON);
 	}
 
 	private boolean isOn() {
@@ -558,6 +562,8 @@ public final class AutoDirector {
 		followAction();
 		Situation situation = look(rig);
 		saidFarewell = false;
+		var settings = SettingsFile.get().settings();
+		picker.wants(settings.shotsOff(), settings.pace().length);
 		Shot next = picker.step(situation, now(), s -> good(s, subject), s -> lasts(s, subject));
 		if (next != shot) {
 			show(rig, next);
@@ -568,7 +574,7 @@ public final class AutoDirector {
 
 	/** With several players, whoever has clearly the most going on is filmed. */
 	private void followAction() {
-		if (!SettingsFile.get().settings().followAction()) {
+		if (!SettingsFile.get().settings().on(Toggle.FOLLOW_ACTION)) {
 			trails.clear();
 			return;
 		}
@@ -691,7 +697,7 @@ public final class AutoDirector {
 		if (subject != null && subject.getId() == entity) {
 			happens(Event.FOUND);
 		}
-		if (subject != null && SettingsFile.get().settings().followAction() && Minecraft.getInstance().level.getEntity(entity) instanceof Player player) {
+		if (subject != null && SettingsFile.get().settings().on(Toggle.FOLLOW_ACTION) && Minecraft.getInstance().level.getEntity(entity) instanceof Player player) {
 			spotlight.found(player.getUUID(), now());
 		}
 	}
@@ -819,7 +825,7 @@ public final class AutoDirector {
 		lastSeen = now();
 		var players = new HashMap<UUID, Entity>();
 		Targets.players().forEach(p -> players.put(p.getUUID(), p));
-		var next = SettingsFile.get().settings().followAction() ? spotlight.best(signs(players), now()).map(players::get) : Targets.players().stream().findFirst();
+		var next = SettingsFile.get().settings().on(Toggle.FOLLOW_ACTION) ? spotlight.best(signs(players), now()).map(players::get) : Targets.players().stream().findFirst();
 		next.ifPresent(p -> {
 			film(p);
 			spotlight.chosen(now(), false);

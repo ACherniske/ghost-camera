@@ -3,11 +3,13 @@ package ghostcam;
 import ghostcam.net.CameraUpdatePayload;
 import ghostcam.net.GhostNet;
 import ghostcam.net.OwnScreenPayload;
+import ghostcam.net.StayingMobsPayload;
 import ghostcam.net.ZoneEditPayload;
 import ghostcam.server.GhostLifecycle;
 import ghostcam.server.GhostSessions;
 import ghostcam.server.MenuMemory;
 import ghostcam.server.PayloadSink;
+import ghostcam.server.StayingMobs;
 import ghostcam.server.command.GhostCamCommands;
 import net.fabricmc.api.ModInitializer;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents;
@@ -37,6 +39,7 @@ public class GhostCam implements ModInitializer {
 		ServerPlayNetworking.registerGlobalReceiver(ZoneEditPayload.TYPE,
 				(payload, context) -> GhostSessions.get(context.server()).edit(context.player(), payload));
 		ServerPlayNetworking.registerGlobalReceiver(OwnScreenPayload.TYPE, (payload, context) -> ((MenuMemory) context.player()).ghostcam$setOwnScreen(payload));
+		ServerPlayNetworking.registerGlobalReceiver(StayingMobsPayload.TYPE, (payload, context) -> context.responseSender().sendPacket(StayingMobs.among(context.player(), payload)));
 		LOGGER.info("Ghost Camera loaded");
 	}
 }

@@ -2,6 +2,8 @@ package ghostcam.client.ui;
 
 import ghostcam.client.camera.SettingsFile;
 import ghostcam.client.director.Finish;
+import ghostcam.core.camera.ClientSettings;
+import ghostcam.core.camera.ClientSettings.Toggle;
 import java.util.ArrayList;
 import java.util.List;
 import net.minecraft.advancements.AdvancementType;
@@ -68,16 +70,16 @@ final class Toasts {
 
 	void add(DisplayInfo display) {
 		var settings = SettingsFile.get().settings();
-		if (settings.playerInfo() && settings.info().advancements()) {
+		if (settings.shows(Toggle.ADVANCEMENTS)) {
 			boolean challenge = display.type() == AdvancementType.CHALLENGE;
 			toasts.add(new Toast(display.type().getDisplayName(), display.title(), display.icon().create(), challenge ? Kind.GREAT : Kind.GOOD, challenge));
 		}
 	}
 
 	/** Not twice at the same time: a find is seen on the ground and in the hotbar. */
-	void add(String head, Component title, ItemStack icon, Kind kind) {
+	void add(Toggle wanted, String head, Component title, ItemStack icon, Kind kind) {
 		String key = "ghostcam.info." + head;
-		if (SettingsFile.get().settings().playerInfo() && toasts.stream().noneMatch(t -> t.title.equals(title.getString()) && t.head.getContents() instanceof TranslatableContents c && c.getKey().equals(key))) {
+		if (SettingsFile.get().settings().shows(wanted) && toasts.stream().noneMatch(t -> t.title.equals(title.getString()) && t.head.getContents() instanceof TranslatableContents c && c.getKey().equals(key))) {
 			toasts.add(new Toast(Component.translatable(key), title, icon.copyWithCount(1), kind, false));
 		}
 	}
@@ -100,7 +102,7 @@ final class Toasts {
 	void extract(GuiGraphicsExtractor graphics, double taken, double above, float partialTick) {
 		bottom = side = 0;
 		var settings = SettingsFile.get().settings();
-		var look = PanelLook.valueOf(settings.panel().name());
+		var look = PanelLook.valueOf(settings.style(ClientSettings.Part.POPUPS).name());
 		double right = Finish.get().bar(graphics) + MARGIN + look.border;
 		double middle = Math.max(right, above + look.border + 2);
 		for (Toast toast : toasts.subList(0, Math.min(MOST, toasts.size()))) {
@@ -132,13 +134,7 @@ final class Toasts {
 	}
 
 	private static void toast(GuiGraphicsExtractor graphics, PanelLook look, Toast toast, double y, double in, double t) {
-		var font = Minecraft.getInstance().font;
-		var head = toast.head;
-		String title = toast.title;
-		if (font.width(title) > TEXT) {
-			title = font.plainSubstrByWidth(title, TEXT - font.width("...")) + "...";
-		}
-		int width = TEXT_X + Math.max(font.width(head), font.width(title)) + EDGE;
+		int width = width(toast);
 		double reach = width + look.border + MARGIN;
 		var pose = graphics.pose();
 		pose.pushMatrix();
@@ -149,6 +145,31 @@ final class Toasts {
 		} else {
 			pose.translate((float) (graphics.guiWidth() - reach * in), (float) y);
 		}
+		// The icon comes last, with a jump.
+		draw(graphics, look, toast, width, over((t - SLIDE * 0.7) / 7));
+		pose.popMatrix();
+	}
+
+	/** Around the middle. */
+	static void example(GuiGraphicsExtractor graphics, PanelLook look, Component head, ItemStack icon) {
+		var toast = new Toast(head, icon.getHoverName(), icon, Kind.GREAT, false);
+		int width = width(toast);
+		graphics.pose().translate(-width / 2, -HEIGHT / 2);
+		draw(graphics, look, toast, width, 1);
+	}
+
+	private static String title(Toast toast) {
+		var font = Minecraft.getInstance().font;
+		return font.width(toast.title) > TEXT ? font.plainSubstrByWidth(toast.title, TEXT - font.width("...")) + "..." : toast.title;
+	}
+
+	private static int width(Toast toast) {
+		var font = Minecraft.getInstance().font;
+		return TEXT_X + Math.max(font.width(toast.head), font.width(title(toast))) + EDGE;
+	}
+
+	private static void draw(GuiGraphicsExtractor graphics, PanelLook look, Toast toast, int width, double icon) {
+		var font = Minecraft.getInstance().font;
 		int accent = switch (toast.kind) {
 			case GOOD -> GOLD;
 			case GREAT -> PURPLE;
@@ -157,15 +178,13 @@ final class Toasts {
 		// Without a line below the title, which is not at the left here.
 		look.panel(graphics, width, HEIGHT, 0, accent);
 		look.slot(graphics, 5, 5, 18, 18);
-		// The icon comes last, with a jump.
-		Moments.icon(graphics, toast.icon, 6, 6, over((t - SLIDE * 0.7) / 7));
-		graphics.text(font, head, TEXT_X, 5, switch (toast.kind) {
+		Moments.icon(graphics, toast.icon, 6, 6, icon);
+		graphics.text(font, toast.head, TEXT_X, 5, switch (toast.kind) {
 			case GOOD -> gold(look);
 			case GREAT -> look.shadow ? 0xFFFF88FF : 0xFF7A2A9A;
 			case BAD -> red(look);
 		}, look.shadow);
-		graphics.text(font, title, TEXT_X, 16, look.ink, look.shadow);
-		pose.popMatrix();
+		graphics.text(font, title(toast), TEXT_X, 16, look.ink, look.shadow);
 	}
 
 	/** Gold that can be read on the panel. */

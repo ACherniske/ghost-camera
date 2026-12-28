@@ -48,6 +48,10 @@ public sealed interface ZoneEdit {
 	record RenameCamera(String zone, String camera, String name) implements ZoneEdit {
 	}
 
+	/** A camera with this id is there already. */
+	record ChangeCamera(String zone, Camera camera) implements ZoneEdit {
+	}
+
 	record RemoveCamera(String zone, String camera) implements ZoneEdit {
 	}
 

@@ -4,6 +4,7 @@ import static ghostcam.test.client.ClientTestKit.check;
 
 import com.mojang.blaze3d.platform.InputConstants;
 import ghostcam.client.camera.CameraRig;
+import ghostcam.client.target.Targets;
 import ghostcam.client.ui.PickerScreen;
 import ghostcam.client.view.GhostView;
 import ghostcam.core.camera.CameraPose;
@@ -23,9 +24,11 @@ import net.fabricmc.fabric.api.client.gametest.v1.context.ClientGameTestContext;
 import net.fabricmc.fabric.api.client.gametest.v1.context.TestSingleplayerContext;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.components.Button;
+import net.minecraft.client.gui.components.Checkbox;
 import net.minecraft.client.gui.components.ObjectSelectionList;
 import net.minecraft.client.gui.components.StringWidget;
 import net.minecraft.core.SectionPos;
+import net.minecraft.locale.Language;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.phys.Vec3;
@@ -76,6 +79,7 @@ public class PickerClientTests implements FabricClientGameTest {
 			kit.test("keyOpensTheList", this::keyOpensTheList, this::reset);
 			kit.test("listShowsOnlyThisDimension", this::listShowsOnlyThisDimension, this::reset);
 			kit.test("everyTabHasItsOwnRows", this::everyTabHasItsOwnRows, this::reset);
+			kit.test("mobsAreFiltered", this::mobsAreFiltered, this::reset);
 			kit.test("listReopensOnTheLastTab", this::listReopensOnTheLastTab, this::reset);
 			kit.test("choosingAZoneEntersIt", this::choosingAZoneEntersIt, this::reset);
 			kit.test("enterKeyChooses", this::enterKeyChooses, this::reset);
@@ -238,6 +242,53 @@ public class PickerClientTests implements FabricClientGameTest {
 		check(rows().size() == 4, "the zones again, were " + rows());
 		check(context.computeOnClient(mc -> mc.gui.screen().children().stream()
 				.filter(c -> c instanceof Button b && !b.active).map(c -> ((Button) c).getMessage().getString()).toList()).equals(List.of("Zones")), "only the open tab cannot be pressed");
+	}
+
+	/** Clicks a filter, and checks which mobs are left, by name. */
+	private void filter(String name, String... left) {
+		double[] at = context.computeOnClient(mc -> {
+			String label = Language.getInstance().getOrDefault("ghostcam.picker.filter." + name);
+			var box = mc.gui.screen().children().stream().filter(c -> c instanceof Checkbox b && b.getMessage().getString().equals(label)).map(Checkbox.class::cast).findFirst().orElseThrow();
+			check(box.getX() >= 0 && box.getRight() <= mc.gui.screen().width, label + " is on the screen");
+			double scale = (double) mc.getWindow().getScreenWidth() / mc.getWindow().getGuiScaledWidth();
+			return new double[] {(box.getX() + 8) * scale, (box.getY() + box.getHeight() / 2.0) * scale};
+		});
+		context.getInput().setCursorPos(at[0], at[1]);
+		context.waitTick();
+		context.getInput().pressMouse(InputConstants.MOUSE_BUTTON_LEFT);
+		context.waitTicks(5);
+		check(rows().stream().sorted().toList().equals(List.of(left)), name + ": " + List.of(left) + ", were " + rows());
+	}
+
+	private void mobsAreFiltered() {
+		command("summon husk %.1f %.1f %.1f {NoAI:1b}".formatted(start.x, start.y, start.z + 4));
+		command("summon creeper %.1f %.1f %.1f {NoAI:1b,PersistenceRequired:1b}".formatted(start.x + 2, start.y, start.z + 4));
+		command("summon husk %.1f %.1f %.1f {NoAI:1b,CustomName:\"Bob\"}".formatted(start.x - 2, start.y, start.z + 4));
+		command("summon cow %.1f %.1f %.1f {NoAI:1b}".formatted(start.x + 4, start.y, start.z + 4));
+		openList();
+		ClientTestKit.tab(context, "mobs");
+		waitUntil(mc -> Targets.mobs("").size() == 4, "four mobs");
+		// Filled again, as it was opened before they were there.
+		ClientTestKit.tab(context, "players");
+		ClientTestKit.tab(context, "mobs");
+		check(rows().size() == 4, "all of them, were " + rows());
+		filter("hostile", "Bob (Husk)", "Creeper", "Husk");
+		context.takeScreenshot("mobs-hostile");
+		filter("stays", "Creeper");
+		filter("passive", "Cow", "Creeper");
+		filter("hostile", "Cow");
+		filter("passive", "Cow", "Creeper");
+		filter("stays", "Bob (Husk)", "Cow", "Creeper", "Husk");
+		filter("named", "Bob (Husk)");
+		filter("passive");
+		check(messages().contains("Nothing found"), "nothing found, were " + messages());
+		ClientTestKit.tab(context, "zones");
+		check(rows().size() == 4, "zones are not filtered, were " + rows());
+		ClientTestKit.tab(context, "mobs");
+		filter("passive", "Bob (Husk)");
+		filter("named", "Bob (Husk)", "Cow", "Creeper", "Husk");
+		command("kill @e[type=!player]");
+		context.waitTicks(25);
 	}
 
 	private void listReopensOnTheLastTab() {

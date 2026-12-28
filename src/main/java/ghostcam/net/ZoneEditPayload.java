@@ -44,7 +44,8 @@ public record ZoneEditPayload(ZoneEdit edit) implements CustomPacketPayload {
 			new Kind<>(ZoneEdit.PutArea.class, StreamCodec.composite(TEXT, ZoneEdit.PutArea::zone, ZoneCodecs.AREA, ZoneEdit.PutArea::area, ZoneEdit.PutArea::new)),
 			new Kind<>(ZoneEdit.RemoveArea.class, StreamCodec.composite(TEXT, ZoneEdit.RemoveArea::zone, TEXT, ZoneEdit.RemoveArea::area, ZoneEdit.RemoveArea::new)),
 			new Kind<>(ZoneEdit.TimeRuns.class, StreamCodec.composite(TEXT, ZoneEdit.TimeRuns::zone, ByteBufCodecs.optional(TEXT), ZoneEdit.TimeRuns::area,
-					ByteBufCodecs.BOOL, ZoneEdit.TimeRuns::on, ZoneEdit.TimeRuns::new)));
+					ByteBufCodecs.BOOL, ZoneEdit.TimeRuns::on, ZoneEdit.TimeRuns::new)),
+			new Kind<>(ZoneEdit.ChangeCamera.class, StreamCodec.composite(TEXT, ZoneEdit.ChangeCamera::zone, ZoneCodecs.CAMERA, ZoneEdit.ChangeCamera::camera, ZoneEdit.ChangeCamera::new)));
 
 	public static final StreamCodec<RegistryFriendlyByteBuf, ZoneEditPayload> STREAM_CODEC = StreamCodec.of(
 			(buf, payload) -> {

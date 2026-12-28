@@ -35,7 +35,7 @@ jobs:
           sudo apt-get install -y --no-install-recommends xvfb libgl1 libglx-mesa0 libgl1-mesa-dri mesa-vulkan-drivers
       # Loom starts a virtual screen by itself on CI.
       - name: Client game tests
-        timeout-minutes: 45
+        timeout-minutes: 60
         # There is no sound card, and without one Minecraft turns its sound off. This plays it to nowhere.
         env:
           ALSOFT_DRIVERS: 'null'

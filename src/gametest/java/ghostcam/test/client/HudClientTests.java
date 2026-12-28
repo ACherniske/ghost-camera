@@ -1,7 +1,5 @@
 package ghostcam.test.client;
 
-import static ghostcam.test.client.ClientTestKit.check;
-
 import com.mojang.authlib.GameProfile;
 import com.mojang.blaze3d.platform.InputConstants;
 import ghostcam.client.camera.CameraRig;
@@ -13,6 +11,7 @@ import ghostcam.client.ui.PlayerInfo;
 import ghostcam.client.view.GhostView;
 import ghostcam.core.camera.CameraPose;
 import ghostcam.core.camera.ClientSettings;
+import ghostcam.core.camera.ClientSettings.Toggle;
 import ghostcam.core.camera.FollowMode;
 import ghostcam.core.director.Shot;
 import ghostcam.core.geom.Box3i;
@@ -28,6 +27,9 @@ import ghostcam.server.MenuMemory;
 import ghostcam.server.ZoneBroadcast;
 import ghostcam.server.ZoneStore;
 import io.netty.channel.embedded.EmbeddedChannel;
+import java.awt.Color;
+import java.io.IOException;
+import java.io.UncheckedIOException;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
@@ -39,6 +41,7 @@ import java.util.function.Consumer;
 import java.util.function.Predicate;
 import java.util.function.UnaryOperator;
 import java.util.random.RandomGenerator;
+import javax.imageio.ImageIO;
 import net.fabricmc.fabric.api.client.gametest.v1.FabricClientGameTest;
 import net.fabricmc.fabric.api.client.gametest.v1.context.ClientGameTestContext;
 import net.fabricmc.fabric.api.client.gametest.v1.context.TestSingleplayerContext;
@@ -63,6 +66,7 @@ import net.minecraft.server.network.Filterable;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.SimpleContainer;
 import net.minecraft.world.SimpleMenuProvider;
+import net.minecraft.world.effect.MobEffectInstance;
 import net.minecraft.world.effect.MobEffects;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityEvent;
@@ -113,6 +117,7 @@ import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.phys.Vec3;
+import static ghostcam.test.client.ClientTestKit.check;
 
 /** What the camera's own HUD says, read from the drawn frame. */
 public class HudClientTests implements FabricClientGameTest {
@@ -191,6 +196,11 @@ public class HudClientTests implements FabricClientGameTest {
 			kit.test("manyHeartsAreCounted", this::manyHeartsAreCounted, this::reset);
 			kit.test("madeThingsAreNoFinds", this::madeThingsAreNoFinds, this::reset);
 			kit.test("captionIsNotOverThePanel", this::captionIsNotOverThePanel, this::reset);
+			kit.test("eachPopupHasItsOwnSwitch", this::eachPopupHasItsOwnSwitch, this::reset);
+			kit.test("bodyHurtCanBeOff", this::bodyHurtCanBeOff, this::reset);
+			kit.test("heartsCanAlwaysBeThere", this::heartsCanAlwaysBeThere, this::reset);
+			kit.test("effectsCanBeBrief", this::effectsCanBeBrief, this::reset);
+			kit.test("edgesCanBeOff", this::edgesCanBeOff, this::reset);
 			kit.test("newsIsAToast", this::newsIsAToast, this::reset);
 			kit.test("firstPersonHasTheHotbar", this::firstPersonHasTheHotbar, this::reset);
 			kit.test("playerInfoCanBeTurnedOff", this::playerInfoCanBeTurnedOff, this::reset);
@@ -219,7 +229,7 @@ public class HudClientTests implements FabricClientGameTest {
 				rig.nextMode();
 			}
 			rig.turnOff();
-			SettingsFile.get().set(SettingsFile.get().settings().withPlayerInfo(true).withPanel(ClientSettings.Panel.PARCHMENT).withInfo(ClientSettings.Info.DEFAULTS));
+			SettingsFile.get().set(ClientSettings.DEFAULTS);
 		});
 		world.getServer().runOnServer(s -> {
 			for (ServerPlayer player : List.copyOf(s.getPlayerList().getPlayers())) {
@@ -388,8 +398,8 @@ public class HudClientTests implements FabricClientGameTest {
 		check(!allTexts().contains("Loot"), "closed, was " + allTexts());
 	}
 
-	private void info(UnaryOperator<ClientSettings.Info> change) {
-		context.runOnClient(mc -> SettingsFile.get().set(SettingsFile.get().settings().withInfo(change.apply(SettingsFile.get().settings().info()))));
+	private void info(UnaryOperator<ClientSettings> change) {
+		context.runOnClient(mc -> SettingsFile.get().set(change.apply(SettingsFile.get().settings())));
 	}
 
 	private boolean drawn(String sprite) {
@@ -415,7 +425,7 @@ public class HudClientTests implements FabricClientGameTest {
 		command("effect give alice speed 9 0");
 		context.waitTicks(90);
 		check(clock(), "its time at the end, was " + allTexts());
-		info(i -> i.withEffects(false));
+		info(i -> i.withEffects(ClientSettings.Effects.OFF));
 		context.waitTicks(12);
 		check(!drawn("mob_effect/speed"), "turned off");
 	}
@@ -441,7 +451,7 @@ public class HudClientTests implements FabricClientGameTest {
 		context.waitTicks(60);
 		check(!drawn("hud/food_full"), "and gone");
 		wears(p -> p.getFoodData().setFoodLevel(3));
-		info(i -> i.withAirAndHunger(false));
+		info(i -> i.with(Toggle.AIR_AND_HUNGER, false));
 		context.waitTicks(15);
 		check(!drawn("hud/food_empty"), "turned off");
 	}
@@ -500,7 +510,7 @@ public class HudClientTests implements FabricClientGameTest {
 			});
 			context.waitTicks(5);
 		}
-		info(i -> i.withMoments(false));
+		info(i -> i.with(Toggle.TOTEM, false));
 		wears(p -> p.level().broadcastEntityEvent(p, EntityEvent.PROTECTED_FROM_DEATH));
 		context.waitTicks(8);
 		check(!totemDrawn(), "turned off");
@@ -510,7 +520,7 @@ public class HudClientTests implements FabricClientGameTest {
 		followAlice();
 		for (var panel : ClientSettings.Panel.values()) {
 			context.runOnClient(mc -> {
-				SettingsFile.get().set(SettingsFile.get().settings().withPanel(panel));
+				SettingsFile.get().set(SettingsFile.get().settings().withStyle(panel));
 				FrameProbe.sounds.clear();
 			});
 			advance("story/mine_stone");
@@ -568,7 +578,7 @@ public class HudClientTests implements FabricClientGameTest {
 	private void noToastWithoutPlayerInfo() {
 		followAlice();
 		context.runOnClient(mc -> {
-			SettingsFile.get().set(SettingsFile.get().settings().withPlayerInfo(false));
+			SettingsFile.get().set(SettingsFile.get().settings().with(Toggle.PLAYER_INFO, false));
 			FrameProbe.sounds.clear();
 		});
 		give(new ItemStack(Items.ENCHANTED_GOLDEN_APPLE));
@@ -670,7 +680,7 @@ public class HudClientTests implements FabricClientGameTest {
 		double under = context.computeOnClient(mc -> clockY());
 		context.takeScreenshot("info-run-boss");
 		check(under > alone + 10, "below the bar, was " + alone + " and " + under);
-		context.runOnClient(mc -> SettingsFile.get().set(SettingsFile.get().settings().withInfo(ClientSettings.Info.DEFAULTS.withRunTimer(false))));
+		context.runOnClient(mc -> SettingsFile.get().set(SettingsFile.get().settings().with(Toggle.RUN_TIMER, false)));
 		context.waitTicks(3);
 		check(!says(CLOCK), "off, were " + allTexts());
 	}
@@ -714,7 +724,7 @@ public class HudClientTests implements FabricClientGameTest {
 		check(!allTexts().contains("+1 Enchanted Golden Apple") && allTexts().contains("Rare Find!") && allTexts().contains("Enchanted Golden Apple"), "that is a toast, was " + allTexts());
 		context.waitTicks(80);
 		check(allTexts().stream().noneMatch(t -> t.startsWith("+")), "gone after a while, was " + allTexts());
-		info(i -> i.withPickups(false));
+		info(i -> i.with(Toggle.PICKUPS, false));
 		finds(new ItemStack(Items.EMERALD));
 		check(allTexts().stream().noneMatch(t -> t.startsWith("+")), "turned off, was " + allTexts());
 	}
@@ -753,7 +763,7 @@ public class HudClientTests implements FabricClientGameTest {
 		context.waitTicks(12);
 		check(allTexts().stream().anyMatch(t -> t.matches("Survived \\d+:\\d\\d")) && allTexts().contains("17") && allTexts().contains("and 5 more"), "how long and with what, was " + allTexts());
 		for (var panel : ClientSettings.Panel.values()) {
-			context.runOnClient(mc -> SettingsFile.get().set(SettingsFile.get().settings().withPanel(panel)));
+			context.runOnClient(mc -> SettingsFile.get().set(SettingsFile.get().settings().withStyle(panel)));
 			context.waitTicks(3);
 			context.takeScreenshot("info-death-" + panel.name().toLowerCase(Locale.ROOT));
 		}
@@ -814,7 +824,7 @@ public class HudClientTests implements FabricClientGameTest {
 		followAlice();
 		zombieHits();
 		check(!allTexts().contains("Zombie"), "not unless it is wanted, was " + allTexts());
-		info(i -> i.withOpponent(true));
+		info(i -> i.with(Toggle.OPPONENT, true));
 		zombieHits();
 		check(allTexts().contains("Zombie"), "its name, was " + allTexts());
 		context.takeScreenshot("info-opponent");
@@ -852,7 +862,7 @@ public class HudClientTests implements FabricClientGameTest {
 		open(Blocks.LOOM, "Loom", LoomMenu::new, m -> put(m, Items.BANNER.black(), Items.DYE.white()));
 		hears("ui.loom.select_pattern", true, p -> p.containerMenu.clickMenuButton(p, 3));
 		wears(ServerPlayer::closeContainer);
-		info(i -> i.withClicks(false));
+		info(i -> i.with(Toggle.CLICKS, false));
 		open(Blocks.STONECUTTER, "Quiet", StonecutterMenu::new, m -> put(m, Items.STONE));
 		hears("ui.stonecutter.select_recipe", false, p -> p.containerMenu.clickMenuButton(p, 1));
 	}
@@ -860,7 +870,7 @@ public class HudClientTests implements FabricClientGameTest {
 	/** In every style: these texts are in the picture, and here is the picture. */
 	private void checkPanel(String name, String... expected) {
 		for (var panel : ClientSettings.Panel.values()) {
-			context.runOnClient(mc -> SettingsFile.get().set(SettingsFile.get().settings().withPanel(panel)));
+			context.runOnClient(mc -> SettingsFile.get().set(SettingsFile.get().settings().withStyle(panel)));
 			context.waitTicks(2);
 			waitUntil(mc -> FrameProbe.allTexts.containsAll(List.of(expected)), name + " as " + panel + " with " + List.of(expected) + ", all were " + allTexts());
 			context.takeScreenshot("panel-" + name + "-" + panel.name().toLowerCase(Locale.ROOT));
@@ -1012,10 +1022,10 @@ public class HudClientTests implements FabricClientGameTest {
 		});
 		context.waitTicks(4);
 		checkPanel("own-empty", "Inventory", "24");
-		context.runOnClient(mc -> SettingsFile.get().set(SettingsFile.get().settings().withPlayerInfo(false)));
+		context.runOnClient(mc -> SettingsFile.get().set(SettingsFile.get().settings().with(Toggle.PLAYER_INFO, false)));
 		context.waitTicks(2);
 		check(!allTexts().contains("Inventory"), "not with Player Info off, was " + allTexts());
-		context.runOnClient(mc -> SettingsFile.get().set(SettingsFile.get().settings().withPlayerInfo(true)));
+		context.runOnClient(mc -> SettingsFile.get().set(SettingsFile.get().settings().with(Toggle.PLAYER_INFO, true)));
 		aliceLooksAtHerInventory(false);
 		context.waitTicks(16);
 		check(!allTexts().contains("Inventory"), "closed, was " + allTexts());
@@ -1363,10 +1373,119 @@ public class HudClientTests implements FabricClientGameTest {
 	private void playerInfoCanBeTurnedOff() {
 		followAlice();
 		command("effect give alice poison 30 0");
-		context.runOnClient(mc -> SettingsFile.get().set(SettingsFile.get().settings().withPlayerInfo(false)));
+		context.runOnClient(mc -> SettingsFile.get().set(SettingsFile.get().settings().with(Toggle.PLAYER_INFO, false)));
 		context.waitTicks(30);
 		context.waitTicks(2);
 		check(allTexts().equals(List.of("Chase: alice", "Zone: arena")), "only the camera's own, was " + allTexts());
+	}
+
+	private void won(String mob) {
+		world.getServer().runOnServer(s -> GhostSessions.running(s).orElseThrow().won(s.getPlayerList().getPlayerByName("alice"), Component.literal(mob)));
+	}
+
+	private void open(String title) {
+		wears(p -> p.openMenu(new SimpleMenuProvider((id, inventory, q) -> ChestMenu.threeRows(id, inventory), Component.literal(title))));
+	}
+
+	/** Each time something else is still there. */
+	private void eachPopupHasItsOwnSwitch() {
+		followAlice();
+		info(i -> i.with(Toggle.RARE_FINDS, false).with(Toggle.CHESTS, false).with(Toggle.PLAYER_NAME, false));
+		give(new ItemStack(Items.NETHER_STAR));
+		won("Ravager");
+		waitUntil(mc -> FrameProbe.allTexts.contains("Defeated!"), "the kill");
+		context.waitTicks(10);
+		check(!allTexts().contains("Nether Star"), "no find, were " + allTexts());
+		open("Loot");
+		context.waitTicks(20);
+		check(!allTexts().contains("Loot"), "no chest, were " + allTexts());
+		wears(ServerPlayer::closeContainer);
+		context.waitTicks(120);
+		info(i -> ClientSettings.DEFAULTS.with(Toggle.BIG_KILLS, false));
+		won("Warden");
+		give(new ItemStack(Items.DRAGON_EGG));
+		waitUntil(mc -> FrameProbe.allTexts.contains("Dragon Egg"), "the find");
+		context.waitTicks(10);
+		check(!allTexts().contains("Warden"), "no kill, were " + allTexts());
+		info(i -> i.with(Toggle.HOTBAR, false));
+		context.runOnClient(mc -> {
+			while (CameraRig.get().mode() != FollowMode.FIRST_PERSON) {
+				CameraRig.get().nextMode();
+			}
+		});
+		context.waitTicks(5);
+		check(!allTexts().contains("17"), "no hotbar, were " + allTexts());
+		info(i -> i.with(Toggle.HOTBAR, true));
+		context.waitTicks(3);
+		check(allTexts().contains("17"), "and there again, were " + allTexts());
+	}
+
+	private void bodyHurtCanBeOff() {
+		viewArena();
+		info(i -> i.with(Toggle.BODY_HURT, false));
+		hurt(3.5);
+		context.waitTicks(10);
+		checkTexts("Freecam", "Zone: arena");
+	}
+
+	/** Nothing has happened, and there is no need. */
+	private void heartsCanAlwaysBeThere() {
+		followAlice();
+		context.waitTicks(120);
+		check(!drawn("hud/heart/full") && !drawn("hud/food_full"), "gone at first");
+		info(i -> i.withHeartsSeconds(ClientSettings.ALWAYS));
+		context.waitTicks(15);
+		check(drawn("hud/heart/full") && drawn("hud/food_full"), "both");
+		context.takeScreenshot("info-hearts-always");
+		context.waitTicks(200);
+		check(drawn("hud/heart/full") && drawn("hud/food_full"), "and they stay");
+	}
+
+	private void effectsCanBeBrief() {
+		followAlice();
+		info(i -> i.withEffects(ClientSettings.Effects.BRIEF));
+		command("effect give alice speed 16 0");
+		context.waitTicks(15);
+		check(drawn("mob_effect/speed"), "at the start");
+		context.waitTicks(90);
+		check(!drawn("mob_effect/speed"), "not in between");
+		// Time does not pass for this stand-in, so it is as if it had.
+		wears(p -> {
+			p.removeEffect(MobEffects.SPEED);
+			p.addEffect(new MobEffectInstance(MobEffects.SPEED, 160));
+		});
+		context.waitTicks(30);
+		check(clock() && drawn("mob_effect/speed"), "at the end, was " + allTexts());
+	}
+
+	/** The colour at the left edge of the picture, halfway down. */
+	private Color atTheEdge(String name) {
+		try {
+			var image = ImageIO.read(context.takeScreenshot(name).toFile());
+			return new Color(image.getRGB(2, image.getHeight() / 2));
+		} catch (IOException e) {
+			throw new UncheckedIOException(e);
+		}
+	}
+
+	private void edgesCanBeOff() {
+		followAlice();
+		context.waitTicks(100);
+		wears(p -> p.setHealth(3));
+		context.waitTicks(40);
+		Color low = atTheEdge("edge-low-health");
+		info(i -> i.with(Toggle.LOW_HEALTH_EDGE, false));
+		context.waitTicks(5);
+		Color without = atTheEdge("edge-off");
+		check(low.getRed() - low.getBlue() > without.getRed() - without.getBlue() + 8, "red only if wanted, was " + low + " and " + without);
+		command("effect give alice poison 30 0");
+		context.waitTicks(40);
+		Color poison = atTheEdge("edge-poison");
+		check(poison.getGreen() - poison.getBlue() > without.getGreen() - without.getBlue() + 15, "green, was " + poison + " and " + without);
+		info(i -> i.with(Toggle.EFFECT_EDGE, false));
+		context.waitTicks(60);
+		Color gone = atTheEdge("edge-poison-off");
+		check(Math.abs(gone.getGreen() - gone.getBlue() - without.getGreen() + without.getBlue()) < 10, "nothing, was " + gone + " and " + without);
 	}
 
 	private static Pig pig(Minecraft mc) {

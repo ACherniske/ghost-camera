@@ -2,6 +2,7 @@ package ghostcam.client.ui;
 
 import ghostcam.client.camera.CameraFile;
 import ghostcam.client.camera.CameraRig;
+import ghostcam.client.camera.Keys;
 import ghostcam.client.ui.ActionList.Action;
 import ghostcam.client.ui.ActionList.Row;
 import ghostcam.client.zone.ZoneEditor;
@@ -12,7 +13,9 @@ import ghostcam.core.zone.Camera;
 import ghostcam.core.zone.ZoneEdit;
 import ghostcam.core.zone.ZoneInfo;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
+import java.util.Locale;
 import java.util.Optional;
 import java.util.function.Consumer;
 import net.minecraft.client.Minecraft;
@@ -22,13 +25,19 @@ import org.jspecify.annotations.Nullable;
 
 /** Everything about one zone, for its owners. */
 public class ZoneScreen extends ListScreen {
+	private enum Tab {
+		GENERAL, BOXES, CAMERAS, AREAS, ACCESS;
+
+		private final Component title = text("tab." + name().toLowerCase(Locale.ROOT));
+	}
+
 	private record Source(ZoneInfo zone, Optional<Box3i> marked, boolean outlined, boolean camera) {
 	}
 
 	private final String id;
 
 	public ZoneScreen(ZoneInfo zone, @Nullable Screen parent) {
-		super(Component.translatable("ghostcam.zone.title", zone.name()), parent);
+		super(Component.translatable("ghostcam.zone.title", zone.name()), parent, Arrays.stream(Tab.values()).map(t -> t.title).toList());
 		this.id = zone.id();
 	}
 
@@ -54,41 +63,72 @@ public class ZoneScreen extends ListScreen {
 	@Override
 	protected List<Row> rows() {
 		ZoneInfo zone = ZoneEditor.zone(id).orElseThrow();
-		var rights = zone.rights().orElseThrow();
-		var marked = ZoneEditor.get().box();
-		var rows = new ArrayList<Row>();
+		return switch (Tab.values()[tab()]) {
+			case GENERAL -> general(zone);
+			case BOXES -> boxes(zone);
+			case CAMERAS -> cameras(zone);
+			case AREAS -> areas(zone);
+			case ACCESS -> access(zone);
+		};
+	}
+
+	private List<Row> general(ZoneInfo zone) {
 		boolean outlined = ZoneEditor.get().outlined(id);
-		rows.add(new Row(line("name", zone.name()), () -> name("rename", zone.name(), n -> ask(new ZoneEdit.Rename(id, n)))));
-		rows.add(new Row(line(outlined ? "outlines_on" : "outlines_off"), () -> ZoneEditor.get().outline(id, !outlined)));
+		var timer = zone.rights().orElseThrow().timer();
+		int areas = (int) zone.areas().stream().filter(a -> timer.areas().contains(a.id())).count();
+		return List.of(
+				new Row(line("name", zone.name()), () -> name("rename", zone.name(), n -> ask(new ZoneEdit.Rename(id, n)))),
+				new Row(line(outlined ? "outlines_on" : "outlines_off"), () -> ZoneEditor.get().outline(id, !outlined)),
+				new Row(timer.everywhere() ? line("timer_everywhere") : areas == 0 ? line("timer_off") : line("timer_areas", areas), () -> ask(new ZoneEdit.TimeRuns(id, Optional.empty(), !timer.everywhere()))),
+				new Row(line("delete"), () -> confirm(minecraft, this, text("delete_title", zone.name()), text("delete_text"), () -> ask(new ZoneEdit.Delete(id)))));
+	}
+
+	/** How to get a box, for what needs one. */
+	private static Row markFirst(String key) {
+		return new Row(line(key, Keys.ZONE_CORNER.getTranslatedKeyMessage()), null);
+	}
+
+	private List<Row> boxes(ZoneInfo zone) {
+		var rows = new ArrayList<Row>();
+		rows.add(new Row(line(zone.boxes().size() == 1 ? "one_box" : "all_boxes"), null));
 		for (int i = 0; i < zone.boxes().size(); i++) {
 			Box3i box = zone.boxes().get(i);
 			String label = line("box", i + 1, ZoneEditor.describe(box));
 			rows.add(zone.boxes().size() == 1 ? new Row(label, null) : new Row(label, null, remove(label, new ZoneEdit.RemoveBox(id, box))));
 		}
-		marked.ifPresent(box -> rows.add(new Row(line("add_box"), () -> ask(new ZoneEdit.AddBox(id, box)))));
+		rows.add(ZoneEditor.get().box().map(box -> new Row(line("add_box"), () -> ask(new ZoneEdit.AddBox(id, box)))).orElseGet(() -> markFirst("mark_box")));
+		return rows;
+	}
 
+	private List<Row> cameras(ZoneInfo zone) {
+		var rows = new ArrayList<Row>();
 		for (Camera camera : zone.cameras()) {
 			rows.add(new Row(line("camera", camera.name()), () -> {
 				minecraft.gui.setScreen(null);
 				CameraRig.get().goTo(new Saved(0, zone.dimension(), camera));
-			}, new Action(text("rename"), () -> name("rename_camera", camera.name(), n -> ask(new ZoneEdit.RenameCamera(id, camera.id(), n)))),
+			}, new Action(text("edit"), () -> minecraft.gui.setScreen(CameraScreen.shared(zone, camera, this))),
 					remove(line("camera", camera.name()), new ZoneEdit.RemoveCamera(id, camera.id()))));
 		}
-		if (CameraRig.get().active()) {
-			rows.add(new Row(line("add_camera"), this::addCamera));
-		}
+		rows.add(CameraRig.get().active() ? new Row(line("add_camera"), this::addCamera) : new Row(line("camera_off", Keys.TOGGLE.getTranslatedKeyMessage()), null));
+		return rows;
+	}
 
+	private List<Row> areas(ZoneInfo zone) {
+		var rows = new ArrayList<Row>();
+		rows.add(new Row(line("what_areas"), null));
+		var timer = zone.rights().orElseThrow().timer();
 		for (Area area : zone.areas()) {
-			rows.add(new Row(line("area", area.name(), area.cameraIds().size()), () -> minecraft.gui.setScreen(new AreaScreen(id, area, this)),
-					remove(line("area", area.name(), area.cameraIds().size()), new ZoneEdit.RemoveArea(id, area.id()))));
+			String label = line(timer.areas().contains(area.id()) ? "area_in_run" : "area", area.name(), area.cameraIds().size());
+			rows.add(new Row(label, () -> minecraft.gui.setScreen(new AreaScreen(id, area, this)), remove(label, new ZoneEdit.RemoveArea(id, area.id()))));
 		}
-		marked.ifPresent(box -> rows.add(new Row(line("add_area"),
-				() -> name("name_area", line("area_default", zone.areas().size() + 1), n -> ask(new ZoneEdit.PutArea(id, new Area("", n, List.of(box), List.of())))))));
+		rows.add(ZoneEditor.get().box().map(box -> new Row(line("add_area"),
+				() -> name("name_area", line("area_default", zone.areas().size() + 1), n -> ask(new ZoneEdit.PutArea(id, new Area("", n, List.of(box), List.of())))))).orElseGet(() -> markFirst("mark_area")));
+		return rows;
+	}
 
-		boolean timed = rights.timer().everywhere();
-		int areas = (int) zone.areas().stream().filter(a -> rights.timer().areas().contains(a.id())).count();
-		rows.add(new Row(timed ? line("timer_everywhere") : areas == 0 ? line("timer_off") : line("timer_areas", areas), () -> ask(new ZoneEdit.TimeRuns(id, Optional.empty(), !timed))));
-
+	private List<Row> access(ZoneInfo zone) {
+		var rights = zone.rights().orElseThrow();
+		var rows = new ArrayList<Row>();
 		boolean open = rights.viewers().isEmpty();
 		rows.add(new Row(line(open ? "open" : "closed"), () -> ask(new ZoneEdit.OpenToAll(id, !open))));
 		rights.viewers().ifPresent(viewers -> {
@@ -105,7 +145,6 @@ public class ZoneScreen extends ListScreen {
 		});
 		rows.add(rights.broadcastGroup().map(g -> new Row(line("group", g), setGroup, new Action(text("clear"), () -> ask(new ZoneEdit.BroadcastGroup(id, Optional.empty())))))
 				.orElseGet(() -> new Row(line("no_group"), setGroup)));
-		rows.add(new Row(line("delete"), () -> confirm(minecraft, this, text("delete_title", zone.name()), text("delete_text"), () -> ask(new ZoneEdit.Delete(id)))));
 		return rows;
 	}
 

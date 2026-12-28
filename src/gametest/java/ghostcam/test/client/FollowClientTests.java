@@ -1,10 +1,5 @@
 package ghostcam.test.client;
 
-import net.minecraft.world.effect.MobEffectInstance;
-import net.minecraft.world.effect.MobEffects;
-import net.minecraft.world.item.MapItem;
-import static ghostcam.test.client.ClientTestKit.check;
-
 import com.mojang.authlib.GameProfile;
 import com.mojang.blaze3d.platform.InputConstants;
 import ghostcam.client.camera.CameraRig;
@@ -13,6 +8,7 @@ import ghostcam.client.target.Targets;
 import ghostcam.client.ui.PickerScreen;
 import ghostcam.client.view.GhostView;
 import ghostcam.core.camera.CameraPose;
+import ghostcam.core.camera.ClientSettings.Toggle;
 import ghostcam.core.camera.FollowMode;
 import ghostcam.core.camera.SavedCameras.Saved;
 import ghostcam.core.geom.Box3i;
@@ -49,6 +45,8 @@ import net.minecraft.network.protocol.game.ServerboundPlayerLoadedPacket;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.server.network.CommonListenerCookie;
 import net.minecraft.world.InteractionHand;
+import net.minecraft.world.effect.MobEffectInstance;
+import net.minecraft.world.effect.MobEffects;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.Mob;
@@ -56,12 +54,14 @@ import net.minecraft.world.entity.Pose;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
+import net.minecraft.world.item.MapItem;
 import net.minecraft.world.item.component.SwingAnimation;
 import net.minecraft.world.level.GameType;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.saveddata.maps.MapId;
 import net.minecraft.world.level.saveddata.maps.MapItemSavedData;
 import net.minecraft.world.phys.Vec3;
+import static ghostcam.test.client.ClientTestKit.check;
 
 /** Following players and mobs that the real server sends. */
 public class FollowClientTests implements FabricClientGameTest {
@@ -655,7 +655,7 @@ public class FollowClientTests implements FabricClientGameTest {
 	}
 
 	private void hearTarget(boolean on) {
-		context.runOnClient(mc -> SettingsFile.get().set(SettingsFile.get().settings().withHearTarget(on)));
+		context.runOnClient(mc -> SettingsFile.get().set(SettingsFile.get().settings().with(Toggle.HEAR_TARGET, on)));
 	}
 
 	private void wheelChangesTheDistance() {

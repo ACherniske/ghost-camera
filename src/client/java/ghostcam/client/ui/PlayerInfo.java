@@ -7,6 +7,8 @@ import ghostcam.client.director.Finish;
 import ghostcam.client.target.TargetHands;
 import ghostcam.client.target.Targets;
 import ghostcam.core.camera.ClientSettings;
+import ghostcam.core.camera.ClientSettings.Part;
+import ghostcam.core.camera.ClientSettings.Toggle;
 import ghostcam.core.camera.FollowMode;
 import ghostcam.core.camera.KeptSide;
 import ghostcam.core.camera.Projection;
@@ -107,7 +109,7 @@ public final class PlayerInfo {
 
 	public static void register() {
 		ClientPlayNetworking.registerGlobalReceiver(TargetInfoPayload.TYPE, (payload, context) -> INSTANCE.receive(payload));
-		ClientPlayNetworking.registerGlobalReceiver(TargetWinPayload.TYPE, (payload, context) -> INSTANCE.toasts.add("defeated", payload.defeated(), payload.weapon().isEmpty() ? new ItemStack(Items.IRON_SWORD) : payload.weapon(), Toasts.Kind.GOOD));
+		ClientPlayNetworking.registerGlobalReceiver(TargetWinPayload.TYPE, (payload, context) -> INSTANCE.toasts.add(Toggle.BIG_KILLS, "defeated", payload.defeated(), payload.weapon().isEmpty() ? new ItemStack(Items.IRON_SWORD) : payload.weapon(), Toasts.Kind.GOOD));
 		ClientPlayNetworking.registerGlobalReceiver(TargetRunPayload.TYPE, (payload, context) -> INSTANCE.run.receive(payload));
 		ClientPlayNetworking.registerGlobalReceiver(TargetAdvancementPayload.TYPE, (payload, context) -> INSTANCE.toasts.add(payload.display()));
 		ClientPlayNetworking.registerGlobalReceiver(TargetDeathPayload.TYPE, (payload, context) -> INSTANCE.moments.died(payload));
@@ -117,12 +119,12 @@ public final class PlayerInfo {
 		if (info != null && info.entityId() == next.entityId() && !makes(info) && !makes(next)) {
 			for (ItemStack stack : next.hotbar()) {
 				if (rare(stack) && info.hotbar().stream().noneMatch(s -> ItemStack.isSameItem(s, stack))) {
-					toasts.add("found", stack.getHoverName(), stack, Toasts.Kind.GREAT);
+					toasts.add(Toggle.RARE_FINDS, "found", stack.getHoverName(), stack, Toasts.Kind.GREAT);
 				}
 			}
 		}
 		var settings = SettingsFile.get().settings();
-		if (settings.playerInfo() && settings.info().clicks() && info != null && info.entityId() == next.entityId() && info.container().isPresent() && next.container().isPresent()) {
+		if (settings.shows(Toggle.CLICKS) && info != null && info.entityId() == next.entityId() && info.container().isPresent() && next.container().isPresent()) {
 			PanelSounds.changed(info.container().get(), next.container().get());
 		}
 		info = next;
@@ -195,7 +197,7 @@ public final class PlayerInfo {
 			// Once, and not again when they come back from the dead.
 			named = player.getUUID();
 			caption = player.getDisplayName();
-			captionTicks = CAPTION_TICKS;
+			captionTicks = SettingsFile.get().settings().on(Toggle.PLAYER_NAME) ? CAPTION_TICKS : 0;
 		}
 		if (CameraRig.get().mode() == FollowMode.FIRST_PERSON) {
 			// Nobody has their own name before their eyes.
@@ -219,12 +221,12 @@ public final class PlayerInfo {
 		} else {
 			side.tick();
 		}
-		boolean open = info != null && info.container().isPresent();
+		boolean open = info != null && info.container().isPresent() && SettingsFile.get().settings().on(Toggle.CHESTS);
 		containerIn = Math.clamp(containerIn + (open ? 1 : -1), 0, FADE);
 		if (containerIn == 0) {
 			containerLeft = null;
 		}
-		var place = SettingsFile.get().settings().info().heldMap();
+		var place = SettingsFile.get().settings().heldMap();
 		if (place != ClientSettings.HeldMap.OFF) {
 			mapPlace = place;
 		}
@@ -241,6 +243,9 @@ public final class PlayerInfo {
 
 	/** The colour at the edge of the picture for what the player suffers from, or 0. */
 	private int edge(Player player) {
+		if (!SettingsFile.get().settings().on(Toggle.EFFECT_EDGE)) {
+			return 0;
+		}
 		if (has(MobEffects.WITHER)) {
 			return 0x201018;
 		}
@@ -259,7 +264,8 @@ public final class PlayerInfo {
 
 	/** Draws it all, below the texts of the camera. */
 	public void extract(GuiGraphicsExtractor graphics, DeltaTracker time) {
-		if (!SettingsFile.get().settings().playerInfo()) {
+		var settings = SettingsFile.get().settings();
+		if (!settings.on(Toggle.PLAYER_INFO)) {
 			return;
 		}
 		float partialTick = time.getGameTimeDeltaPartialTick(false);
@@ -268,14 +274,16 @@ public final class PlayerInfo {
 				edges(graphics, tintColor, tint);
 			}
 			// What is worse has the edge for itself.
-			if (red * (1 - tint) > 0.01) {
+			if (red * (1 - tint) > 0.01 && settings.on(Toggle.LOW_HEALTH_EDGE)) {
 				edges(graphics, RED, red * (1 - tint));
 			}
 			if (containerIn > 0 && containerLeft == null) {
 				containerLeft = !own(player) && onScreen(graphics, player, partialTick).filter(at -> at.x() > RIGHT).isPresent();
 			}
 			if (own(player)) {
-				hotbar(graphics, player);
+				if (settings.on(Toggle.HOTBAR)) {
+					hotbar(graphics, player);
+				}
 			} else {
 				besidePlayer(graphics, player, partialTick);
 			}
@@ -283,14 +291,14 @@ public final class PlayerInfo {
 				heldMap(graphics, player, partialTick);
 			}
 			if (containerIn > 0 && container != null) {
-				ContainerPanel.extract(graphics, container, containerLeft, SettingsFile.get().settings().panel(), smooth((containerIn + (info != null && info.container().isPresent() ? partialTick : -partialTick)) / FADE));
+				ContainerPanel.extract(graphics, container, containerLeft, SettingsFile.get().settings().style(Part.CHESTS), smooth((containerIn + (info != null && info.container().isPresent() && settings.on(Toggle.CHESTS) ? partialTick : -partialTick)) / FADE));
 			}
 		});
 		moments.extract(graphics, partialTick);
 		double taken = 0;
 		if (containerIn > 0 && container != null && Boolean.FALSE.equals(containerLeft)) {
-			taken = ContainerPanel.reach(graphics, container, SettingsFile.get().settings().panel());
-		} else if (SettingsFile.get().settings().info().heldMap() == ClientSettings.HeldMap.UPPER_RIGHT) {
+			taken = ContainerPanel.reach(graphics, container, SettingsFile.get().settings().style(Part.CHESTS));
+		} else if (SettingsFile.get().settings().heldMap() == ClientSettings.HeldMap.UPPER_RIGHT) {
 			taken = mapRoom(graphics);
 		}
 		run.extract(graphics, partialTick);
@@ -335,14 +343,39 @@ public final class PlayerInfo {
 		};
 		pose.translate((float) (atLeft ? shown - size : graphics.guiWidth() - shown), (float) y);
 		pose.scale(scale);
-		if (SettingsFile.get().settings().panel() == ClientSettings.Panel.SIMPLE) {
-			graphics.fill(0, 0, MAP_PAPER, MAP_PAPER, 0xCD101014);
-		} else {
-			graphics.blit(RenderPipelines.GUI_TEXTURED, MAP_BACKGROUND, 0, 0, 0, 0, MAP_PAPER, MAP_PAPER, 64, 64, 64, 64);
-		}
+		mapPaper(graphics, SettingsFile.get().settings().style(Part.MAP));
 		pose.translate(MAP_EDGE, MAP_EDGE);
 		graphics.map(map);
 		pose.popMatrix();
+	}
+
+	private static void mapPaper(GuiGraphicsExtractor graphics, ClientSettings.Panel style) {
+		switch (style) {
+			case PARCHMENT -> graphics.blit(RenderPipelines.GUI_TEXTURED, MAP_BACKGROUND, 0, 0, 0, 0, MAP_PAPER, MAP_PAPER, 64, 64, 64, 64);
+			case INVENTORY -> {
+				int border = PanelLook.INVENTORY.border;
+				graphics.pose().translate(border, border);
+				PanelLook.INVENTORY.panel(graphics, MAP_PAPER - 2 * border, MAP_PAPER - 2 * border, 0, 0);
+				graphics.pose().translate(-border, -border);
+			}
+			case SIMPLE -> graphics.fill(0, 0, MAP_PAPER, MAP_PAPER, 0xCD101014);
+		}
+	}
+
+	/** Around the middle: some land with a river. */
+	static void exampleMap(GuiGraphicsExtractor graphics, ClientSettings.Panel style, int size) {
+		graphics.pose().scale(size / (float) MAP_PAPER);
+		graphics.pose().translate(-MAP_PAPER / 2f, -MAP_PAPER / 2f);
+		mapPaper(graphics, style);
+		int cell = 8;
+		int cells = (MAP_PAPER - 2 * MAP_EDGE) / cell;
+		for (int x = 0; x < cells; x++) {
+			for (int y = 0; y < cells; y++) {
+				double river = x - 8 - 3 * Math.sin(y * 0.5);
+				int color = Math.abs(river) < 1.2 ? 0xFF4040FF : Math.abs(river) < 2.2 ? 0xFFF7E9A3 : (x * 7 + y * 13) % 5 == 0 ? 0xFF5B8A26 : 0xFF7FB238;
+				graphics.fill(MAP_EDGE + x * cell, MAP_EDGE + y * cell, MAP_EDGE + (x + 1) * cell, MAP_EDGE + (y + 1) * cell, color);
+			}
+		}
 	}
 
 	/** Whether the picture is what this player sees. */
@@ -403,7 +436,7 @@ public final class PlayerInfo {
 		double fromLeft = 4;
 		double fromRight = 4;
 		if (containerIn > 0 && container != null) {
-			double reach = ContainerPanel.reach(graphics, container, SettingsFile.get().settings().panel());
+			double reach = ContainerPanel.reach(graphics, container, SettingsFile.get().settings().style(Part.CHESTS));
 			if (containerLeft) {
 				fromLeft = reach;
 			} else {

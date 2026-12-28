@@ -60,6 +60,16 @@ class PayloadCodecTest {
 	}
 
 	@Test
+	void stayingMobsRoundTrip() {
+		for (var p : List.of(new StayingMobsPayload(List.of()), new StayingMobsPayload(List.of(3, 70_000)))) {
+			assertEquals(p, roundTrip(StayingMobsPayload.STREAM_CODEC, p));
+		}
+		var many = new RegistryFriendlyByteBuf(Unpooled.buffer(), RegistryAccess.EMPTY);
+		many.writeVarInt(StayingMobsPayload.MOST + 1);
+		assertThrows(io.netty.handler.codec.DecoderException.class, () -> StayingMobsPayload.STREAM_CODEC.decode(many));
+	}
+
+	@Test
 	void bodyDamagedRoundTrips() {
 		var p = new BodyDamagedPayload(3.5f, 16.5f);
 		assertEquals(p, roundTrip(BodyDamagedPayload.STREAM_CODEC, p));

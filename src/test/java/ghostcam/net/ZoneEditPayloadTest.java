@@ -31,7 +31,7 @@ class ZoneEditPayloadTest {
 	private static final List<ZoneEdit> ALL = List.of(new ZoneEdit.Create("Decked Out", "minecraft:overworld", BOX), new ZoneEdit.Delete("z"),
 			new ZoneEdit.Rename("z", "ダンジョン"), new ZoneEdit.AddBox("z", BOX), new ZoneEdit.RemoveBox("z", BOX), new ZoneEdit.OpenToAll("z", true),
 			new ZoneEdit.AddPlayer("z", PLAYER, true), new ZoneEdit.RemovePlayer("z", PLAYER, false), new ZoneEdit.BroadcastGroup("z", Optional.of("g")),
-			new ZoneEdit.AddCamera("z", CAMERA), new ZoneEdit.RenameCamera("z", "door", "Gate"), new ZoneEdit.RemoveCamera("z", "door"),
+			new ZoneEdit.AddCamera("z", CAMERA), new ZoneEdit.RenameCamera("z", "door", "Gate"), new ZoneEdit.RemoveCamera("z", "door"), new ZoneEdit.ChangeCamera("z", CAMERA),
 			new ZoneEdit.PutArea("z", new Area("a", "A", List.of(BOX), List.of("door"))), new ZoneEdit.RemoveArea("z", "a"),
 			new ZoneEdit.TimeRuns("z", Optional.empty(), true), new ZoneEdit.TimeRuns("z", Optional.of("a"), false));
 

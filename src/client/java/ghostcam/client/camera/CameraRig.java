@@ -6,6 +6,7 @@ import ghostcam.client.target.Targets;
 import ghostcam.client.view.GhostView;
 import ghostcam.core.camera.CameraPose;
 import ghostcam.core.camera.ClientSettings;
+import ghostcam.core.camera.ClientSettings.Toggle;
 import ghostcam.core.camera.ExactView;
 import ghostcam.core.camera.Flight;
 import ghostcam.core.camera.Follow;
@@ -282,7 +283,7 @@ public final class CameraRig {
 		CameraPose from = pose;
 		double fromFov = fov();
 		Entity before = target;
-		boolean glides = settings.glide() && wasActive && GhostView.get().sameSurroundings(from.pos(), to.pos());
+		boolean glides = settings.on(Toggle.GLIDE) && wasActive && GhostView.get().sameSurroundings(from.pos(), to.pos());
 		setPose(glides ? from : to);
 		arrival = null;
 		shotFov = camera.fov();
@@ -520,7 +521,7 @@ public final class CameraRig {
 
 	/** Whether the user hears what the followed player hears. */
 	public boolean hearsTarget() {
-		return active() && settings.hearTarget() && target instanceof Player && !targetLost;
+		return active() && settings.on(Toggle.HEAR_TARGET) && target instanceof Player && !targetLost;
 	}
 
 	/** Whose effects change the picture, if not the body's: the player it is seen through. */

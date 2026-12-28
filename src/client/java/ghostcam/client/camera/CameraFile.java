@@ -97,8 +97,16 @@ public final class CameraFile {
 		});
 	}
 
-	public void rename(int number, String name) {
-		cameras.rename(number, name);
+	/** The camera with this number becomes this one. */
+	public void change(Saved to) {
+		var c = to.camera();
+		cameras.replace(to.number(), to.dimension(), new CameraPose(c.pos(), c.yaw(), c.pitch()), c.fov(), c.kind());
+		cameras.rename(to.number(), c.name());
+		save();
+	}
+
+	public void move(int from, int to) {
+		cameras.move(from, to);
 		save();
 	}
 

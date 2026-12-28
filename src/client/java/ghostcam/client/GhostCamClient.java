@@ -8,8 +8,10 @@ import ghostcam.client.director.AutoDirector;
 import ghostcam.client.director.Finish;
 import ghostcam.client.ui.CameraHud;
 import ghostcam.client.ui.OwnScreen;
+import ghostcam.client.ui.PickerScreen;
 import ghostcam.client.ui.PlayerInfo;
 import ghostcam.client.view.GhostView;
+import ghostcam.client.zone.Markers;
 import ghostcam.client.zone.ZoneEditor;
 import net.fabricmc.api.ClientModInitializer;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
@@ -24,7 +26,9 @@ public class GhostCamClient implements ClientModInitializer {
 		CameraHud.register();
 		PlayerInfo.register();
 		OwnScreen.register();
+		PickerScreen.register();
 		ZoneEditor.register();
+		Markers.register();
 		ClientTickEvents.END_CLIENT_TICK.register(client -> {
 			Keys.tick();
 			AutoDirector.get().tick();
