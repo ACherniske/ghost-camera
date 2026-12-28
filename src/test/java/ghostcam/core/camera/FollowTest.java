@@ -13,7 +13,7 @@ class FollowTest {
 	private static final Target STILL = new Target(EYES, 0, 0);
 	private static final Sight OPEN = FollowTest::distance;
 
-	private final Follow follow = new Follow();
+	private Follow follow = new Follow();
 	private CameraPose pose = new CameraPose(new Pos(90, 75, -40), 30, 20);
 
 	private static double distance(Pos a, Pos b) {
@@ -783,6 +783,71 @@ class FollowTest {
 		assertTrue(fallsDownAShaft(true) > 1.5);
 	}
 
+	/** A beam right above the line from the camera to her head hides nothing: the camera goes a little lower, and not into her neck. */
+	@Test
+	void chaseDoesNotRushInBecauseOfABeamBesideItsView() {
+		Trail trail = chased();
+		follow.setStyle(new Follow.Style(0, 3.5, 0.7));
+		run(FollowMode.CHASE, 3, 60, OPEN, t -> new Target(new Pos(100, 70, -46), -90, 0));
+		Follow.Sight beam = (from, to) -> {
+			for (int i = 0; i <= 200; i++) {
+				double part = i / 200.0;
+				double x = from.x() + (to.x() - from.x()) * part;
+				if (x > 99.2 && x < 99.4 && from.y() + (to.y() - from.y()) * part > 70.19) {
+					return distance(from, to) * part;
+				}
+			}
+			return distance(from, to);
+		};
+		double least = 9;
+		for (int i = 0; i < 90; i++) {
+			pose = follow.frame(FollowMode.CHASE, pose, new Target(new Pos(100, 70, -46), -90, 0), 1 / 60.0, beam);
+			least = Math.min(least, distance(pose.pos(), new Pos(100, 70, -46)));
+		}
+		assertTrue(trail.reaches(4) && least > 2.5, "comes as near as " + least);
+	}
+
+	/** A cart goes over the edge of a deep shaft at full speed: the chase goes over the edge after it, and neither stays with the empty rails nor is lost. */
+	@Test
+	void chaseGoesDownADeepShaftAfterACart() {
+		Trail trail = chased();
+		Follow.Sight floor = (from, to) -> {
+			// The shaft is from x = 105.5 to 106.5 in a floor of thick stone.
+			for (int i = 0; i <= 200; i++) {
+				double part = i / 200.0;
+				double x = from.x() + (to.x() - from.x()) * part;
+				double y = from.y() + (to.y() - from.y()) * part;
+				if ((y < 69 || x > 106.5) && !(x > 105.5 && x < 106.5)) {
+					return distance(from, to) * part;
+				}
+			}
+			return distance(from, to);
+		};
+		double hidden = 0;
+		double least = 9;
+		double most = 0;
+		for (int i = 1; i <= 120; i++) {
+			double t = i / 60.0;
+			double falls = Math.max(0, t - 0.75);
+			Pos eyes = new Pos(Math.min(106, 100 + 8 * t), 70 - Math.min(10 * falls * falls, 12 * falls), -46);
+			trail.add(eyes);
+			double seen = 0;
+			while (seen < 9 && floor.clearDistance(eyes, trail.back(eyes, seen + 0.4)) >= distance(eyes, trail.back(eyes, seen + 0.4)) - 1e-6) {
+				seen += 0.4;
+			}
+			follow.setTrail(trail, 1, seen, 0);
+			Pos before = pose.pos();
+			pose = follow.frame(FollowMode.CHASE, pose, new Target(eyes, -90, 0), 1 / 60.0, floor);
+			assertFalse(follow.lost(), "lost at " + t);
+			most = Math.max(most, distance(before, pose.pos()));
+			least = Math.min(least, distance(pose.pos(), eyes));
+			hidden += offCentre(pose, eyes) > 30 || floor.clearDistance(pose.pos(), eyes) < distance(pose.pos(), eyes) - 0.01 ? 1 : 0;
+		}
+		assertTrue(least > 1.2, "not into the head, was as near as " + least);
+		assertTrue(hidden < 18, "she is not seen for " + hidden + " frames");
+		assertTrue(most < 0.6, "a step of " + most);
+	}
+
 	@Test
 	void cameraBesideARunnerComesInBeforeTheCorner() {
 		follow.setStyle(new Follow.Style(90, 4, 0.5));
@@ -845,6 +910,53 @@ class FollowTest {
 		assertTrue(most < 7, "turns by " + most + " in a frame");
 		assertTrue(step < 0.3, "a step of " + step);
 		assertTrue(pose.pos().x() > 100 - 5.6 * 2.5 + 1, "behind her again, was " + pose.pos());
+	}
+
+	/** She turns round and runs back past a chase between walls, which often leave it no way round her: it says so, and does not go right through her head. */
+	@Test
+	void chaseDoesNotGoThroughWhoRunsBackPastIt() {
+		var random = new java.util.Random(1);
+		int bad = 0;
+		String first = "";
+		for (int go = 0; go < 3000; go++) {
+			follow = new Follow();
+			pose = new CameraPose(new Pos(97, 70.2, -46), -90, 0);
+			Trail trail = chased();
+			double beside = random.nextDouble() * 2.4 - 1.2;
+			double left = -46 + Math.max(beside, 0) + 0.35 + random.nextDouble() * 1.5;
+			double right = -46 + Math.min(beside, 0) - 0.35 - random.nextDouble() * 1.5;
+			double hides = 95 + random.nextDouble() * 5;
+			double part = random.nextInt(3) / 2.0;
+			follow.setStyle(new Follow.Style(random.nextInt(3) * 20 - 20, 3.6, 0.2));
+			Follow.Sight corridor = (from, to) -> {
+				double free = 1;
+				if (to.z() > left && from.z() < left) {
+					free = (left - from.z()) / (to.z() - from.z());
+				} else if (to.z() < right && from.z() > right) {
+					free = (from.z() - right) / (from.z() - to.z());
+				}
+				return distance(from, to) * free;
+			};
+			boolean lost = false;
+			for (int i = 1; i <= 90 && !lost; i++) {
+				var eyes = new Pos(100 - 6.5 * i / 60, 70, -46 + beside * Math.min(1, i / 15.0));
+				trail.add(eyes);
+				follow.setTrail(trail, part, eyes.x() > hides ? 0 : 32, 0);
+				double was = distance(pose.pos(), eyes);
+				pose = follow.frame(FollowMode.CHASE, pose, new Target(eyes, (float) (-90 + 180 * Math.min(1, i / 10.0)), 0), 1 / 60.0, corridor);
+				lost = follow.lost();
+				double near = distance(pose.pos(), eyes);
+				if (!lost && near < 0.6 && was - near > 0.05) {
+					bad++;
+					if (first.isEmpty()) {
+						first = "as near as " + near + " from " + was + " in frame " + i + " beside " + beside + " walls " + left + " " + right + " hides " + hides + " part " + part;
+					}
+					break;
+				}
+			}
+		}
+		// It was every seventh time.
+		assertTrue(bad < 5, bad + " times, first " + first);
 	}
 
 	/** Where a wall is in the way it does not turn up on the other side: the director is to cut. */

@@ -45,6 +45,8 @@ public final class Follow {
 	/** Seconds in which walls bring it in, for how long it stays there, and in which it goes back: slowly, or a rough wall would shake it. */
 	private static final double IN_EASE = 0.15;
 	private static final double STAYS = 0.5;
+	/** But it does not come nearer than this because of what is only beside it, if the way of the target is free. */
+	private static final double TOO_NEAR = 1.8;
 	private static final double OUT_EASE = 0.8;
 	private static final double SAME = 0.01;
 	/** How far above or below the eyes the director's camera may look: whoever falls would drop out of the picture. */
@@ -87,8 +89,14 @@ public final class Follow {
 	private static final double DRIFTS = 6;
 	private static final double RUSHES = 9;
 	private static final double HEAD = 0.6;
+	/** How far back on the way of the target a chase looks for a place to follow from, and in which steps. */
+	private static final double WAY = 12;
+	private static final double WAY_STEP = 0.4;
 	/** Before it hops to a place with no free way there, it waits so many seconds: the director is to cut. */
 	private static final double LOST_WAITS = 0.4;
+	/** Nearer than this it does not go at more than so many blocks a second by itself: that would be right through the head. */
+	private static final double THROUGH = 0.8;
+	private static final double RUSHES_IN = 2.5;
 	/** After so many seconds behind something it is lost too. */
 	private static final double LOST_BLIND = 0.3;
 	/** How many degrees a second the picture turns at most where it looks steeply up or down. */
@@ -155,6 +163,7 @@ public final class Follow {
 	private @Nullable Pos flight;
 	private Pos flightSpeed = NONE;
 	private double hopeless;
+	private double crosses;
 	private boolean lost;
 	/** How much of a jump the camera goes along with, how much higher it is by that, and where it is then. */
 	private double jumps;
@@ -224,6 +233,13 @@ public final class Follow {
 			lost = waits && blind > LOST_BLIND && next == current;
 		} else {
 			next = flying(current, next, target.eyes(), moved, off, seconds, sight);
+			boolean through = distance(next.pos(), target.eyes()) < THROUGH && distance(current.pos(), target.eyes()) - distance(next.pos(), target.eyes()) > RUSHES_IN * seconds
+					&& free(target.eyes(), current.pos(), sight);
+			crosses = through ? crosses + seconds : 0;
+			if (through && crosses < LOST_WAITS) {
+				next = current;
+				lost = true;
+			}
 		}
 		wasOff = off;
 		wasFor = seconds;
@@ -281,6 +297,13 @@ public final class Follow {
 		boolean far = distance(way, NONE) > 2 * HOPS;
 		if (distance(off, NONE) < SAME || sight.clearDistance(current.pos(), next.pos()) < distance(way, NONE) - SAME || far && past(current.pos(), next.pos(), eyes) < HEAD) {
 			flight = null;
+			Pos on = distance(off, NONE) >= SAME ? onTheWay(current.pos(), eyes, (RUSHES + distance(moved, NONE) / Math.max(seconds, 1e-6)) * seconds, sight) : null;
+			if (on != null) {
+				hopeless = 0;
+				// The wall it goes round is none beside its place.
+				reach = tight = Double.POSITIVE_INFINITY;
+				return lookingAt(on, current.yaw(), next.yaw(), next.pitch(), false, seconds);
+			}
 			hopeless += seconds;
 			lost = far && hopeless < LOST_WAITS;
 			return lost ? current : next;
@@ -288,6 +311,31 @@ public final class Follow {
 		flightSpeed = new Pos((flightSpeed.x() - part.x() * pull) * left, (flightSpeed.y() - part.y() * pull) * left, (flightSpeed.z() - part.z() * pull) * left);
 		flight = off;
 		return lookingAt(at, current.yaw(), next.yaw(), next.pitch(), false, seconds);
+	}
+
+	/** This far on from a place towards the way the target went, where that leads to it in the open, as over the edge of a shaft; or null. */
+	private @Nullable Pos onTheWay(Pos from, Pos eyes, double step, Sight sight) {
+		if (trail == null || onTrail < MOSTLY) {
+			return null;
+		}
+		Pos before = eyes;
+		double least = Math.max(HEAD, trailBack - WAY_STEP);
+		for (double back = WAY_STEP; back <= WAY && trail.reaches(back); back += WAY_STEP) {
+			Pos on = trail.back(eyes, back);
+			if (!free(before, on, sight)) {
+				return null;
+			}
+			if (back >= least && free(from, on, sight)) {
+				double far = distance(from, on);
+				return far <= step ? on : along(from, on, step / far);
+			}
+			before = on;
+		}
+		return null;
+	}
+
+	private static boolean free(Pos from, Pos to, Sight sight) {
+		return sight.clearDistance(from, to) >= distance(from, to) - SAME;
 	}
 
 	/** How near one gets to a place on the way between two others, not counting their ends. */
@@ -529,7 +577,8 @@ public final class Follow {
 			rise = starts ? height + lift : climbs ? ease(rise, rising, rising, seconds, UP) : ease(rise, high, high, seconds, down > 0 ? DOWN : STYLE_MOVES);
 			Pos on = trail.back(eyes, trailBack);
 			Pos wanted = along(off, new Pos(on.x(), on.y() + rise, on.z()), onTrail);
-			boolean hidden = onTrail >= MOSTLY && trailSight >= TRAIL_LOST && clear(eyes, wanted, sight) != Double.POSITIVE_INFINITY;
+			boolean hidden = onTrail >= MOSTLY && trailSight >= TRAIL_LOST
+					&& (clear(eyes, wanted, sight) != Double.POSITIVE_INFINITY || tight < Math.min(TOO_NEAR, distance(eyes, on)));
 			down = hidden ? STAYS : down - seconds;
 			if (down > 0 && onTrail >= MOSTLY) {
 				reach = tight = Double.POSITIVE_INFINITY;
@@ -618,7 +667,7 @@ public final class Follow {
 		aimed = stands = turned = glides = false;
 		flight = wasOff = null;
 		lost = false;
-		hopeless = jumps = raised = 0;
+		hopeless = crosses = jumps = raised = 0;
 		reach = tight = Double.POSITIVE_INFINITY;
 	}
 
