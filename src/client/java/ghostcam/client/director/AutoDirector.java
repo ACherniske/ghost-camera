@@ -2,11 +2,13 @@ package ghostcam.client.director;
 
 import ghostcam.client.camera.CameraFile;
 import ghostcam.client.camera.CameraRig;
+import ghostcam.client.camera.SightLine;
 import ghostcam.client.camera.Keys;
 import ghostcam.client.camera.SettingsFile;
 import ghostcam.client.target.Targets;
 import ghostcam.client.view.GhostView;
 import ghostcam.core.camera.Follow;
+import ghostcam.client.ui.PlayerInfo;
 import ghostcam.core.camera.Level;
 import ghostcam.core.camera.Trail;
 import ghostcam.core.director.Ambush;
@@ -60,13 +62,8 @@ import net.minecraft.world.level.block.BarrelBlock;
 import net.minecraft.world.level.BlockGetter;
 import net.minecraft.world.level.block.BaseFireBlock;
 import net.minecraft.world.level.block.Blocks;
-import net.minecraft.world.level.block.ButtonBlock;
 import net.minecraft.world.level.block.CampfireBlock;
-import net.minecraft.world.level.block.DoorBlock;
-import net.minecraft.world.level.block.FenceGateBlock;
-import net.minecraft.world.level.block.LeverBlock;
 import net.minecraft.world.level.block.SpeleothemBlock;
-import net.minecraft.world.level.block.TrapDoorBlock;
 import net.minecraft.world.level.block.entity.LidBlockEntity;
 import net.minecraft.world.level.block.entity.ShulkerBoxBlockEntity;
 import net.minecraft.world.phys.AABB;
@@ -92,6 +89,8 @@ public final class AutoDirector {
 	/** Nearer than this, the target fills the picture. */
 	private static final double IN_THE_FACE = 1.4;
 	private static final double GLIDES_IN = 0.15;
+	/** With less room than this, it soon comes as near. */
+	private static final double PRESSED = 1.9;
 	/** How far from the target a camera is at least that shows it together with something. */
 	private static final double TOGETHER = 2.1;
 	/** The same for a close-up of a face. */
@@ -110,6 +109,13 @@ public final class AutoDirector {
 	/** From here on nearer, it is left, but not if the target only runs past it for this many ticks. */
 	private static final double TOO_NEAR = 1.2;
 	private static final int PASSES = 6;
+	/** Looking up by more degrees than this from nearer than that, for so many ticks: somebody climbs away from a chase that has no room to go along. */
+	private static final double CLIMBS_AWAY = 22;
+	private static final double RIGHT_BELOW = 2.5;
+	private static final int LOOKS_UP_FOR = 5;
+	/** The chases that may come next when it has climbed out from under a roof, and from how near that matters. */
+	private static final List<Shot> BEHIND_IT = List.of(new Shot(Shot.Kind.CHASE, 0, 0, 4, 1.2, 0, 1), new Shot(Shot.Kind.CHASE, 0, 0, 4, 0.3, 0, 1), new Shot(Shot.Kind.CHASE, 0, 0, 3.6, 1, 0, 1));
+	private static final double FROM_BELOW_IT = 4.5;
 	private static final double TOUCHES = 0.5;
 	/** How high the sky must be for a look from above: under a ceiling it only confuses. */
 	private static final double OPEN = 40;
@@ -122,10 +128,10 @@ public final class AutoDirector {
 	 * one high up, the eyes of a mob, and a surprise, which is worth a risk.
 	 */
 	private static final double KNOWN_STILL = 3;
-	private static final double KNOWN_BESIDE = 1.3;
+	private static final double KNOWN_BESIDE = 1.8;
 	private static final double KNOWN_ABOVE = 2.5;
 	private static final double KNOWN_HUNTER = 1.5;
-	private static final double KNOWN_SURPRISE = 1.2;
+	private static final double KNOWN_SURPRISE = 1.6;
 	/** Degrees by which the target may turn off, and for how many seconds a camera that nobody placed must see it then too. */
 	private static final double[] TURNS = {40, -40, 80, -80};
 	private static final double TURNED = 1.8;
@@ -302,6 +308,12 @@ public final class AutoDirector {
 	/** For how many ticks nothing of the target has been in the picture. */
 	private int unseen;
 	private int passes;
+	/** For how many ticks a chase has looked up at the target from right below it. */
+	private int steep;
+	/** For how many ticks a chase has looked up at a target that climbs. */
+	private int under;
+	/** Whether there is room for one behind the target there. */
+	private boolean outside;
 	/** What the target has just come to see, and until when that is news. */
 	private @Nullable Entity spotted;
 	private double spottedUntil;
@@ -318,7 +330,7 @@ public final class AutoDirector {
 	private final Deque<Vec3> looks = new ArrayDeque<>();
 	/** Where hazards have been shown, and when. */
 	private final Map<Vec3, Double> warned = new HashMap<>();
-	/** What it opens or pulls now, or did last. */
+	/** What it opens now, or did last. */
 	private @Nullable Vec3 used;
 	private boolean uses;
 	private boolean hurt;
@@ -705,7 +717,7 @@ public final class AutoDirector {
 		double sum = 0;
 		for (int i = 0; i < DIRECTIONS; i++) {
 			Vec3 way = new Vec3(SIGHT, 0, 0).yRot((float) (2 * Math.PI * i / DIRECTIONS));
-			sum += target.level().clip(new ClipContext(eyes, eyes.add(way), ClipContext.Block.VISUAL, ClipContext.Fluid.NONE, target)).getLocation().distanceTo(eyes);
+			sum += target.level().clip(new SightLine(eyes, eyes.add(way), target)).getLocation().distanceTo(eyes);
 		}
 		double now = sum / DIRECTIONS;
 		if (!Double.isNaN(wide) && now >= BIG_ROOM && now <= OUTSIDE && now >= wide * WIDER) {
@@ -730,7 +742,7 @@ public final class AutoDirector {
 	/** What walls and the edge of the zone leave of a way. */
 	private static Reveal.Room room(Entity target) {
 		return (from, to) -> {
-			var hit = target.level().clip(new ClipContext(vec(from), vec(to), ClipContext.Block.VISUAL, ClipContext.Fluid.NONE, target));
+			var hit = target.level().clip(new SightLine(vec(from), vec(to), target));
 			double free = hit.getType() == HitResult.Type.MISS ? vec(from).distanceTo(vec(to)) : hit.getLocation().distanceTo(vec(from));
 			return Math.min(free, GhostView.get().reach(from, to));
 		};
@@ -748,7 +760,7 @@ public final class AutoDirector {
 		Vec3 camera = chase ? vec(rig.pose().pos()) : vec(trail.back(eyes(subject), Math.min(trailSight, USUAL_DISTANCE)));
 		Vec3 at = new Vec3(camera.x, eyes.y + height, camera.z);
 		Vec3 way = ahead(subject).scale(DUCKS_BEFORE);
-		double free = subject.level().clip(new ClipContext(eyes, eyes.add(way), ClipContext.Block.VISUAL, ClipContext.Fluid.NONE, subject)).getLocation().distanceTo(eyes);
+		double free = subject.level().clip(new SightLine(eyes, eyes.add(way), subject)).getLocation().distanceTo(eyes);
 		if (!freeWay(at, way.normalize().scale(free), subject)) {
 			duckedUntil = now() + DUCKS_AFTER;
 		}
@@ -781,6 +793,7 @@ public final class AutoDirector {
 
 	private Situation look(CameraRig rig) {
 		Entity target = subject;
+		steep = shot != null && rig.shown() > 0 && shot.follows() && rig.pose().pitch() < -CLIMBS_AWAY && vec(rig.pose().pos()).distanceTo(target.getEyePosition()) < RIGHT_BELOW ? steep + 1 : 0;
 		heading.step((target.getX() - target.xo) * TICKS_PER_SECOND, (target.getZ() - target.zo) * TICKS_PER_SECOND, target.getViewYRot(1), 1 / TICKS_PER_SECOND);
 		double step = Math.hypot(target.getX() - target.xo, target.getZ() - target.zo) * TICKS_PER_SECOND;
 		speed = speed * SPEED_KEPT + step * (1 - SPEED_KEPT);
@@ -789,6 +802,8 @@ public final class AutoDirector {
 		}
 		climbs = climb.tick(target.getY(), target.onGround() || target instanceof LivingEntity living && living.onClimbable());
 		eyeLevel = level.tick(target.getEyeY(), stands(target));
+		under = shot != null && rig.shown() > 0 && shot.follows() && rig.pose().pitch() < -CLIMBS_AWAY && vec(rig.pose().pos()).distanceTo(target.getEyePosition()) < FROM_BELOW_IT ? under + 1 : 0;
+		outside = under >= LOOKS_UP_FOR && BEHIND_IT.stream().anyMatch(s -> roomBehind(s, rig.pose().pos(), target));
 		trail.add(eyes(target));
 		trailSight = trailInSight(target);
 		lookRound(target);
@@ -826,7 +841,7 @@ public final class AutoDirector {
 				sneaking == null ? null : new Surprise(placeFor(target, sneaking)), shot != null && ruined(rig, target), newPlace(target), entrance(after, target)))
 				.spotting(spotted == null || shot != null && aboutHunter(shot) ? null : new Surprise(placeFor(target, spotted)))
 				.at(point == null || now() >= pointUntil || shot != null && shot.kind() == Shot.Kind.TOGETHER ? null : new Point(reason, placeFor(target, point, reason == Point.Reason.HESITATES ? TURNS_BACK_ANGLES : POINT_ANGLES)))
-				.near(near).lost(shot != null && rig.shown() > 0 && rig.lost()).backlit(lightAt == null ? null : lightAt - target.getViewYRot(1));
+				.near(near).lost(shot != null && rig.shown() > 0 && (rig.lost() || steep == LOOKS_UP_FOR || outside)).backlit(lightAt == null ? null : lightAt - target.getViewYRot(1));
 	}
 
 	/** Looks for what the target runs into, jumps over, or stops for. Whether something may happen to it at any moment. */
@@ -910,7 +925,7 @@ public final class AutoDirector {
 		};
 	}
 
-	/** Whether the target has just opened a chest or a door, or pulled a lever. */
+	/** Whether the target has just opened a chest. */
 	private void uses(Entity target) {
 		Vec3 now = hand(target);
 		if (now != null && !uses) {
@@ -920,13 +935,11 @@ public final class AutoDirector {
 		uses = now != null;
 	}
 
-	/** Where the target has its hand on a chest, a door or a lever, or null. */
+	/** Where the target has its hand in a chest, or null. */
 	private static @Nullable Vec3 hand(Entity target) {
 		if (target.pick(REACH, 1, false) instanceof BlockHitResult hit && hit.getType() == HitResult.Type.BLOCK) {
-			var block = target.level().getBlockState(hit.getBlockPos()).getBlock();
-			boolean pulls = target instanceof LivingEntity living && living.isSwinging()
-					&& (block instanceof DoorBlock || block instanceof TrapDoorBlock || block instanceof FenceGateBlock || block instanceof LeverBlock || block instanceof ButtonBlock);
-			if (pulls || looksIntoAChest(target)) {
+			// A lever is pulled before any camera is there.
+			if (looksIntoAChest(target)) {
 				return hit.getLocation().add(target.getEyePosition().subtract(hit.getLocation()).normalize().scale(0.15));
 			}
 		}
@@ -941,7 +954,7 @@ public final class AutoDirector {
 		}
 		for (int i = 0; i < DIRECTIONS; i++) {
 			Vec3 way = new Vec3(1, 0, 0).yRot((float) (2 * Math.PI * i / DIRECTIONS));
-			Vec3 end = target.level().clip(new ClipContext(eyes, eyes.add(way.scale(SIGHT)), ClipContext.Block.VISUAL, ClipContext.Fluid.NONE, target)).getLocation().subtract(way.scale(0.3));
+			Vec3 end = target.level().clip(new SightLine(eyes, eyes.add(way.scale(SIGHT)), target)).getLocation().subtract(way.scale(0.3));
 			if (end.distanceTo(eyes) >= SILHOUETTE_ROOM && target.level().getMaxLocalRawBrightness(BlockPos.containing(end)) >= BRIGHT
 					&& clearDistance(target, pos(eyes), pos(eyes.subtract(way.scale(SILHOUETTE_ROOM)))) >= SILHOUETTE_ROOM - Follow.WALL_GAP) {
 				return Ambush.yaw(pos(eyes), pos(end), 0);
@@ -1102,7 +1115,7 @@ public final class AutoDirector {
 	}
 
 	private static boolean clear(Vec3 from, Vec3 to, Entity target) {
-		return target.level().clip(new ClipContext(from, to, ClipContext.Block.VISUAL, ClipContext.Fluid.NONE, target)).getType() == HitResult.Type.MISS;
+		return target.level().clip(new SightLine(from, to, target)).getType() == HitResult.Type.MISS;
 	}
 
 	private static double facing(Mob mob, Entity target) {
@@ -1181,7 +1194,7 @@ public final class AutoDirector {
 			case CAMERA -> !covered(cameras.get(shot.camera()).pos(), target);
 			case HUNTER -> keepsComing(hunter) && hunter instanceof Mob mob && mob.isAggressive() && looksAt(hunter, target);
 			case FIRST_PERSON -> !looksIntoAChest(target);
-			case STAIRS -> goodOnTrail(shot, target);
+			case STAIRS -> !outside && goodOnTrail(shot, target);
 			case FLY_BY, DOORWAY, HAND -> stands(shot, target);
 			case PASS_OVER -> roomAllAlong(shot, target, heading.yaw(1)) && roomSoon(Framing.place(shot, pos(target.getEyePosition()), heading.yaw(1)), pos(target.getEyePosition()), target);
 			case CHASE, SIDE, ORBIT, PURSUIT, HERO, HIGH, FACE, LOW, SILHOUETTE -> {
@@ -1189,7 +1202,7 @@ public final class AutoDirector {
 					yield false;
 				}
 				if (shot.kind() == Shot.Kind.CHASE && narrow(shot, 0)) {
-					yield goodOnTrail(shot, target);
+					yield !outside && goodOnTrail(shot, target);
 				}
 				Pos eyes = pos(target.getEyePosition());
 				Pos at = Framing.place(shot, eyes, shot.kind() == Shot.Kind.CHASE ? heading.yaw(1) : way(shot) == null ? target.getViewYRot(1) : way(shot).yaw(1));
@@ -1197,7 +1210,8 @@ public final class AutoDirector {
 						&& (shot.kind() != Shot.Kind.CHASE || elbowRoom(at, eyes, target, shot.distance() < WIDE ? ELBOW_ROOM : WIDE_ROOM))
 						&& (shot.kind() != Shot.Kind.HERO && shot.kind() != Shot.Kind.FACE && shot.kind() != Shot.Kind.LOW || !looksIntoAChest(target) && noPlants(shot, target, way(shot).yaw(1), ahead(target)))
 						&& (shot.kind() != Shot.Kind.PURSUIT || showsHunter(at, target))
-						&& (shot.kind() != Shot.Kind.SIDE && shot.kind() != Shot.Kind.HIGH && shot.kind() != Shot.Kind.LOW || roomSoon(at, eyes, target));
+						&& (shot.kind() != Shot.Kind.SIDE && shot.kind() != Shot.Kind.HIGH && shot.kind() != Shot.Kind.LOW || roomSoon(at, eyes, target))
+						&& (shot.kind() != Shot.Kind.LOW || clear(vec(at), knees(vec(eyes)), target));
 			}
 			case TOP, CRANE -> roomAllAlong(shot, target)
 					&& (shot.kind() != Shot.Kind.TOP || clear(target.getEyePosition(), target.getEyePosition().add(0, OPEN, 0), target)
@@ -1244,14 +1258,14 @@ public final class AutoDirector {
 					// Whatever comes, it can go where the target went.
 					yield true;
 				}
-				if (shot.kind() != Shot.Kind.CHASE && !(freeAhead(target, KNOWN_BESIDE) && (shot.kind() != Shot.Kind.SIDE || roomIfItTurns(shot, target)))) {
+				if (shot.kind() != Shot.Kind.CHASE && !(freeAhead(target, KNOWN_BESIDE) && roomIfItTurns(shot, target))) {
 					yield false;
 				}
 				Pos eyes = pos(target.getEyePosition());
 				Pos at = Framing.place(shot, eyes, shot.kind() == Shot.Kind.CHASE ? heading.yaw(1) : way(shot) == null ? target.getViewYRot(1) : way(shot).yaw(1));
 				Vec3 way = ahead(target).scale(shot.seconds());
 				// As far as it can go straight on; nobody knows where it turns then.
-				double free = target.level().clip(new ClipContext(vec(eyes), vec(eyes).add(way), ClipContext.Block.VISUAL, ClipContext.Fluid.NONE, target)).getLocation().distanceTo(vec(eyes));
+				double free = target.level().clip(new SightLine(vec(eyes), vec(eyes).add(way), target)).getLocation().distanceTo(vec(eyes));
 				way = way.normalize().scale(Math.max(0, free - 0.5));
 				boolean freeWay = freeWay(vec(at), way, target);
 				// Further on there may be a corner that nobody knows of yet.
@@ -1259,7 +1273,9 @@ public final class AutoDirector {
 				boolean inSight = true;
 				for (int i = 1; i <= LOOKS && inSight; i++) {
 					Vec3 then = way.scale((double) i / LOOKS);
-					inSight = clear(vec(eyes).add(then), vec(at).add(then), target) && whole(pos(vec(at).add(then)), vec(eyes).add(then), target);
+					inSight = clear(vec(eyes).add(then), vec(at).add(then), target) && whole(pos(vec(at).add(then)), vec(eyes).add(then), target)
+							&& (shot.kind() == Shot.Kind.CHASE || !tooNear(shot, clearDistance(target, pos(vec(eyes).add(then)), pos(vec(at).add(then)))))
+							&& (shot.kind() != Shot.Kind.LOW || clear(vec(at).add(then), knees(vec(eyes).add(then)), target));
 				}
 				yield freeWay && inSight;
 			}
@@ -1286,7 +1302,10 @@ public final class AutoDirector {
 				boolean room = freeAhead(target, known);
 				for (int i = 0; i <= LOOKS && room; i++) {
 					Vec3 way = ahead(target).scale(known * i / LOOKS);
-					room = clearDistance(target, pos(eyes.add(way)), pos(at.add(way))) >= (mob ? IN_THE_FACE : TOGETHER);
+					double free = clearDistance(target, pos(eyes.add(way)), pos(at.add(way)));
+					// Where walls bring the camera nearer, it still has to show the mob.
+					Vec3 there = eyes.add(way).add(at.subtract(eyes).normalize().scale(Math.min(free, at.distanceTo(eyes))));
+					room = free >= (mob ? PRESSED : TOGETHER) && (!mob || shows(pos(there), pos(eyes.add(way)), target));
 				}
 				yield room;
 			}
@@ -1327,7 +1346,7 @@ public final class AutoDirector {
 
 	/** Whether a camera that goes along has room too if the target soon turns off a little, where it can. */
 	private boolean roomIfItTurns(Shot shot, Entity target) {
-		boolean above = shot.kind() != Shot.Kind.SIDE;
+		boolean above = shot.kind() == Shot.Kind.HIGH || shot.kind() == Shot.Kind.CRANE || shot.kind() == Shot.Kind.SILHOUETTE || shot.kind() == Shot.Kind.PASS_OVER;
 		Vec3 way = ahead(target);
 		if (above) {
 			// From far up any door or roof is the end, whoever slowly goes there.
@@ -1339,11 +1358,16 @@ public final class AutoDirector {
 		Vec3 at = vec(Framing.place(shot, pos(eyes), way(shot) == null ? target.getViewYRot(1) : way(shot).yaw(1)));
 		for (double turn : TURNS) {
 			Vec3 then = way.scale(KNOWN_BESIDE).yRot((float) Math.toRadians(turn));
-			if ((above || Math.abs(turn) < 45) && clear(eyes, eyes.add(then), target) && Framing.squeezed(clearDistance(target, pos(eyes.add(then)), pos(at.add(then))), Framing.distance(shot))) {
+			if ((above || Math.abs(turn) < 45) && clear(eyes, eyes.add(then), target) && tooNear(shot, clearDistance(target, pos(eyes.add(then)), pos(at.add(then))))) {
 				return false;
 			}
 		}
 		return true;
+	}
+
+	/** Whether walls that leave so much room bring the camera of a shot so near that it is over. */
+	private static boolean tooNear(Shot shot, double room) {
+		return Framing.squeezed(room, Framing.distance(shot)) || shot.kind() != Shot.Kind.FACE && room < PRESSED;
 	}
 
 	/** Whether a camera that does not move still sees the target in a while. One that nobody placed must be sure of it. */
@@ -1389,7 +1413,7 @@ public final class AutoDirector {
 		if (!looksIntoAChest(target) || !(target.pick(REACH, 1, false) instanceof BlockHitResult chest)) {
 			return true;
 		}
-		var hit = target.level().clip(new ClipContext(vec(camera), Vec3.atCenterOf(chest.getBlockPos()), ClipContext.Block.VISUAL, ClipContext.Fluid.NONE, target));
+		var hit = target.level().clip(new SightLine(vec(camera), Vec3.atCenterOf(chest.getBlockPos()), target));
 		return hit.getType() == HitResult.Type.MISS || hit.getBlockPos().equals(chest.getBlockPos());
 	}
 
@@ -1486,6 +1510,10 @@ public final class AutoDirector {
 		return true;
 	}
 
+	private static Vec3 knees(Vec3 eyes) {
+		return eyes.subtract(0, Places.KNEES, 0);
+	}
+
 	/** How far the target goes in a moment. */
 	private static Vec3 ahead(Entity target) {
 		return new Vec3((target.getX() - target.xo) * TICKS_PER_SECOND * AHEAD, 0, (target.getZ() - target.zo) * TICKS_PER_SECOND * AHEAD);
@@ -1493,8 +1521,12 @@ public final class AutoDirector {
 
 	/** Whether a camera that looks at the target has the mob after it in the picture too. */
 	private boolean showsHunter(Pos camera, Entity target) {
+		return shows(camera, pos(target.getEyePosition()), target);
+	}
+
+	private boolean shows(Pos camera, Pos eyes, Entity target) {
 		return hunter != null && Targets.canFollow(hunter) && hunter.distanceTo(target) <= HUNTER_FAR
-				&& Ambush.framed(camera, pos(target.getEyePosition()), pos(hunter.getEyePosition())) && clear(vec(camera), hunter.getEyePosition(), target);
+				&& Ambush.framed(camera, eyes, pos(hunter.getEyePosition())) && clear(vec(camera), hunter.getEyePosition(), target);
 	}
 
 	/** How far walls and the zone's edge let a camera go from the eyes. */
@@ -1502,7 +1534,7 @@ public final class AutoDirector {
 		Vec3 from = vec(eyes);
 		// As the camera itself, which keeps off the wall.
 		Vec3 past = vec(at).add(vec(at).subtract(from).normalize().scale(Follow.WALL_GAP));
-		var hit = target.level().clip(new ClipContext(from, past, ClipContext.Block.VISUAL, ClipContext.Fluid.NONE, target));
+		var hit = target.level().clip(new SightLine(from, past, target));
 		return Math.min(hit.getLocation().distanceTo(from), GhostView.get().reach(eyes, pos(past))) - Follow.WALL_GAP;
 	}
 
@@ -1535,7 +1567,7 @@ public final class AutoDirector {
 			case MONSTER -> rig.targetLost() || hunter == null || hunter.distanceTo(target) > HUNTER_FAR
 					|| Framing.squeezed(vec(camera).distanceTo(hunter.getEyePosition()), Framing.distance(shot.after(rig.shown()))) || covered(camera, hunter);
 			case TOGETHER -> cramped(camera, target) || !clear(vec(camera), target.getEyePosition(), target);
-			case SURPRISE -> cramped(camera, target) || hunter == null || !Targets.canFollow(hunter) || hunter.distanceTo(target) > HUNTER_FAR;
+			case SURPRISE -> cramped(camera, target) || !showsHunter(camera, target);
 		};
 	}
 
@@ -1571,6 +1603,13 @@ public final class AutoDirector {
 	/** Whether a mob has the target in its own view. */
 	private static boolean looksAt(Entity mob, Entity target) {
 		return mob.getViewVector(1).dot(target.getEyePosition().subtract(mob.getEyePosition()).normalize()) > IN_VIEW && clear(mob.getEyePosition(), target.getEyePosition(), target);
+	}
+
+	/** Whether a chase has room straight behind the target, but no way there from this camera, as from under the roof that the target has climbed on. */
+	private boolean roomBehind(Shot chase, Pos camera, Entity target) {
+		Pos eyes = pos(target.getEyePosition());
+		Pos at = Framing.place(chase, eyes, heading.yaw(1));
+		return clearDistance(target, eyes, at) >= Framing.distance(chase) && elbowRoom(at, eyes, target, ELBOW_ROOM) && showsChest(at, target) && !clear(vec(camera), vec(at), target);
 	}
 
 	/** Whether walls press a camera that moves along with the entity onto it, by the time it is where it goes in this tick. */
@@ -1621,7 +1660,9 @@ public final class AutoDirector {
 			case REVEAL -> vec(rig.pose().pos()).distanceTo(target.getEyePosition()) < IN_THE_FACE;
 			case MONSTER -> !justCame(hunter) || vec(rig.pose().pos()).distanceTo(hunter.getEyePosition()) < IN_THE_FACE;
 			case HUNTER -> !justCame(hunter);
-			case CAMERA, FIRST_PERSON, HAND, FLY_BY, DOORWAY -> false;
+			// It had no room to step aside.
+			case FLY_BY -> vec(rig.pose().pos()).distanceTo(target.getEyePosition()) < TOO_NEAR;
+			case CAMERA, FIRST_PERSON, HAND, DOORWAY -> false;
 		};
 	}
 
@@ -1667,7 +1708,7 @@ public final class AutoDirector {
 	private void show(CameraRig rig, Shot next) {
 		// From right before the face there is no way on but a cut.
 		boolean near = vec(rig.pose().pos()).distanceTo(subject.getEyePosition()) < TOO_NEAR;
-		if (next.continues(shot) && !near && !rig.lost() && rig.target().filter(t -> t == subject).isPresent()) {
+		if (next.continues(shot) && !near && !outside && !rig.lost() && rig.target().filter(t -> t == subject).isPresent()) {
 			shot = next;
 			rig.goOn(next, way(next));
 			return;
@@ -1693,6 +1734,7 @@ public final class AutoDirector {
 		});
 		if (cut) {
 			Finish.get().cut(before, pos(subject.position()));
+			PlayerInfo.get().cut();
 		}
 	}
 }

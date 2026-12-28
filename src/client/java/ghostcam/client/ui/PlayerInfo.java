@@ -6,6 +6,7 @@ import ghostcam.client.director.AutoDirector;
 import ghostcam.client.target.Targets;
 import ghostcam.core.camera.FollowMode;
 import ghostcam.core.camera.Projection;
+import ghostcam.core.director.Alarm;
 import ghostcam.core.geom.Pos;
 import ghostcam.net.TargetInfoPayload;
 import ghostcam.net.TargetNewsPayload;
@@ -52,6 +53,7 @@ public final class PlayerInfo {
 	private static final int MOST_HEARTS = 20;
 
 	private static final int WHITE = 0xFFFFFF;
+	private static final int RED = 0xB01010;
 	private static final int PANEL = 0xB0101014;
 	private static final int SLOT = 0x30FFFFFF;
 	private static final int CELL = 18;
@@ -68,8 +70,13 @@ public final class PlayerInfo {
 	private int containerIn;
 	private @Nullable Component caption;
 	private int captionTicks;
+	private boolean saysName;
+	/** Who the director has said it films. */
+	private @Nullable UUID named;
 	private double tint;
 	private int tintColor;
+	private final Alarm alarm = new Alarm();
+	private double red;
 
 	private PlayerInfo() {
 	}
@@ -98,8 +105,21 @@ public final class PlayerInfo {
 		return !stack.isEmpty() && stack.getRarity().compareTo(Rarity.RARE) >= 0;
 	}
 
+	/** The director cuts: the name belongs to the shot before. */
+	public void cut() {
+		if (saysName) {
+			captionTicks = 0;
+		}
+	}
+
+	/** What the caption says now. */
+	public Optional<Component> caption() {
+		return captionTicks > 0 ? Optional.ofNullable(caption) : Optional.empty();
+	}
+
 	private void say(Component text) {
 		caption = text;
+		saysName = false;
 		captionTicks = CAPTION_TICKS;
 	}
 
@@ -121,25 +141,40 @@ public final class PlayerInfo {
 			heartsTicks = 0;
 			captionTicks = 0;
 			containerIn = 0;
-			tint = 0;
+			tint = red = 0;
+			alarm.reset();
 			return;
 		}
 		if (!player.getUUID().equals(shownFor)) {
 			shownFor = player.getUUID();
 			health = player.getHealth();
+			alarm.reset();
 			heartsTicks = 0;
 			containerIn = 0;
-			if (AutoDirector.get().on()) {
-				say(player.getDisplayName());
-			}
+		}
+		if (!AutoDirector.get().on()) {
+			named = null;
+		} else if (!player.getUUID().equals(named)) {
+			// Once, and not again when they come back from the dead.
+			named = player.getUUID();
+			say(player.getDisplayName());
+			saysName = true;
+		}
+		if (saysName && CameraRig.get().mode() == FollowMode.FIRST_PERSON) {
+			// Nobody has their own name before their eyes.
+			captionTicks = 0;
 		}
 		if (info != null && info.entityId() != player.getId()) {
 			info = null;
 		}
-		if (player.getHealth() != health || player.getHealth() < player.getMaxHealth() * LOW) {
+		if (player.getHealth() != health || low(player)) {
 			heartsTicks = HEARTS_TICKS;
 		}
+		if (player.getHealth() < health) {
+			alarm.hit();
+		}
 		health = player.getHealth();
+		red = alarm.step(low(player), 1.0 / TICKS);
 		if (info != null) {
 			info.effects().forEach(e -> e.tickClient());
 			info.container().ifPresent(c -> container = c);
@@ -164,7 +199,11 @@ public final class PlayerInfo {
 		if (player.getTicksFrozen() > 0) {
 			return 0xBFE4FF;
 		}
-		return player.getHealth() < player.getMaxHealth() * LOW ? 0xB01010 : 0;
+		return 0;
+	}
+
+	private static boolean low(Player player) {
+		return player.getHealth() < player.getMaxHealth() * LOW;
 	}
 
 	private boolean has(Holder<MobEffect> effect) {
@@ -180,6 +219,10 @@ public final class PlayerInfo {
 		player().ifPresent(player -> {
 			if (tint > 0.01) {
 				edges(graphics, tintColor, tint);
+			}
+			// What is worse has the edge for itself.
+			if (red * (1 - tint) > 0.01) {
+				edges(graphics, RED, red * (1 - tint));
 			}
 			CameraRig rig = CameraRig.get();
 			boolean own = rig.target().filter(t -> t == player).isPresent();

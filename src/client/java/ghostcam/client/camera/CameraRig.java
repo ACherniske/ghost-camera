@@ -18,6 +18,7 @@ import ghostcam.core.director.Framing;
 import ghostcam.core.director.Operator;
 import ghostcam.core.director.Reveal;
 import ghostcam.core.director.Shot;
+import ghostcam.core.director.StepsAside;
 import ghostcam.core.geom.Box3i;
 import ghostcam.core.geom.Pos;
 import ghostcam.core.zone.Camera;
@@ -37,7 +38,6 @@ import net.minecraft.network.chat.Component;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.player.Player;
-import net.minecraft.world.level.ClipContext;
 import net.minecraft.world.level.levelgen.Heightmap;
 import net.minecraft.world.phys.Vec3;
 import org.jspecify.annotations.Nullable;
@@ -107,6 +107,9 @@ public final class CameraRig {
 	private @Nullable Way way;
 	/** The camera's own way through the world in a directed shot, or null. */
 	private Reveal.@Nullable Track track;
+	/** Where the camera beside the way stands now, or null in every other shot. */
+	private @Nullable Pos standing;
+	private final StepsAside stepsAside = new StepsAside();
 	/** Seconds since the director's last cut. */
 	private double shown;
 	private double ducked = Double.POSITIVE_INFINITY;
@@ -373,6 +376,8 @@ public final class CameraRig {
 		follow.setStyle(style(shot));
 		level.cut();
 		this.track = track;
+		standing = track != null && shot.kind() == Shot.Kind.FLY_BY ? track.from() : null;
+		stepsAside.reset();
 		shown = 0;
 		farewell = null;
 		directed = shot;
@@ -428,7 +433,7 @@ public final class CameraRig {
 			follow.tilt(Framing.pitch(now));
 		}
 		if (track != null) {
-			pose = new CameraPose(track.at(shown / shot.seconds()), pose.yaw(), pose.pitch());
+			pose = new CameraPose(standing != null ? standing : track.at(shown / shot.seconds()), pose.yaw(), pose.pitch());
 		}
 	}
 
@@ -458,6 +463,7 @@ public final class CameraRig {
 		directed = null;
 		way = null;
 		track = null;
+		standing = null;
 		farewell = null;
 		look = Operator.Look.NONE;
 		levelled = false;
@@ -675,6 +681,10 @@ public final class CameraRig {
 		double height = now.getEyeHeight();
 		eyeHeight = mode == FollowMode.FIRST_PERSON && eyeHeight >= 0 ? height + (eyeHeight - height) * Math.exp(-seconds / SNEAK_EASE) : height;
 		var eyes = now.getEyePosition(partialTick).add(0, eyeHeight - height, 0);
+		if (standing != null) {
+			standing = stepsAside.frame(standing, new Pos(eyes.x, eyes.y, eyes.z), Minecraft.getInstance().isPaused() ? 0 : seconds, (from, to) -> clearDistance(now, from, to));
+			pose = new CameraPose(standing, pose.yaw(), pose.pitch());
+		}
 		boolean firstPerson = mode == FollowMode.FIRST_PERSON;
 		double eyeY = levelled && !firstPerson ? this.level.frame(seconds, partialTick) : eyes.y;
 		CameraPose next = follow.frame(mode, firstPerson ? coarse : pose, new Follow.Target(new Pos(eyes.x, eyeY, eyes.z), way == null ? now.getViewYRot(partialTick) : way.yaw(partialTick), now.getViewXRot(partialTick), new Pos(eyes.x, eyes.y, eyes.z)),
@@ -698,7 +708,7 @@ public final class CameraRig {
 
 	private static double clearDistance(Entity target, Pos from, Pos to) {
 		Vec3 start = new Vec3(from.x(), from.y(), from.z());
-		var hit = target.level().clip(new ClipContext(start, new Vec3(to.x(), to.y(), to.z()), ClipContext.Block.VISUAL, ClipContext.Fluid.NONE, target));
+		var hit = target.level().clip(new SightLine(start, new Vec3(to.x(), to.y(), to.z()), target));
 		return Math.min(hit.getLocation().distanceTo(start), GhostView.get().reach(from, to));
 	}
 }

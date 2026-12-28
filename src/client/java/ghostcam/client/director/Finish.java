@@ -22,8 +22,6 @@ public final class Finish {
 	private static final int FADE_TICKS = 10;
 	/** A cut over more blocks than this is to another place. */
 	private static final double ELSEWHERE = 48;
-	/** Nearer than this, everybody sees who it is without a name. */
-	private static final double NEAR = 7;
 
 	private int bars;
 	private int fade;
@@ -69,11 +67,9 @@ public final class Finish {
 		return AutoDirector.get().shot().filter(s -> on && s.kind() == Shot.Kind.SILHOUETTE).isPresent() ? 0 : (float) exposure.lift();
 	}
 
-	/** Whether the name over somebody only covers the picture. */
-	public boolean hidesNameOf(Entity entity, double distanceSquared) {
-		// From right above, it would hide the player and not only the sky; and through a wall, it would tell who comes.
-		boolean covers = distanceSquared < NEAR * NEAR || AutoDirector.get().shot().filter(s -> s.kind() == Shot.Kind.TOP || s.kind() == Shot.Kind.REVEAL || s.kind() == Shot.Kind.DOORWAY).isPresent();
-		return on && covers && AutoDirector.get().subject().filter(s -> s.getId() == entity.getId()).isPresent();
+	/** Whether this is who is filmed. The name shows through walls, and would hang there when they have gone behind one. */
+	public boolean hidesNameOf(Entity entity) {
+		return on && AutoDirector.get().subject().filter(s -> s.getId() == entity.getId()).isPresent();
 	}
 
 	/** Below all texts. */

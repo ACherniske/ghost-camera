@@ -9,12 +9,12 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
-/** Up close, the director shows who it films without a name. */
+/** The director shows who it films without a name. */
 @Mixin(EntityRenderer.class)
 abstract class EntityRendererMixin<T extends Entity, S extends EntityRenderState> {
 	@Inject(method = "extractNameTags(Lnet/minecraft/world/entity/Entity;Lnet/minecraft/client/renderer/entity/state/EntityRenderState;FDD)V", at = @At("TAIL"))
-	private void ghostcam$noNameUpClose(T entity, S state, float partialTicks, double nameTagDistance, double belowNameDistance, CallbackInfo ci) {
-		if (Finish.get().hidesNameOf(entity, state.distanceToCameraSq)) {
+	private void ghostcam$noName(T entity, S state, float partialTicks, double nameTagDistance, double belowNameDistance, CallbackInfo ci) {
+		if (Finish.get().hidesNameOf(entity)) {
 			state.nameTag = null;
 		}
 	}

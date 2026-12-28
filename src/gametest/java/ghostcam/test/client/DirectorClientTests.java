@@ -9,6 +9,7 @@ import ghostcam.client.camera.CameraRig;
 import ghostcam.client.camera.SettingsFile;
 import ghostcam.client.director.AutoDirector;
 import ghostcam.client.director.Finish;
+import ghostcam.client.ui.PlayerInfo;
 import ghostcam.core.camera.CameraPose;
 import ghostcam.core.camera.ClientSettings;
 import ghostcam.core.camera.FollowMode;
@@ -34,6 +35,7 @@ import net.fabricmc.fabric.api.client.gametest.v1.context.ClientGameTestContext;
 import net.fabricmc.fabric.api.client.gametest.v1.context.TestSingleplayerContext;
 import net.minecraft.client.Minecraft;
 import net.minecraft.core.BlockPos;
+import net.minecraft.network.chat.Component;
 import net.minecraft.network.Connection;
 import net.minecraft.network.protocol.PacketFlow;
 import net.minecraft.network.protocol.game.ServerboundPlayerLoadedPacket;
@@ -138,6 +140,14 @@ public class DirectorClientTests implements FabricClientGameTest {
 			kit.test("lowRoofPressesNoCameraOntoHer", this::lowRoofPressesNoCameraOntoHer, this::reset);
 			kit.test("noShotFromTheTopBesideATower", this::noShotFromTheTopBesideATower, this::reset);
 			kit.test("surpriseIsLeftWhenAWallPressesIt", this::surpriseIsLeftWhenAWallPressesIt, this::reset);
+			kit.test("surpriseIsLeftWithoutTheMob", this::surpriseIsLeftWithoutTheMob, this::reset);
+			kit.test("noNameOverWhoIsFilmed", this::noNameOverWhoIsFilmed, this::reset);
+			kit.test("chaseComesOutFromUnderARoof", this::chaseComesOutFromUnderARoof, this::reset);
+			kit.test("noNameBeforeTheEyes", this::noNameBeforeTheEyes, this::reset);
+			kit.test("nameEndsWithItsShot", this::nameEndsWithItsShot, this::reset);
+			kit.test("nobodyRunsBackThroughAChase", this::nobodyRunsBackThroughAChase, this::reset);
+			kit.test("flyByStepsAside", this::flyByStepsAside, this::reset);
+			kit.test("powderSnowHidesAMob", this::powderSnowHidesAMob, this::reset);
 			kit.test("chestLidHidesNoHero", this::chestLidHidesNoHero, this::reset);
 			kit.test("noShotFromTheTopUnderAHighCeiling", this::noShotFromTheTopUnderAHighCeiling, this::reset);
 			kit.test("wanderingMobIsNoHunter", this::wanderingMobIsNoHunter, this::reset);
@@ -153,6 +163,7 @@ public class DirectorClientTests implements FabricClientGameTest {
 			kit.test("stairsAreSeenOnTheWayUpAndDown", this::stairsAreSeenOnTheWayUpAndDown, this::reset);
 			kit.test("whoFallsDownAShaftStaysInThePicture", () -> whoFallsDownAShaftStaysInThePicture(false), this::reset);
 			kit.test("floorThatClosesIsNoReasonForHerEyes", () -> whoFallsDownAShaftStaysInThePicture(true), this::reset);
+			kit.test("chaseDoesNotLookUpAtAClimberForLong", this::chaseDoesNotLookUpAtAClimberForLong, this::reset);
 			kit.test("jumpsDoNotRockTheCamera", this::jumpsDoNotRockTheCamera, this::reset);
 			kit.test("bigRoomIsWatchedFromItsCorner", this::bigRoomIsWatchedFromItsCorner, this::reset);
 			kit.test("findIsShown", this::findIsShown, this::reset);
@@ -896,6 +907,61 @@ public class DirectorClientTests implements FabricClientGameTest {
 		}
 	}
 
+	/** She climbs out from under a low roof, and the camera is still below it. */
+	private void chaseDoesNotLookUpAtAClimberForLong() {
+		motion(0);
+		String all = box(-3, 0, 0, 3, 3, 24);
+		command("fill " + all + "stone");
+		command("fill " + box(-1, 0, 0, 1, 1, 20) + "air");
+		command("fill " + box(0, 0, 19, 0, 3, 20) + "air");
+		try {
+			join("alice", start.add(0, 0, 4));
+			film("alice");
+			int[] looks = {0, 0};
+			Runnable each = () -> {
+				CameraPose at = camera();
+				Vec3 her = context.computeOnClient(mc -> entity(mc, "alice").orElseThrow().getEyePosition());
+				boolean up = shot().follows() && at.pitch() < -24 && her.distanceTo(new Vec3(at.pos().x(), at.pos().y(), at.pos().z())) < 2.4;
+				looks[0] = up ? looks[0] + 1 : 0;
+				looks[1] = Math.max(looks[1], looks[0]);
+			};
+			walk(new Vec3(0, 0, 4), new Vec3(0, 0, 19.6), 0.2, each);
+			walk(new Vec3(0, 0, 19.6), new Vec3(0, 4, 20), 0.1, each);
+			walk(new Vec3(0, 4, 20), new Vec3(0, 4, 30), 0.2, each);
+			context.takeScreenshot("director-climber");
+			check(looks[1] < 12, "it looks up at her for " + looks[1]);
+		} finally {
+			command("fill " + all + "air");
+		}
+	}
+
+	/** She climbs steeply out from under a wide roof. As soon as there is room behind her above it, that is where the camera is. */
+	private void chaseComesOutFromUnderARoof() {
+		motion(0);
+		String all = box(-5, 0, -4, 5, 4, 24);
+		command("fill " + box(-5, 0, -4, 5, 3, 15) + "stone");
+		command("fill " + box(-1, 0, -4, 1, 2, 15) + "air");
+		command("fill " + box(-5, 0, 18, 5, 3, 24) + "stone");
+		try {
+			join("alice", start.add(0, 0, 0));
+			film("alice");
+			walk(new Vec3(0, 0, 0), new Vec3(0, 0, 12), 0.2, () -> { });
+			check(picksOn(Shot.Kind.CHASE, 60), "a chase");
+			int[] looks = {0, 0};
+			Runnable each = () -> {
+				CameraPose at = camera();
+				looks[0] = shot().follows() && at.pitch() < -22 && nearHer() < 4.5 ? looks[0] + 1 : 0;
+				looks[1] = Math.max(looks[1], looks[0]);
+			};
+			walk(new Vec3(0, 0, 12), new Vec3(0, 0, 15.8), 0.13, each);
+			walk(new Vec3(0, 0, 15.8), new Vec3(0, 4, 17.6), 0.14, each);
+			walk(new Vec3(0, 4, 17.6), new Vec3(0, 4, 19), 0.05, each);
+			check(looks[1] < 12, "it looks up at her for " + looks[1]);
+		} finally {
+			command("fill " + all + "air");
+		}
+	}
+
 	private void jumpsDoNotRockTheCamera() {
 		motion(0);
 		join("alice", start.add(0, 0, 6));
@@ -1584,7 +1650,7 @@ public class DirectorClientTests implements FabricClientGameTest {
 			check(picked, "a reveal");
 			context.waitTicks(1);
 			check(!visible("alice"), "hidden at first, from " + camera());
-			check(context.computeOnClient(mc -> Finish.get().hidesNameOf(entity(mc, "alice").orElseThrow(), 400)), "and no name through the wall");
+			check(context.computeOnClient(mc -> Finish.get().hidesNameOf(entity(mc, "alice").orElseThrow())), "and no name through the wall");
 			context.takeScreenshot("director-reveal-hidden");
 			context.waitTicks(30);
 			check(kind() == Shot.Kind.REVEAL, "still on, was " + kind());
@@ -1745,6 +1811,172 @@ public class DirectorClientTests implements FabricClientGameTest {
 			}
 		} finally {
 			command(wall + "air");
+		}
+	}
+
+	/** A wall comes between the camera and the mob, and alice stands before it alone. */
+	private void surpriseIsLeftWithoutTheMob() {
+		filmAlice(start.add(0, 0, 14));
+		summon("ravager", "Beast", start.add(0, 0, 5), 0);
+		attack("Beast");
+		waitForKind(Shot.Kind.SURPRISE);
+		context.waitTicks(5);
+		check(visible("Beast"), "the beast is there at first");
+		command("fill " + box(-8, 0, 9, 8, 6, 9) + "stone");
+		try {
+			int ticks = 0;
+			while (kind() == Shot.Kind.SURPRISE && ticks < 100) {
+				context.waitTick();
+				ticks++;
+			}
+			check(ticks < 40, "it goes on without the beast for " + ticks);
+		} finally {
+			command("fill " + box(-8, 0, 9, 8, 6, 9) + "air");
+		}
+	}
+
+	/** It would hang on the wall that she has gone behind, however far away she is. */
+	private void noNameOverWhoIsFilmed() {
+		join("alice", start.add(0, 0, 8));
+		film("alice");
+		context.waitTicks(3);
+		summon("zombie", "Bob", start.add(4, 0, 12), 90);
+		check(hidesName("alice"), "her name is hidden from far away");
+		check(!hidesName("Bob"), "but not that of somebody else");
+		press(InputConstants.KEY_G);
+		context.waitTicks(3);
+		check(!hidesName("alice"), "and hers only by the director");
+	}
+
+	/** Who is filmed is said once, and not over the next shots too. */
+	private void nameEndsWithItsShot() {
+		join("alice", start.add(0, 0, 8));
+		film("alice");
+		context.waitTicks(3);
+		check(caption().equals("alice"), "says whom it films, was " + caption());
+		press(InputConstants.KEY_PERIOD);
+		context.waitTicks(1);
+		check(caption().isEmpty(), "no name over the next shot, was " + caption());
+	}
+
+	/** Neither where the film begins in her eyes, nor where it cuts from a shot of her into them. */
+	private void noNameBeforeTheEyes() {
+		String all = box(-3, 0, 5, 3, 5, 11);
+		String cell = box(0, 0, 8, 0, 1, 8);
+		join("alice", start.add(0, 0, 8));
+		try {
+			for (boolean fromOutside : new boolean[] {true, false}) {
+				if (fromOutside) {
+					film("alice");
+					check(kind() != Shot.Kind.FIRST_PERSON && caption().equals("alice"), "says whom it films, was " + caption() + " in " + shot());
+				}
+				command("fill " + all + "stone");
+				command("fill " + cell + "air");
+				if (!fromOutside) {
+					context.waitTicks(5);
+					film("alice");
+				}
+				for (int i = 0; i < 30; i++) {
+					check(kind() != Shot.Kind.FIRST_PERSON || caption().isEmpty(), "no name before her eyes, was " + caption() + " from outside " + fromOutside);
+					context.waitTick();
+				}
+				check(kind() == Shot.Kind.FIRST_PERSON, "her eyes, was " + shot());
+				press(InputConstants.KEY_G);
+				command("fill " + all + "air");
+				context.waitTicks(5);
+			}
+		} finally {
+			command("fill " + all + "air");
+		}
+	}
+
+	private String caption() {
+		return context.computeOnClient(mc -> PlayerInfo.get().caption().map(Component::getString).orElse(""));
+	}
+
+	private boolean hidesName(String name) {
+		return context.computeOnClient(mc -> Finish.get().hidesNameOf(entity(mc, name).orElseThrow()));
+	}
+
+	private double nearHer() {
+		Pos at = camera().pos();
+		return context.computeOnClient(mc -> entity(mc, "alice").orElseThrow().getEyePosition().distanceTo(new Vec3(at.x(), at.y(), at.z())));
+	}
+
+	/** She turns round in a corridor and runs back to where the camera is. */
+	private void nobodyRunsBackThroughAChase() {
+		motion(0);
+		String all = box(-4, 0, -8, 4, 4, 28);
+		command("fill " + all + "stone");
+		command("fill " + box(-1, 0, -7, 1, 2, 27) + "air");
+		try {
+			join("alice", start.add(0, 0, 0));
+			film("alice");
+			walk(new Vec3(0, 0, 0), new Vec3(0, 0, 16), 0.25, () -> { });
+			check(picksOn(Shot.Kind.CHASE, 60), "a chase");
+			walk(new Vec3(0, 0, 16), new Vec3(0, 0, 20), 0.25, () -> { });
+			double[] least = {9};
+			walk(new Vec3(0, 0, 20), new Vec3(0, 0, 4), 0.28, () -> {
+				least[0] = kind() == Shot.Kind.FIRST_PERSON ? least[0] : Math.min(least[0], nearHer());
+			});
+			check(least[0] > 0.8, "she comes as near as " + least[0]);
+		} finally {
+			command("fill " + all + "air");
+		}
+	}
+
+	/** She turns off her way right towards the camera beside it, and jumps over it. */
+	private void flyByStepsAside() {
+		motion(0);
+		join("alice", start.add(0, 0, 4));
+		film("alice");
+		Vec3[] at = {new Vec3(0, 0, 4), null};
+		double[] seen = {9, 0};
+		int[] ticks = {0};
+		for (int i = 0; i < 170 && ticks[0] < 45; i++) {
+			Vec3 from = at[0];
+			Vec3 way = new Vec3(0, 0, 0.28);
+			if (kind() == Shot.Kind.FLY_BY) {
+				ticks[0]++;
+				Pos camera = camera().pos();
+				Vec3 to = new Vec3(camera.x() - start.x, 0, camera.z() - start.z);
+				if (at[1] == null && to.z - from.z < 3.5) {
+					at[1] = to.subtract(from).multiply(1, 0, 1).normalize().scale(0.28);
+				}
+				if (at[1] != null) {
+					way = at[1];
+				}
+				seen[0] = Math.min(seen[0], nearHer());
+				seen[1] = Math.max(seen[1], -camera().pitch());
+			} else if (at[1] != null) {
+				break;
+			} else {
+				int seed = i;
+				context.runOnClient(mc -> AutoDirector.get().setLooseForTest(random(seed)));
+			}
+			double up = at[1] == null ? 0 : 1.1;
+			at[0] = from.add(way);
+			walk(from.add(0, from.y == 0 ? up : 0, 0), at[0].multiply(1, 0, 1).add(0, up, 0), 0.29, () -> { });
+		}
+		check(at[1] != null, "a fly-by that she runs towards");
+		check(ticks[0] > 35, "and it goes on, was " + ticks[0]);
+		check(seen[0] > 1.2, "she comes as near as " + seen[0]);
+		check(seen[1] < 38, "it looks up at her by " + seen[1]);
+	}
+
+	/** Minecraft looks through it, but nobody else does. */
+	private void powderSnowHidesAMob() {
+		command("fill " + box(-8, 0, 9, 8, 6, 9) + "powder_snow");
+		try {
+			filmAlice(start.add(0, 0, 14));
+			summon("ravager", "Beast", start.add(0, 0, 2), 0);
+			attack("Beast");
+			for (int i = 0; i < 24; i++) {
+				context.waitTick();
+				check(kind() != Shot.Kind.SURPRISE, "nobody sees the beast yet, after " + i);
+			}
+		} finally {
+			command("fill " + box(-8, 0, 9, 8, 6, 9) + "air");
 		}
 	}
 
