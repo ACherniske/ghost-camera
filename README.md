@@ -87,7 +87,7 @@ Changes count at once. They are kept in `config/ghostcam-client.json`, and saved
 | Effect Edge | `effectEdge` | on or off | on |
 | Rare Finds, Pickups, Big Kills, Broken Tools, Totem, Advancements, Death Card, Run Timer, Open Chests, Player Name | `rareFinds`, `pickups`, `bigKills`, `tools`, `totem`, `advancements`, `deathCard`, `runTimer`, `chests`, `playerName` | on or off | on |
 
-**Style**: `parchment`, `inventory` or `simple`, for each of Chests (`panel`), Popups (`popupStyle`), Run Timer (`timerStyle`), Death Card (`deathCardStyle`) and Map Preview (`mapStyle`). The big button changes all of them.
+**Style**: `parchment`, `inventory` or `simple`, for each of Chests (`panel`), Popups (`popupStyle`), Death Card (`deathCardStyle`) and Map Preview (`mapStyle`). The big button changes all of them. The Run Timer has its own (`timerStyle`): `sign`, `numbers`, `clock`, `boss_bar`, `counter` or `sculk`. The hanging sign has a wood (`timerWood`): `warped`, `oak`, `spruce`, `birch`, `jungle`, `acacia`, `dark_oak`, `mangrove`, `cherry`, `pale_oak` or `crimson`.
 
 **World**: what stands in the world while you set things up. It is hidden while the director films, and with Camera Texts off.
 
