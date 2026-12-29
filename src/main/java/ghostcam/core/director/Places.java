@@ -15,6 +15,10 @@ public final class Places {
 	private static final double AFTER = 3.5;
 	private static final double STAYS = 1.4;
 
+	/** She may turn off by these degrees, and after so many seconds on that way she must still be seen. */
+	private static final double[] TURNS = {40, -40, 75, -75};
+	private static final double TURNED = 0.9;
+
 	/** How far to each side a door is open at most, and the room behind it at least. */
 	private static final double DOOR = 1.65;
 	private static final double ROOM = 2.7;
@@ -59,7 +63,7 @@ public final class Places {
 					for (double low : LOW) {
 						Pos at = way(eyes, yaw, ahead, way * beside, low);
 						if (free(eyes, at, room) && free(at, way(eyes, yaw, ahead, 0, 0), room) && free(at, past, room) && lens(at, room)
-								&& free(at, way(eyes, yaw, ahead / 2, 0, -KNEES), room) && free(at, way(eyes, yaw, ahead, 0, -KNEES), room) && free(at, way(past, yaw, 0, 0, -KNEES), room)) {
+								&& free(at, way(eyes, yaw, ahead / 2, 0, -KNEES), room) && free(at, way(eyes, yaw, ahead, 0, -KNEES), room) && free(at, way(past, yaw, 0, 0, -KNEES), room) && seesTurns(at, eyes, yaw, speed, room)) {
 							return at;
 						}
 					}
@@ -67,6 +71,17 @@ public final class Places {
 			}
 		}
 		return null;
+	}
+
+	/** Whether the camera still sees somebody who soon turns off, where there is a way. */
+	private static boolean seesTurns(Pos at, Pos eyes, double yaw, double speed, Reveal.Room room) {
+		for (double turn : TURNS) {
+			Pos then = way(eyes, yaw + turn, speed * TURNED, 0, 0);
+			if (free(eyes, then, room) && !free(at, then, room)) {
+				return false;
+			}
+		}
+		return true;
 	}
 
 	/** In the room behind the door that the target comes to in a moment, or null; the parameters are those of {@link #flyBy}. */

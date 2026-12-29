@@ -506,6 +506,24 @@ class ShotPickerTest {
 		assertFalse(kinds(film(4, 600, new Situation(0, true, true, List.of(), false))).contains(Kind.HERO), "somebody in danger is no hero");
 	}
 
+	/** Whoever falls, as in a cart down a steep track, is gone at once from any camera that does not come after them. */
+	@Test
+	void whoFallsIsOnlyFollowed() {
+		for (long seed = 0; seed < 20; seed++) {
+			Situation falls = new Situation(6, false, false, List.of(1), false).falling(true).with(Event.FOUND).at(new Point(Point.Reason.HAZARD, 20.0));
+			var kinds = kinds(film(0, 40, falls, new ShotPicker(new Random(seed)), s -> true));
+			assertTrue(Set.of(Kind.CHASE, Kind.FIRST_PERSON, Kind.STAIRS).containsAll(kinds), "was " + kinds);
+		}
+	}
+
+	/** What is on already is not cut because of it. */
+	@Test
+	void aShotGoesOnInAFall() {
+		var picker = new ShotPicker(new Random(1));
+		Shot side = picker.step(RUNNING, 0, s -> s.kind() == Kind.SIDE);
+		assertSame(side, picker.step(RUNNING.falling(true), 1));
+	}
+
 	@Test
 	void ruinedShotIsLeftAtOnce() {
 		var picker = new ShotPicker(new Random(8));

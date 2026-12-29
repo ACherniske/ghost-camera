@@ -228,7 +228,9 @@ public final class ShotPicker {
 	 */
 	public Shot step(Situation now, double seconds, Predicate<Shot> good, Predicate<Shot> lasts) {
 		Predicate<Shot> wanted = s -> s.kind() == Kind.CHASE || !off.contains(s.kind());
-		return decide(now, seconds, wanted.and(good), wanted.and(lasts));
+		// From beside a fall there is hardly time to see who falls.
+		Predicate<Shot> keepsUp = s -> !now.falls() || s.follows() || s.kind() == Kind.FIRST_PERSON;
+		return decide(now, seconds, wanted.and(keepsUp).and(good), wanted.and(lasts));
 	}
 
 	private Shot decide(Situation now, double seconds, Predicate<Shot> good, Predicate<Shot> lasts) {

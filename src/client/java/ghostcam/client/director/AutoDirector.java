@@ -182,6 +182,9 @@ public final class AutoDirector {
 	private static final double TURNED_BACK = 0.55;
 	/** How much a camera behind somebody who goes up may look up, as blocks per block. */
 	private static final double LOOKS_UP = 0.1;
+	/** Blocks a second up or down that are a fall and no stairs, and for how many seconds after it the next one may come: a track has level parts. */
+	private static final double FALLS = 2.5;
+	private static final double FALLS_ON = 0.8;
 	/** The same where there is no room to go higher. */
 	private static final double STEEP = 0.35;
 	private static final double CORNER_FOV = 60;
@@ -349,6 +352,7 @@ public final class AutoDirector {
 	/** Where a camera sees it dark before a light: Minecraft's angle from it to the light, or null. */
 	private @Nullable Double lightAt;
 	private final Climb climb = new Climb();
+	private double fallsUntil;
 	private double climbs;
 	/** The eyes of the target without its jumps. */
 	private final Level level = new Level();
@@ -485,6 +489,7 @@ public final class AutoDirector {
 		hunter = null;
 		speed = 0;
 		climb.reset();
+		fallsUntil = 0;
 		climbs = 0;
 		level.reset();
 		spotted = null;
@@ -868,6 +873,9 @@ public final class AutoDirector {
 		}
 		climbs = climb.tick(target.getY(), target.onGround() || target instanceof LivingEntity living && living.onClimbable());
 		eyeLevel = level.tick(target.getEyeY(), stands(target));
+		if (Math.abs(level.speed()) > FALLS && climbs == 0) {
+			fallsUntil = now() + FALLS_ON;
+		}
 		under = shot != null && rig.shown() > 0 && shot.follows() && rig.pose().pitch() < -CLIMBS_AWAY && vec(rig.pose().pos()).distanceTo(target.getEyePosition()) < FROM_BELOW_IT ? under + 1 : 0;
 		outside = under >= LOOKS_UP_FOR && BEHIND_IT.stream().anyMatch(s -> roomBehind(s, rig.pose().pos(), target));
 		trail.add(eyes(target));
@@ -907,7 +915,7 @@ public final class AutoDirector {
 				sneaking == null ? null : new Surprise(placeFor(target, sneaking)), shot != null && ruined(rig, target), newPlace(target), entrance(after, target)))
 				.spotting(spotted == null || shot != null && aboutHunter(shot) ? null : new Surprise(placeFor(target, spotted)))
 				.at(point == null || now() >= pointUntil || shot != null && shot.kind() == Shot.Kind.TOGETHER ? null : new Point(reason, placeFor(target, point, reason == Point.Reason.HESITATES ? TURNS_BACK_ANGLES : POINT_ANGLES)))
-				.near(near).lost(shot != null && rig.shown() > 0 && (rig.lost() || steep == LOOKS_UP_FOR || outside)).backlit(lightAt == null ? null : lightAt - target.getViewYRot(1));
+				.near(near).lost(shot != null && rig.shown() > 0 && (rig.lost() || steep == LOOKS_UP_FOR || outside)).backlit(lightAt == null ? null : lightAt - target.getViewYRot(1)).falling(now() < fallsUntil);
 	}
 
 	/** Looks for what the target runs into, jumps over, or stops for. Whether something may happen to it at any moment. */
