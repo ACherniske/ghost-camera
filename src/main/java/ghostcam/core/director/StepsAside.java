@@ -50,7 +50,7 @@ public final class StepsAside {
 			// Past the way of the target only while that is still far enough off.
 			side = beside < 0 ? -1 : 1;
 			double other = -side * CLEAR - beside;
-			if (ahead > 2 * CLEAR && !fits(at, -z / speed * (side * CLEAR - beside), x / speed * (side * CLEAR - beside), room) && fits(at, -z / speed * other, x / speed * other, room)) {
+			if (ahead > 2 * CLEAR && !fits(at, -z / speed * (side * CLEAR - beside), x / speed * (side * CLEAR - beside), eyes, room) && fits(at, -z / speed * other, x / speed * other, eyes, room)) {
 				side = -side;
 			}
 		}
@@ -58,11 +58,19 @@ public final class StepsAside {
 		double up = Math.max(0, eyes.y() - BELOW - at.y());
 		double part = 1 - Math.exp(-seconds / EASE);
 		Pos to = go(at, -z / speed * aside, 0, x / speed * aside, part, room);
-		return go(to, 0, up, 0, part, room);
+		to = go(to, 0, up, 0, part, room);
+		// Better in the way than behind something.
+		return sees(at, eyes, room) && !sees(to, eyes, room) ? at : to;
 	}
 
-	private static boolean fits(Pos at, double x, double z, Reveal.Room room) {
-		return go(at, x, 0, z, 1, room) != at;
+	private static boolean fits(Pos at, double x, double z, Pos eyes, Reveal.Room room) {
+		Pos to = go(at, x, 0, z, 1, room);
+		return to != at && sees(to, eyes, room);
+	}
+
+	private static boolean sees(Pos at, Pos eyes, Reveal.Room room) {
+		double far = Math.hypot(Math.hypot(at.x() - eyes.x(), at.y() - eyes.y()), at.z() - eyes.z());
+		return room.clear(eyes, at) >= far - 1e-3;
 	}
 
 	/** This part of the way, or none if that ends right before a wall. */

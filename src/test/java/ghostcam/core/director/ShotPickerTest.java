@@ -506,6 +506,102 @@ class ShotPickerTest {
 		assertFalse(kinds(film(4, 600, new Situation(0, true, true, List.of(), false))).contains(Kind.HERO), "somebody in danger is no hero");
 	}
 
+	/** Whoever falls, as in a cart down a steep track, is gone at once from any camera that does not come after them. */
+	@Test
+	void whoFallsIsOnlyFollowed() {
+		for (long seed = 0; seed < 20; seed++) {
+			Situation falls = new Situation(6, false, false, List.of(1), false).falling(true).with(Event.FOUND).at(new Point(Point.Reason.HAZARD, 20.0));
+			var kinds = kinds(film(0, 40, falls, new ShotPicker(new Random(seed)), s -> true));
+			assertTrue(Set.of(Kind.CHASE, Kind.FIRST_PERSON, Kind.STAIRS).containsAll(kinds), "was " + kinds);
+		}
+	}
+
+	private static Set<Kind> inDanger(Situation danger, Predicate<Shot> showsMob) {
+		var shown = EnumSet.noneOf(Kind.class);
+		for (long seed = 0; seed < 20; seed++) {
+			var picker = new ShotPicker(new Random(seed));
+			picker.step(RUNNING, 0, s -> s.kind() == Kind.CHASE);
+			for (double at = 3; at < 90; at += TICK) {
+				shown.add(picker.step(danger, at, s -> true, s -> true, showsMob).kind());
+			}
+		}
+		return shown;
+	}
+
+	/** A cut because of a mob that nobody sees looks like chance. */
+	@Test
+	void dangerThatIsNotInThePictureIsNoReasonToCut() {
+		var hunted = new Situation(5.6, true, true, List.of(1), false);
+		assertEquals(EnumSet.of(Kind.CHASE, Kind.HUNTER), inDanger(hunted, s -> false));
+		assertEquals(EnumSet.of(Kind.CHASE), inDanger(new Situation(5.6, true, false, List.of(1), false), s -> false), "the mob is out of sight for a moment");
+	}
+
+	@Test
+	void whatShowsTheMobIsShownInDanger() {
+		var shown = inDanger(new Situation(5.6, true, true, List.of(), false), s -> s.kind() == Kind.SIDE || s.kind() == Kind.PURSUIT);
+		assertEquals(EnumSet.of(Kind.CHASE, Kind.HUNTER, Kind.SIDE, Kind.PURSUIT), shown);
+	}
+
+	/** With the mob behind her neither her eyes nor a shot from the front may fit: then the camera comes nearer behind her. */
+	@Test
+	void dangerEndsNearHerWithoutTheMobToo() {
+		for (int seed = 0; seed < 20; seed++) {
+			var picker = new ShotPicker(new Random(seed));
+			Shot calm = picker.step(RUNNING, 5, s -> s.kind() == Kind.SIDE);
+			var shots = new ArrayList<Shot>();
+			for (double at = 6; shots.size() < 3; at += TICK) {
+				Shot next = picker.step(HUNTED, at, s -> true, s -> true, s -> s.kind() == Kind.SIDE);
+				if (next != calm && (shots.isEmpty() || shots.getLast() != next)) {
+					shots.add(next);
+				}
+			}
+			// Where nothing fits in the middle, it comes at once.
+			assertTrue(shots.stream().skip(1).anyMatch(s -> s.kind() == Kind.CHASE && s.distance() < 4 && s.seconds() == 4), "was " + shots);
+		}
+	}
+
+	/** Her face at the last heart tells enough by itself; and in quiet moments no mob is asked for. */
+	@Test
+	void whatNeedsNoMobIsShownWithoutOne() {
+		var picker = new ShotPicker(new Random(1));
+		picker.step(HUNTED, 0, s -> s.kind() == Kind.CHASE);
+		assertEquals(Kind.FACE, picker.step(new Situation(0, true, true, List.of(), false).with(Event.WEAK), 4, s -> true, s -> true, s -> false).kind());
+		assertTrue(inDanger(STANDING, s -> false).size() > 4);
+	}
+
+	/** In a winding place a shot from beside was over at once: the next ones would be too, so for a while the camera stays behind who runs there. */
+	@Test
+	void aFailedShotFromBesideMakesItWary() {
+		var ruined = new Situation(5, false, false, List.of(), true, null, true, false);
+		for (long seed = 0; seed < 20; seed++) {
+			var picker = new ShotPicker(new Random(seed));
+			assertEquals(Kind.SIDE, picker.step(RUNNING, 0, s -> s.kind() == Kind.SIDE).kind());
+			Kind next = picker.step(ruined, 2).kind();
+			assertTrue(next == Kind.CHASE || next == Kind.FIRST_PERSON, "was " + next);
+			var after = kinds(film(2.05, 2 + ShotPicker.WARY - 0.1, RUNNING.with(Event.ROOM), picker, s -> s.camera() != ShotPicker.ROOM_CAMERA));
+			assertTrue(EnumSet.of(Kind.CHASE, Kind.STAIRS, Kind.FIRST_PERSON, Kind.CAMERA).containsAll(after), "was " + after);
+			var later = kinds(film(2 + ShotPicker.WARY, 120, RUNNING, picker, s -> true));
+			assertTrue(later.size() > 3, "and then it tries again, was " + later);
+		}
+	}
+
+	/** Who stands still is no longer in the winding part, and a shot that was long enough has not failed. */
+	@Test
+	void whoStandsIsSeenFromEverywhereAgain() {
+		var picker = new ShotPicker(new Random(2));
+		picker.step(RUNNING, 0, s -> s.kind() == Kind.SIDE);
+		picker.step(new Situation(5, false, false, List.of(), true, null, true, false), 2);
+		assertTrue(kinds(film(2.05, 2 + ShotPicker.WARY, STANDING, picker, s -> true)).stream().anyMatch(k -> k == Kind.ORBIT || k == Kind.HERO || k == Kind.CRANE || k == Kind.TOP || k == Kind.REVEAL || k == Kind.FACE));
+	}
+
+	/** What is on already is not cut because of it. */
+	@Test
+	void aShotGoesOnInAFall() {
+		var picker = new ShotPicker(new Random(1));
+		Shot side = picker.step(RUNNING, 0, s -> s.kind() == Kind.SIDE);
+		assertSame(side, picker.step(RUNNING.falling(true), 1));
+	}
+
 	@Test
 	void ruinedShotIsLeftAtOnce() {
 		var picker = new ShotPicker(new Random(8));

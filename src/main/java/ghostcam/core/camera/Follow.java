@@ -58,7 +58,9 @@ public final class Follow {
 	private static final double IN_PICTURE = 24;
 	/** From here on it already turns a little after it, so that it does not start with a jerk. */
 	private static final double NEARLY_OUT = 10;
-	private static final double STEEP = 35;
+	/** From this many degrees down that room gets smaller, and over how many more. */
+	private static final double STEEP = 42;
+	private static final double STEEPER = 40;
 	/** This near a chase jumps with its target, or it would look at the legs; from further off it stays level. And how quickly it changes between that. */
 	private static final double JUMPS_WITH = 1.3;
 	private static final double STAYS_LEVEL = 2.3;
@@ -101,6 +103,8 @@ public final class Follow {
 	private static final double LOST_BLIND = 0.3;
 	/** How many degrees a second the picture turns at most where it looks steeply up or down. */
 	private static final double TURNS = 360;
+	/** Seconds in which a chase tips up or down after its target, twice one after the other: on a bumpy track it does not nod at every drop. */
+	private static final double TIPS = 0.25;
 	private static final Pos NONE = new Pos(0, 0, 0);
 
 	private double startDistance = ClientSettings.DEFAULTS.followDistance();
@@ -171,6 +175,11 @@ public final class Follow {
 	private Pos raisedTo = NONE;
 	/** For how many more seconds a chase stays down on the trail. */
 	private double down;
+	/** How far down it looks, eased once and twice; NaN right after a cut. */
+	private double tips = Double.NaN;
+	private double tipped;
+	/** Where the last picture would have looked without that; NaN if it does not matter. */
+	private double untipped = Double.NaN;
 	/** Whether the last picture was turned to keep the head in it, so that its angles are not those of the chase. */
 	private boolean turned;
 
@@ -246,13 +255,27 @@ public final class Follow {
 		if (style == null || mode != FollowMode.CHASE) {
 			jumps = raised = 0;
 			turned = false;
+			tips = untipped = Double.NaN;
 			return next;
 		}
 		CameraPose level = next.pitch() >= -UPWARDS ? next : new CameraPose(next.pos(), next.yaw(), (float) -UPWARDS);
-		CameraPose up = higher(level, raise(next.pos(), target, moved == null, seconds, sight));
+		CameraPose calm = calm(level, moved == null, seconds);
+		CameraPose up = higher(calm, raise(next.pos(), target, moved == null, seconds, sight));
 		CameraPose shown = inPicture(up, target.head());
 		turned = level != next || shown != up;
+		untipped = turned ? Double.NaN : next.pitch();
 		return shown;
+	}
+
+	private CameraPose calm(CameraPose pose, boolean cut, double seconds) {
+		if (cut || Double.isNaN(tips)) {
+			tips = tipped = pose.pitch();
+			return pose;
+		}
+		double left = Math.exp(-seconds / TIPS);
+		tips = pose.pitch() + (tips - pose.pitch()) * left;
+		tipped = tips + (tipped - tips) * left;
+		return new CameraPose(pose.pos(), pose.yaw(), (float) tipped);
 	}
 
 	/** How much higher the camera is because the target jumps right before it. */
@@ -385,7 +408,7 @@ public final class Follow {
 		Pos look = new Pos(-Math.sin(yaw) * Math.cos(pitch), -Math.sin(pitch), Math.cos(yaw) * Math.cos(pitch));
 		double off = Math.acos(Math.clamp((look.x() * way.x() + look.y() * way.y() + look.z() * way.z()) / far, -1, 1));
 		// Straight down there is no smooth way after them, so there it stays the edge.
-		double steep = Math.clamp((Math.abs(pose.pitch()) - STEEP) / STEEP, 0, 1);
+		double steep = Math.clamp((Math.abs(pose.pitch()) - STEEP) / STEEPER, 0, 1);
 		double soft = Math.toRadians(NEARLY_OUT + (IN_PICTURE - 1 - NEARLY_OUT) * steep);
 		double room = Math.toRadians(IN_PICTURE - NEARLY_OUT);
 		double most = soft + room * (1 - Math.exp(-(off - soft) / room));
@@ -458,7 +481,7 @@ public final class Follow {
 		double turnEase = mode == FollowMode.FIRST_PERSON ? FIRST_PERSON_EASE : style != null && mode == FollowMode.CHASE ? STYLE_EASE : rotationEase;
 		boolean goesOn = (aimed || turned) && !entered;
 		double easedYaw = cut ? yaw : easeAngle(goesOn ? aimYaw : current.yaw(), lastYaw, yaw, seconds, turnEase);
-		double easedPitch = cut ? pitch : ease(goesOn ? aimPitch : current.pitch(), lastPitch, pitch, seconds, turnEase);
+		double easedPitch = cut ? pitch : ease(goesOn ? aimPitch : entered || Double.isNaN(untipped) ? current.pitch() : untipped, lastPitch, pitch, seconds, turnEase);
 		aimYaw = easedYaw;
 		aimPitch = easedPitch;
 		boolean wasAimed = aimed;
@@ -668,6 +691,7 @@ public final class Follow {
 		flight = wasOff = null;
 		lost = false;
 		hopeless = crosses = jumps = raised = 0;
+		tips = untipped = Double.NaN;
 		reach = tight = Double.POSITIVE_INFINITY;
 	}
 

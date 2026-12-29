@@ -59,6 +59,11 @@ public final class Level {
 		return shown;
 	}
 
+	/** Blocks per second up, or down if negative, without jumps. */
+	public double speed() {
+		return speed;
+	}
+
 	/** The next picture is there at once. */
 	public void cut() {
 		shown = Double.NaN;

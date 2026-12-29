@@ -52,6 +52,8 @@ public final class ShotPicker {
 	static final double STAIRS = 1;
 	/** A shot that is ruined within this many seconds has failed. */
 	private static final double FAILS = 1.5;
+	/** For so many seconds after such a failure somebody on the move is only followed: in a winding place the next one would fail too. */
+	static final double WARY = 20;
 	static final double STAIRS_PAST = 1.5;
 	private static final double STAIRS_MOST = 14;
 	/** A surprise is over soon, so it need not wait as long; and it is one only if it is rare. */
@@ -116,6 +118,8 @@ public final class ShotPicker {
 	private final boolean sequences;
 	private @Nullable Shot shot;
 	private double since;
+	/** Until when no shot from beside is tried. */
+	private double wary = Double.NEGATIVE_INFINITY;
 	/** How many shots in a row were ruined as soon as they began. */
 	private int failed;
 	/** When it was cut to; {@link #since} is later if it was shown again. */
@@ -210,6 +214,15 @@ public final class ShotPicker {
 		};
 	}
 
+	/** Whether it needs more room than there is behind the target, and shows it for no other reason than to be a change. */
+	private static boolean beside(Shot shot) {
+		return switch (shot.kind()) {
+			case SIDE, ORBIT, HERO, HIGH, TOP, CRANE, REVEAL, TOGETHER, FACE, FLY_BY, PASS_OVER, LOW, DOORWAY, SILHOUETTE -> true;
+			case CAMERA -> shot.camera() == ROOM_CAMERA;
+			case CHASE, STAIRS, FIRST_PERSON, HAND, HUNTER, PURSUIT, SURPRISE, MONSTER -> false;
+		};
+	}
+
 	/** As the other, when every shot is good. */
 	public Shot step(Situation now, double seconds) {
 		return step(now, seconds, s -> true);
@@ -220,18 +233,32 @@ public final class ShotPicker {
 		return step(now, seconds, good, s -> true);
 	}
 
+	/** As the other, when every shot shows the mob. */
+	public Shot step(Situation now, double seconds, Predicate<Shot> good, Predicate<Shot> lasts) {
+		return step(now, seconds, good, lasts, s -> true);
+	}
+
 	/**
 	 * The shot to show at this time. A new object is a cut.
 	 *
 	 * @param good whether a shot would show the target well now
 	 * @param lasts whether a good shot will still do so in a while
+	 * @param showsMob whether it has the mob that is after the target in the picture, now and in a while
 	 */
-	public Shot step(Situation now, double seconds, Predicate<Shot> good, Predicate<Shot> lasts) {
+	public Shot step(Situation now, double seconds, Predicate<Shot> good, Predicate<Shot> lasts, Predicate<Shot> showsMob) {
 		Predicate<Shot> wanted = s -> s.kind() == Kind.CHASE || !off.contains(s.kind());
-		return decide(now, seconds, wanted.and(good), wanted.and(lasts));
+		// From beside a fall there is hardly time to see who falls.
+		Predicate<Shot> keepsUp = s -> !now.falls() || s.follows() || s.kind() == Kind.FIRST_PERSON;
+		// The shot that ends right now may be the one that failed.
+		Predicate<Shot> careful = s -> seconds >= wary || now.speed() < WALKING || !beside(s);
+		// Only what shows the mob says why there is a cut. The mob's own eyes need not.
+		Predicate<Shot> tells = s -> !now.danger() || s.follows() || s.kind() == Kind.HUNTER || showsMob.test(s);
+		Predicate<Shot> safe = wanted.and(careful).and(lasts);
+		return decide(now, seconds, wanted.and(keepsUp).and(good), safe.and(tells), safe);
 	}
 
-	private Shot decide(Situation now, double seconds, Predicate<Shot> good, Predicate<Shot> lasts) {
+	/** @param happens as {@code lasts}, for what shows something that has just happened to the target */
+	private Shot decide(Situation now, double seconds, Predicate<Shot> good, Predicate<Shot> lasts, Predicate<Shot> happens) {
 		if (!now.spoiled()) {
 			fineAt = seconds;
 		}
@@ -262,7 +289,7 @@ public final class ShotPicker {
 			entrance = together(now, seconds, good.and(lasts));
 		}
 		if (entrance == null && !surprise) {
-			entrance = reaction(now, seconds, good.and(lasts));
+			entrance = reaction(now, seconds, good.and(happens));
 		}
 		if (entrance == null && !surprise) {
 			entrance = chance(now, seconds, good.and(lasts));
@@ -276,6 +303,9 @@ public final class ShotPicker {
 			if (shot.camera() == ROOM_CAMERA) {
 				roomCameraEnded = seconds;
 			}
+		}
+		if (shot != null && beside(shot) && !skip && seconds - began < SHORTEST && (now.ruined() || now.spoiled() || now.lost())) {
+			wary = seconds + WARY;
 		}
 		failed = now.ruined() && seconds - began < FAILS ? failed + 1 : 0;
 		// What fails at once looked good too. So the same is not tried again, and after the second time only the eyes are left.
@@ -582,6 +612,12 @@ public final class ShotPicker {
 				Shot next = shape(choose(from), now, step.size(), side, paced(step.seconds()));
 				if (good.test(next)) {
 					return next;
+				}
+			}
+			if (stepsOfDanger && step.size() == Size.CLOSE) {
+				Shot chase = shape(new Choice(Kind.CHASE, 0, 1), now, Size.CLOSE, side, paced(step.seconds()));
+				if (good.test(chase)) {
+					return chase;
 				}
 			}
 		}

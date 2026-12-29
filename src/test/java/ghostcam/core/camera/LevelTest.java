@@ -88,4 +88,19 @@ class LevelTest {
 			}
 		}
 	}
+
+	@Test
+	void aJumpIsNoFallButACartDownASlopeIs() {
+		var jumps = new Level();
+		for (int i = 0; i < 40; i++) {
+			double part = i % 12 / 12.0;
+			jumps.tick(70 + 5 * part * (1 - part), i % 12 == 0);
+			assertEquals(0, jumps.speed(), 0.1);
+		}
+		var cart = new Level();
+		for (int i = 0; i < 20; i++) {
+			cart.tick(70 - 0.4 * i, true);
+		}
+		assertTrue(cart.speed() < -5, "was " + cart.speed());
+	}
 }

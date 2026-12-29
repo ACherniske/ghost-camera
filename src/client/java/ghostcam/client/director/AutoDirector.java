@@ -46,6 +46,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Random;
 import java.util.UUID;
+import java.util.function.DoubleFunction;
 import java.util.random.RandomGenerator;
 import net.minecraft.client.Minecraft;
 import net.minecraft.core.BlockPos;
@@ -58,6 +59,7 @@ import net.minecraft.world.entity.Mob;
 import net.minecraft.world.entity.monster.Enemy;
 import net.minecraft.world.entity.monster.Ravager;
 import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.entity.vehicle.minecart.AbstractMinecart;
 import net.minecraft.world.level.BlockGetter;
 import net.minecraft.world.level.ClipContext;
 import net.minecraft.world.level.block.BarrelBlock;
@@ -133,9 +135,14 @@ public final class AutoDirector {
 	private static final double KNOWN_BESIDE = 1.8;
 	private static final double KNOWN_ABOVE = 2.5;
 	private static final double KNOWN_HUNTER = 1.5;
-	private static final double KNOWN_SURPRISE = 1.6;
+	private static final double KNOWN_SURPRISE = 2;
+	/** For so many seconds a shot in danger must have the mob in the picture. */
+	private static final double KNOWN_MOB = 2;
 	/** Degrees by which the target may turn off, and for how many seconds a camera that nobody placed must see it then too. */
 	private static final double[] TURNS = {40, -40, 80, -80};
+	/** Those for a camera that goes along, beside the target and far above it. */
+	private static final double[] TURNS_OFF = {0, 40, -40};
+	private static final double[] TURNS_ROUND = {0, 40, -40, 80, -80};
 	private static final double TURNED = 1.8;
 	/** How much room there must be round the lens, and how far before it. */
 	private static final double LENS = 0.4;
@@ -182,6 +189,10 @@ public final class AutoDirector {
 	private static final double TURNED_BACK = 0.55;
 	/** How much a camera behind somebody who goes up may look up, as blocks per block. */
 	private static final double LOOKS_UP = 0.1;
+	/** Blocks a second up or down that are a fall and no stairs, and for how many seconds after it the next one may come: on a track the level parts are longer. */
+	private static final double FALLS = 2.5;
+	private static final double FALLS_ON = 0.8;
+	private static final double TRACK_ON = 4;
 	/** The same where there is no room to go higher. */
 	private static final double STEEP = 0.35;
 	private static final double CORNER_FOV = 60;
@@ -349,6 +360,7 @@ public final class AutoDirector {
 	/** Where a camera sees it dark before a light: Minecraft's angle from it to the light, or null. */
 	private @Nullable Double lightAt;
 	private final Climb climb = new Climb();
+	private double fallsUntil;
 	private double climbs;
 	/** The eyes of the target without its jumps. */
 	private final Level level = new Level();
@@ -485,6 +497,7 @@ public final class AutoDirector {
 		hunter = null;
 		speed = 0;
 		climb.reset();
+		fallsUntil = 0;
 		climbs = 0;
 		level.reset();
 		spotted = null;
@@ -567,7 +580,7 @@ public final class AutoDirector {
 		saidFarewell = false;
 		var settings = SettingsFile.get().settings();
 		picker.wants(settings.shotsOff(), settings.pace().length);
-		Shot next = picker.step(situation, now(), s -> good(s, subject), s -> lasts(s, subject));
+		Shot next = picker.step(situation, now(), s -> good(s, subject), s -> lasts(s, subject), s -> showsMob(s, subject));
 		if (next != shot) {
 			show(rig, next);
 		}
@@ -868,6 +881,9 @@ public final class AutoDirector {
 		}
 		climbs = climb.tick(target.getY(), target.onGround() || target instanceof LivingEntity living && living.onClimbable());
 		eyeLevel = level.tick(target.getEyeY(), stands(target));
+		if (Math.abs(level.speed()) > FALLS && climbs == 0) {
+			fallsUntil = now() + (target.getVehicle() instanceof AbstractMinecart ? TRACK_ON : FALLS_ON);
+		}
 		under = shot != null && rig.shown() > 0 && shot.follows() && rig.pose().pitch() < -CLIMBS_AWAY && vec(rig.pose().pos()).distanceTo(target.getEyePosition()) < FROM_BELOW_IT ? under + 1 : 0;
 		outside = under >= LOOKS_UP_FOR && BEHIND_IT.stream().anyMatch(s -> roomBehind(s, rig.pose().pos(), target));
 		trail.add(eyes(target));
@@ -907,7 +923,7 @@ public final class AutoDirector {
 				sneaking == null ? null : new Surprise(placeFor(target, sneaking)), shot != null && ruined(rig, target), newPlace(target), entrance(after, target)))
 				.spotting(spotted == null || shot != null && aboutHunter(shot) ? null : new Surprise(placeFor(target, spotted)))
 				.at(point == null || now() >= pointUntil || shot != null && shot.kind() == Shot.Kind.TOGETHER ? null : new Point(reason, placeFor(target, point, reason == Point.Reason.HESITATES ? TURNS_BACK_ANGLES : POINT_ANGLES)))
-				.near(near).lost(shot != null && rig.shown() > 0 && (rig.lost() || steep == LOOKS_UP_FOR || outside)).backlit(lightAt == null ? null : lightAt - target.getViewYRot(1));
+				.near(near).lost(shot != null && rig.shown() > 0 && (rig.lost() || steep == LOOKS_UP_FOR || outside)).backlit(lightAt == null ? null : lightAt - target.getViewYRot(1)).falling(now() < fallsUntil);
 	}
 
 	/** Looks for what the target runs into, jumps over, or stops for. Whether something may happen to it at any moment. */
@@ -1363,7 +1379,7 @@ public final class AutoDirector {
 			case SURPRISE, TOGETHER -> {
 				Vec3 eyes = target.getEyePosition();
 				Vec3 at = vec(Framing.place(shot, pos(eyes), target.getViewYRot(1)));
-				// A mob is worth a risk, but what does not move need not be shown at once.
+				// What does not move need not be shown at once.
 				boolean mob = shot.kind() == Shot.Kind.SURPRISE;
 				double known = mob ? KNOWN_SURPRISE : KNOWN_TOGETHER;
 				boolean room = freeAhead(target, known);
@@ -1374,7 +1390,7 @@ public final class AutoDirector {
 					Vec3 there = eyes.add(way).add(at.subtract(eyes).normalize().scale(Math.min(free, at.distanceTo(eyes))));
 					room = free >= (mob ? PRESSED : TOGETHER) && (!mob || shows(pos(there), pos(eyes.add(way)), target));
 				}
-				yield room;
+				yield room && roomIfItTurns(shot, target);
 			}
 			case TOP -> {
 				if (!freeAhead(target, KNOWN_ABOVE)) {
@@ -1392,8 +1408,8 @@ public final class AutoDirector {
 				for (int i = 1; i <= LOOKS && inSight; i++) {
 					double then = shot.seconds() * i / LOOKS;
 					Vec3 eyes = hunter.getEyePosition().add(charge(hunter, target).scale(then));
-					// As far as it is not there yet.
-					if (eyes.distanceTo(target.getEyePosition()) < ARRIVED) {
+					// As far as it is not there yet, but long enough to understand it.
+					if (then > KNOWN_MOB && eyes.distanceTo(target.getEyePosition()) < ARRIVED) {
 						break;
 					}
 					Vec3 at = vec(Framing.place(shot.after(then), pos(eyes), hunter.getViewYRot(1)));
@@ -1423,18 +1439,20 @@ public final class AutoDirector {
 		}
 		Vec3 eyes = target.getEyePosition();
 		Vec3 at = vec(Framing.place(shot, pos(eyes), way(shot) == null ? target.getViewYRot(1) : way(shot).yaw(1)));
-		for (double turn : TURNS) {
-			Vec3 then = way.scale(KNOWN_BESIDE).yRot((float) Math.toRadians(turn));
-			if ((above || Math.abs(turn) < 45) && clear(eyes, eyes.add(then), target) && tooNear(shot, clearDistance(target, pos(eyes.add(then)), pos(at.add(then))))) {
-				return false;
-			}
-		}
-		return true;
+		return Places.keepsRoom(pos(eyes), pos(at), pos(way.scale(KNOWN_BESIDE)), above ? TURNS_ROUND : TURNS_OFF, tooNear(shot) + Follow.WALL_GAP, room(target));
 	}
 
 	/** Whether walls that leave so much room bring the camera of a shot so near that it is over. */
 	private static boolean tooNear(Shot shot, double room) {
-		return Framing.squeezed(room, Framing.distance(shot)) || shot.kind() != Shot.Kind.FACE && room < PRESSED;
+		return room < tooNear(shot);
+	}
+
+	private static double tooNear(Shot shot) {
+		return switch (shot.kind()) {
+			case FACE -> Framing.squeezed(shot);
+			case TOGETHER -> PRESSED;
+			default -> Math.max(Framing.squeezed(shot), PRESSED);
+		};
 	}
 
 	/** Whether a camera that does not move still sees the target in a while. One that nobody placed must be sure of it. */
@@ -1594,6 +1612,44 @@ public final class AutoDirector {
 	private boolean shows(Pos camera, Pos eyes, Entity target) {
 		return hunter != null && Targets.canFollow(hunter) && hunter.distanceTo(target) <= HUNTER_FAR
 				&& Ambush.framed(camera, eyes, pos(hunter.getEyePosition())) && clear(vec(camera), hunter.getEyePosition(), target);
+	}
+
+	/** Whether the mob that is after the target is in the picture of a shot, and still is in a while. */
+	private boolean showsMob(Shot shot, Entity target) {
+		if (hunter == null) {
+			return false;
+		}
+		Vec3 eyes = target.getEyePosition();
+		return switch (shot.kind()) {
+			// These are of the mob, and whoever asks for them has looked.
+			case HUNTER, MONSTER, SURPRISE -> true;
+			case FIRST_PERSON -> Ambush.inView(target.getViewVector(1).dot(hunter.getEyePosition().subtract(eyes).normalize()), clear(eyes, hunter.getEyePosition(), target), false);
+			case CAMERA -> keepsMob(target, then -> cameras.get(shot.camera()).pos());
+			case CHASE, SIDE, ORBIT, PURSUIT, HERO, HIGH, TOP, CRANE, TOGETHER, FACE, PASS_OVER, LOW, STAIRS, SILHOUETTE -> keepsMob(target, then -> {
+				Pos on = pos(eyes.add(ahead(target).scale(then)));
+				Pos at = Framing.place(shot.after(then), on, way(shot) == null ? target.getViewYRot(1) : way(shot).yaw(1));
+				// Walls bring the camera nearer.
+				double free = Math.min(clearDistance(target, on, at), vec(at).distanceTo(vec(on)));
+				return pos(vec(on).add(vec(at).subtract(vec(on)).normalize().scale(free)));
+			});
+			// Their places are chosen for the target alone.
+			case FLY_BY, DOORWAY, REVEAL, HAND -> false;
+		};
+	}
+
+	/** Whether a camera that looks at the target has the mob in the picture for a while if both go on like this. */
+	private boolean keepsMob(Entity target, DoubleFunction<Pos> camera) {
+		Vec3 walk = new Vec3(hunter.getX() - hunter.xo, 0, hunter.getZ() - hunter.zo).scale(TICKS_PER_SECOND);
+		for (int i = 0; i <= LOOKS; i++) {
+			double then = KNOWN_MOB * i / LOOKS;
+			Vec3 eyes = target.getEyePosition().add(ahead(target).scale(then));
+			Vec3 mob = hunter.getEyePosition().add(walk.scale(then));
+			Pos at = camera.apply(then);
+			if (hunter.distanceTo(target) > HUNTER_FAR || !Ambush.framed(at, pos(eyes), pos(mob)) || !clear(vec(at), mob, target)) {
+				return false;
+			}
+		}
+		return true;
 	}
 
 	/** How far walls and the zone's edge let a camera go from the eyes. */
