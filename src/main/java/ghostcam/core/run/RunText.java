@@ -37,16 +37,16 @@ public final class RunText {
 	 *
 	 * @param since ticks since the run started or stopped
 	 */
-	public static double grown(State state, double ticks, double since) {
+	public static double grown(State state, int ticks, double partialTick, double since) {
 		int from = longerSince(ticks);
 		if (state == State.RUNNING && from < 0) {
 			return 1;
 		}
-		double part = Math.clamp((state == State.RUNNING ? ticks - from : since) / GROWS, 0, 1);
+		double part = Math.clamp((state == State.RUNNING ? ticks + partialTick - from : since) / GROWS, 0, 1);
 		return part * part * (3 - 2 * part);
 	}
 
-	private static int longerSince(double ticks) {
+	private static int longerSince(int ticks) {
 		int since = -1;
 		for (int from : LONGER) {
 			since = ticks >= from ? from : since;

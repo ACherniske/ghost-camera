@@ -228,7 +228,7 @@ enum TimerFace {
 		}
 
 		double grown() {
-			return RunText.grown(state, running() ? ticks + partialTick : ticks, since);
+			return RunText.grown(state, ticks, partialTick, since);
 		}
 
 		/** What there is room for: it gets longer little by little, and does not change with every second. */

@@ -14,9 +14,9 @@ class RunTextTest {
 		assertEquals(before, RunText.of(State.RUNNING, ticks - 1));
 		assertEquals(after, RunText.of(State.RUNNING, ticks));
 		assertEquals(before, RunText.shorter(State.RUNNING, ticks));
-		assertEquals(0, RunText.grown(State.RUNNING, ticks, 5000), 1e-9);
-		assertEquals(0.5, RunText.grown(State.RUNNING, ticks + RunText.GROWS / 2.0, 5000), 1e-9);
-		assertEquals(1, RunText.grown(State.RUNNING, ticks + RunText.GROWS, 5000), 1e-9);
+		assertEquals(0, RunText.grown(State.RUNNING, ticks, 0, 5000), 1e-9);
+		assertEquals(0.5, RunText.grown(State.RUNNING, ticks + RunText.GROWS / 2, RunText.GROWS % 2 / 2.0, 5000), 1e-9);
+		assertEquals(1, RunText.grown(State.RUNNING, ticks + RunText.GROWS, 0, 5000), 1e-9);
 	}
 
 	@Test
@@ -29,8 +29,16 @@ class RunTextTest {
 	@Test
 	void staysAsLongBetween() {
 		for (int ticks : new int[] {0, 1200, TEN_MINUTES - 1}) {
-			assertEquals(1, RunText.grown(State.RUNNING, ticks, 0), 1e-9);
+			assertEquals(1, RunText.grown(State.RUNNING, ticks, 0, 0), 1e-9);
 			assertEquals(RunText.of(State.RUNNING, ticks), RunText.shorter(State.RUNNING, ticks));
+		}
+	}
+
+	/** A picture at the very end of a tick still says the time before. */
+	@Test
+	void staysAsLongAtTheEndOfTheLastTick() {
+		for (int ticks : new int[] {TEN_MINUTES - 1, HOUR - 1, 10 * HOUR - 1}) {
+			assertEquals(1, RunText.grown(State.RUNNING, ticks, 1, 5000), 1e-9);
 		}
 	}
 
@@ -38,15 +46,15 @@ class RunTextTest {
 	void resultGrowsByItsHundredths() {
 		assertEquals("4:07.35", RunText.of(State.FINISHED, 4947));
 		assertEquals("4:07", RunText.shorter(State.DIED, 4947));
-		assertEquals(0, RunText.grown(State.FINISHED, 4947, 0), 1e-9);
-		assertEquals(1, RunText.grown(State.DIED, 4947, RunText.GROWS), 1e-9);
+		assertEquals(0, RunText.grown(State.FINISHED, 4947, 0, 0), 1e-9);
+		assertEquals(1, RunText.grown(State.DIED, 4947, 0, RunText.GROWS), 1e-9);
 	}
 
 	@Test
 	void neverGetsNarrower() {
 		double before = 0;
-		for (double ticks = TEN_MINUTES; ticks < TEN_MINUTES + 20; ticks += 0.25) {
-			double now = RunText.grown(State.RUNNING, ticks, 0);
+		for (int quarter = 0; quarter < 80; quarter++) {
+			double now = RunText.grown(State.RUNNING, TEN_MINUTES + quarter / 4, quarter % 4 / 4.0, 0);
 			assertTrue(now >= before && now <= 1, "was " + now + " after " + before);
 			before = now;
 		}
