@@ -1,6 +1,7 @@
 package ghostcam.client.body;
 
 import ghostcam.client.camera.CameraRig;
+import ghostcam.client.view.Replay;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.core.PositionAndRotation;
@@ -29,7 +30,7 @@ public final class BodyGuard {
 	/** Whether the body, and what it steers, must neither move nor tell the server where it is. */
 	public static boolean held() {
 		LocalPlayer body = Minecraft.getInstance().player;
-		boolean held = body != null && (CameraRig.get().active() || holding == body)
+		boolean held = body != null && !Replay.playing() && (CameraRig.get().active() || holding == body)
 				// The server moves any other vehicle, and the body with it.
 				&& body.getRootVehicle().isLocalInstanceAuthoritative()
 				&& !hasGround(body.getRootVehicle());

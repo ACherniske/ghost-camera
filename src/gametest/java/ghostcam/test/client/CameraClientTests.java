@@ -12,6 +12,7 @@ import net.minecraft.client.CameraType;
 import net.minecraft.client.Minecraft;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.decoration.ArmorStand;
+import net.minecraft.world.level.GameType;
 import net.minecraft.world.phys.Vec3;
 
 /** The camera on and off, seen from what the game really draws. */
@@ -33,6 +34,7 @@ public class CameraClientTests implements FabricClientGameTest {
 			kit.test("turningOffReturnsToTheBody", this::turningOffReturnsToTheBody, this::reset);
 			kit.test("turningOnTwiceKeepsThePose", this::turningOnTwiceKeepsThePose, this::reset);
 			kit.test("ownBodyIsDrawn", this::ownBodyIsDrawn, this::reset);
+			kit.test("ownHeadOfASpectatorIsNotDrawn", this::ownHeadOfASpectatorIsNotDrawn, this::reset);
 			kit.test("ownBodyIsNotDrawnFromItsEyes", this::ownBodyIsNotDrawnFromItsEyes, this::reset);
 			kit.test("ownBodyIsDrawnOnceTheCameraIsOut", this::ownBodyIsDrawnOnceTheCameraIsOut, this::reset);
 			kit.test("hotbarAndHandsAreHidden", this::hotbarAndHandsAreHidden, this::reset);
@@ -144,6 +146,21 @@ public class CameraClientTests implements FabricClientGameTest {
 		moveCamera(at, 90, 30);
 		turnOn();
 		checkPicture(at, 90, 30);
+	}
+
+	/** It is all that Minecraft draws of one. */
+	private void ownHeadOfASpectatorIsNotDrawn() {
+		GameType before = world.getServer().computeOnServer(s -> s.getPlayerList().getPlayers().getFirst().gameMode());
+		world.getServer().runCommand("gamemode spectator @a");
+		try {
+			context.waitFor(mc -> mc.player.isSpectator());
+			turnOn();
+			moveCamera(eyes().add(0, 0, -5), 0, 0);
+			context.runOnClient(mc -> check(!FrameProbe.ownBodyDrawn, "no head"));
+		} finally {
+			world.getServer().runCommand("gamemode " + before.getSerializedName() + " @a");
+			context.waitFor(mc -> !mc.player.isSpectator());
+		}
 	}
 
 	private void ownBodyIsDrawn() {

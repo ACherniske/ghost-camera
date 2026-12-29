@@ -37,8 +37,10 @@ import org.jspecify.annotations.Nullable;
  * @param on what is switched on
  * @param shotsOff what the director does not show; there is always a chase
  * @param styles how each part looks
+ * @param timerLook how the clock of a run looks
+ * @param timerWood what it is made of if it is a sign
  */
-public record ClientSettings(double startSpeed, double glideSeconds, double followDistance, double smoothing, double cameraMotion, double brightenDark, double heartsSeconds, Look look, Pace pace, Effects effects, HeldMap heldMap, Markers markers, Set<Toggle> on, Set<Shot.Kind> shotsOff, Map<Part, Panel> styles) {
+public record ClientSettings(double startSpeed, double glideSeconds, double followDistance, double smoothing, double cameraMotion, double brightenDark, double heartsSeconds, Look look, Pace pace, Effects effects, HeldMap heldMap, Markers markers, Set<Toggle> on, Set<Shot.Kind> shotsOff, Map<Part, Panel> styles, TimerLook timerLook, SignWood timerWood) {
 	/** {@link #NATURAL} only darkens the corners a little. */
 	public enum Look {
 		OFF, NATURAL, WARM, COLD, NOIR
@@ -51,13 +53,23 @@ public record ClientSettings(double startSpeed, double glideSeconds, double foll
 
 	/** What has a style of its own. A file without it has that of the chests, which once was the only one. */
 	public enum Part {
-		CHESTS("panel"), POPUPS("popupStyle"), RUN_TIMER("timerStyle"), DEATH_CARD("deathCardStyle"), MAP("mapStyle");
+		CHESTS("panel"), POPUPS("popupStyle"), DEATH_CARD("deathCardStyle"), MAP("mapStyle");
 
 		private final String key;
 
 		Part(String key) {
 			this.key = key;
 		}
+	}
+
+	/** {@link #SIGN} hangs from the edge of the picture. {@link #BOSS_BAR} is full after every minute. */
+	public enum TimerLook {
+		SIGN, NUMBERS, CLOCK, BOSS_BAR, COUNTER, SCULK
+	}
+
+	/** By their names in Minecraft. */
+	public enum SignWood {
+		WARPED, OAK, SPRUCE, BIRCH, JUNGLE, ACACIA, DARK_OAK, MANGROVE, CHERRY, PALE_OAK, CRIMSON
 	}
 
 	/** Where the map is that a followed player holds, seen from outside. */
@@ -179,7 +191,7 @@ public record ClientSettings(double startSpeed, double glideSeconds, double foll
 	/** More than any number of seconds that can be chosen. */
 	public static final double ALWAYS = 31;
 	public static final ClientSettings DEFAULTS = new ClientSettings(10, 1.5, 5, 1, 1, 0.7, 4, Look.NATURAL, Pace.NORMAL, Effects.ALWAYS, HeldMap.OFF, new Markers(ZonesShown.EDITING, 128),
-			Arrays.stream(Toggle.values()).filter(t -> t.byDefault).collect(Collectors.toSet()), Set.of(), all(Panel.PARCHMENT));
+			Arrays.stream(Toggle.values()).filter(t -> t.byDefault).collect(Collectors.toSet()), Set.of(), all(Panel.PARCHMENT), TimerLook.SIGN, SignWood.WARPED);
 
 	private static final Gson GSON = new GsonBuilder().setPrettyPrinting().create();
 
@@ -217,7 +229,7 @@ public record ClientSettings(double startSpeed, double glideSeconds, double foll
 	}
 
 	public ClientSettings with(Toggle toggle, boolean wanted) {
-		return new ClientSettings(startSpeed, glideSeconds, followDistance, smoothing, cameraMotion, brightenDark, heartsSeconds, look, pace, effects, heldMap, markers, changed(Toggle.class, on, toggle, wanted), shotsOff, styles);
+		return new ClientSettings(startSpeed, glideSeconds, followDistance, smoothing, cameraMotion, brightenDark, heartsSeconds, look, pace, effects, heldMap, markers, changed(Toggle.class, on, toggle, wanted), shotsOff, styles, timerLook, timerWood);
 	}
 
 	public boolean shot(Shot.Kind kind) {
@@ -225,7 +237,7 @@ public record ClientSettings(double startSpeed, double glideSeconds, double foll
 	}
 
 	public ClientSettings withShot(Shot.Kind kind, boolean wanted) {
-		return new ClientSettings(startSpeed, glideSeconds, followDistance, smoothing, cameraMotion, brightenDark, heartsSeconds, look, pace, effects, heldMap, markers, on, changed(Shot.Kind.class, shotsOff, kind, !wanted), styles);
+		return new ClientSettings(startSpeed, glideSeconds, followDistance, smoothing, cameraMotion, brightenDark, heartsSeconds, look, pace, effects, heldMap, markers, on, changed(Shot.Kind.class, shotsOff, kind, !wanted), styles, timerLook, timerWood);
 	}
 
 	private static <E extends Enum<E>> Set<E> changed(Class<E> type, Set<E> before, E value, boolean in) {
@@ -251,59 +263,67 @@ public record ClientSettings(double startSpeed, double glideSeconds, double foll
 	public ClientSettings withStyle(Part part, Panel panel) {
 		var changed = new EnumMap<>(styles);
 		changed.put(part, panel);
-		return new ClientSettings(startSpeed, glideSeconds, followDistance, smoothing, cameraMotion, brightenDark, heartsSeconds, look, pace, effects, heldMap, markers, on, shotsOff, changed);
+		return new ClientSettings(startSpeed, glideSeconds, followDistance, smoothing, cameraMotion, brightenDark, heartsSeconds, look, pace, effects, heldMap, markers, on, shotsOff, changed, timerLook, timerWood);
 	}
 
 	public ClientSettings withStyle(Panel panel) {
-		return new ClientSettings(startSpeed, glideSeconds, followDistance, smoothing, cameraMotion, brightenDark, heartsSeconds, look, pace, effects, heldMap, markers, on, shotsOff, all(panel));
+		return new ClientSettings(startSpeed, glideSeconds, followDistance, smoothing, cameraMotion, brightenDark, heartsSeconds, look, pace, effects, heldMap, markers, on, shotsOff, all(panel), timerLook, timerWood);
 	}
 
 	public ClientSettings withStartSpeed(double startSpeed) {
-		return new ClientSettings(startSpeed, glideSeconds, followDistance, smoothing, cameraMotion, brightenDark, heartsSeconds, look, pace, effects, heldMap, markers, on, shotsOff, styles);
+		return new ClientSettings(startSpeed, glideSeconds, followDistance, smoothing, cameraMotion, brightenDark, heartsSeconds, look, pace, effects, heldMap, markers, on, shotsOff, styles, timerLook, timerWood);
 	}
 
 	public ClientSettings withGlideSeconds(double glideSeconds) {
-		return new ClientSettings(startSpeed, glideSeconds, followDistance, smoothing, cameraMotion, brightenDark, heartsSeconds, look, pace, effects, heldMap, markers, on, shotsOff, styles);
+		return new ClientSettings(startSpeed, glideSeconds, followDistance, smoothing, cameraMotion, brightenDark, heartsSeconds, look, pace, effects, heldMap, markers, on, shotsOff, styles, timerLook, timerWood);
 	}
 
 	public ClientSettings withFollowDistance(double followDistance) {
-		return new ClientSettings(startSpeed, glideSeconds, followDistance, smoothing, cameraMotion, brightenDark, heartsSeconds, look, pace, effects, heldMap, markers, on, shotsOff, styles);
+		return new ClientSettings(startSpeed, glideSeconds, followDistance, smoothing, cameraMotion, brightenDark, heartsSeconds, look, pace, effects, heldMap, markers, on, shotsOff, styles, timerLook, timerWood);
 	}
 
 	public ClientSettings withSmoothing(double smoothing) {
-		return new ClientSettings(startSpeed, glideSeconds, followDistance, smoothing, cameraMotion, brightenDark, heartsSeconds, look, pace, effects, heldMap, markers, on, shotsOff, styles);
+		return new ClientSettings(startSpeed, glideSeconds, followDistance, smoothing, cameraMotion, brightenDark, heartsSeconds, look, pace, effects, heldMap, markers, on, shotsOff, styles, timerLook, timerWood);
 	}
 
 	public ClientSettings withCameraMotion(double cameraMotion) {
-		return new ClientSettings(startSpeed, glideSeconds, followDistance, smoothing, cameraMotion, brightenDark, heartsSeconds, look, pace, effects, heldMap, markers, on, shotsOff, styles);
+		return new ClientSettings(startSpeed, glideSeconds, followDistance, smoothing, cameraMotion, brightenDark, heartsSeconds, look, pace, effects, heldMap, markers, on, shotsOff, styles, timerLook, timerWood);
 	}
 
 	public ClientSettings withBrightenDark(double brightenDark) {
-		return new ClientSettings(startSpeed, glideSeconds, followDistance, smoothing, cameraMotion, brightenDark, heartsSeconds, look, pace, effects, heldMap, markers, on, shotsOff, styles);
+		return new ClientSettings(startSpeed, glideSeconds, followDistance, smoothing, cameraMotion, brightenDark, heartsSeconds, look, pace, effects, heldMap, markers, on, shotsOff, styles, timerLook, timerWood);
 	}
 
 	public ClientSettings withHeartsSeconds(double heartsSeconds) {
-		return new ClientSettings(startSpeed, glideSeconds, followDistance, smoothing, cameraMotion, brightenDark, heartsSeconds, look, pace, effects, heldMap, markers, on, shotsOff, styles);
+		return new ClientSettings(startSpeed, glideSeconds, followDistance, smoothing, cameraMotion, brightenDark, heartsSeconds, look, pace, effects, heldMap, markers, on, shotsOff, styles, timerLook, timerWood);
 	}
 
 	public ClientSettings withLook(Look look) {
-		return new ClientSettings(startSpeed, glideSeconds, followDistance, smoothing, cameraMotion, brightenDark, heartsSeconds, look, pace, effects, heldMap, markers, on, shotsOff, styles);
+		return new ClientSettings(startSpeed, glideSeconds, followDistance, smoothing, cameraMotion, brightenDark, heartsSeconds, look, pace, effects, heldMap, markers, on, shotsOff, styles, timerLook, timerWood);
 	}
 
 	public ClientSettings withPace(Pace pace) {
-		return new ClientSettings(startSpeed, glideSeconds, followDistance, smoothing, cameraMotion, brightenDark, heartsSeconds, look, pace, effects, heldMap, markers, on, shotsOff, styles);
+		return new ClientSettings(startSpeed, glideSeconds, followDistance, smoothing, cameraMotion, brightenDark, heartsSeconds, look, pace, effects, heldMap, markers, on, shotsOff, styles, timerLook, timerWood);
 	}
 
 	public ClientSettings withEffects(Effects effects) {
-		return new ClientSettings(startSpeed, glideSeconds, followDistance, smoothing, cameraMotion, brightenDark, heartsSeconds, look, pace, effects, heldMap, markers, on, shotsOff, styles);
+		return new ClientSettings(startSpeed, glideSeconds, followDistance, smoothing, cameraMotion, brightenDark, heartsSeconds, look, pace, effects, heldMap, markers, on, shotsOff, styles, timerLook, timerWood);
 	}
 
 	public ClientSettings withHeldMap(HeldMap heldMap) {
-		return new ClientSettings(startSpeed, glideSeconds, followDistance, smoothing, cameraMotion, brightenDark, heartsSeconds, look, pace, effects, heldMap, markers, on, shotsOff, styles);
+		return new ClientSettings(startSpeed, glideSeconds, followDistance, smoothing, cameraMotion, brightenDark, heartsSeconds, look, pace, effects, heldMap, markers, on, shotsOff, styles, timerLook, timerWood);
 	}
 
 	public ClientSettings withMarkers(Markers markers) {
-		return new ClientSettings(startSpeed, glideSeconds, followDistance, smoothing, cameraMotion, brightenDark, heartsSeconds, look, pace, effects, heldMap, markers, on, shotsOff, styles);
+		return new ClientSettings(startSpeed, glideSeconds, followDistance, smoothing, cameraMotion, brightenDark, heartsSeconds, look, pace, effects, heldMap, markers, on, shotsOff, styles, timerLook, timerWood);
+	}
+
+	public ClientSettings withTimerLook(TimerLook timerLook) {
+		return new ClientSettings(startSpeed, glideSeconds, followDistance, smoothing, cameraMotion, brightenDark, heartsSeconds, look, pace, effects, heldMap, markers, on, shotsOff, styles, timerLook, timerWood);
+	}
+
+	public ClientSettings withTimerWood(SignWood timerWood) {
+		return new ClientSettings(startSpeed, glideSeconds, followDistance, smoothing, cameraMotion, brightenDark, heartsSeconds, look, pace, effects, heldMap, markers, on, shotsOff, styles, timerLook, timerWood);
 	}
 
 	/** A missing file or value gives the default. A file with a mistake is copied first and gives only defaults. */
@@ -369,7 +389,8 @@ public record ClientSettings(double startSpeed, double glideSeconds, double foll
 				choice(o, "heldMap", HeldMap.values(), DEFAULTS.heldMap, "off, upper_left, upper_right, lower_left or lower_right"),
 				new Markers(choice(o, "showZones", ZonesShown.values(), DEFAULTS.markers.zones, "off, editing or always"),
 						number(o, "markerDistance", DEFAULTS.markers.distance)),
-				on, shotsOff(o), styles);
+				on, shotsOff(o), styles, timerLook(o),
+				choice(o, "timerWood", SignWood.values(), DEFAULTS.timerWood, "a wood, like oak or dark_oak"));
 	}
 
 	/** Once they were only on or off. */
@@ -378,6 +399,14 @@ public record ClientSettings(double startSpeed, double glideSeconds, double foll
 			return p.getAsBoolean() ? Effects.ALWAYS : Effects.OFF;
 		}
 		return choice(o, "effects", Effects.values(), DEFAULTS.effects, "always, brief or off");
+	}
+
+	/** Once it was drawn like the panels. */
+	private static TimerLook timerLook(JsonObject o) {
+		if (o.get("timerStyle") instanceof JsonPrimitive p && Arrays.stream(Panel.values()).anyMatch(panel -> panel.name().equalsIgnoreCase(p.getAsString()))) {
+			return DEFAULTS.timerLook;
+		}
+		return choice(o, "timerStyle", TimerLook.values(), DEFAULTS.timerLook, "sign, numbers, clock, boss_bar, counter or sculk");
 	}
 
 	private static Set<Shot.Kind> shotsOff(JsonObject o) {
@@ -451,6 +480,8 @@ public record ClientSettings(double startSpeed, double glideSeconds, double foll
 		for (Part part : Part.values()) {
 			o.addProperty(part.key, name(style(part)));
 		}
+		o.addProperty("timerStyle", name(timerLook));
+		o.addProperty("timerWood", name(timerWood));
 		return o;
 	}
 

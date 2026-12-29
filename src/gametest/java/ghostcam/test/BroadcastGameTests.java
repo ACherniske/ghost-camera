@@ -565,6 +565,39 @@ public class BroadcastGameTests {
 				.thenSucceed();
 	}
 
+	/** The viewers hear what whoever trades hears. */
+	@GameTest
+	public void aTradeWithShiftIsHeard(GameTestHelper helper) {
+		Vec3 camera = tallZone(helper);
+		Vec3 at = camera.add(0, -170, 0);
+		ServerPlayer player = TestPlayers.survivalAt(helper, camera.add(BODY_OFFSET));
+		ServerPlayer runner = TestPlayers.survivalAt(helper, at);
+		PacketCapture capture = PacketCapture.of(player);
+		PacketCapture runners = PacketCapture.of(runner);
+		listening(helper, player, runner, camera, AudioMode.RUNNER, capture)
+				.thenExecute(() -> {
+					var villager = EntityTypes.VILLAGER.create(runner.level(), EntitySpawnReason.COMMAND);
+					villager.snapTo(at);
+					runner.level().addFreshEntity(villager);
+					villager.getOffers().clear();
+					villager.getOffers().add(new MerchantOffer(new ItemCost(Items.EMERALD, 2), new ItemStack(Items.BREAD), 12, 1, 0));
+					villager.setTradingPlayer(runner);
+					var menu = new MerchantMenu(5, runner.getInventory(), villager);
+					menu.getSlot(0).set(new ItemStack(Items.EMERALD, 6));
+					capture.drain();
+					runners.drain();
+					villager.ambientSoundTime = 0;
+					menu.clicked(2, 0, ContainerInput.QUICK_MOVE, runner);
+					var hers = sounds(runners);
+					var viewers = sounds(capture);
+					villager.discard();
+					helper.assertValueEqual(runner.getInventory().countItem(Items.BREAD), 3, "the bread");
+					helper.assertTrue(hers.contains("entity.villager.yes"), "the villager, was " + hers);
+					helper.assertValueEqual(viewers, hers, "for the viewer");
+				})
+				.thenSucceed();
+	}
+
 	private static void take(ServerPlayer player, AbstractContainerMenu menu, int result, ItemStack... items) {
 		for (int i = 0; i < items.length; i++) {
 			menu.getSlot(i).set(items[i]);

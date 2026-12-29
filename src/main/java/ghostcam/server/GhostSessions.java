@@ -634,6 +634,8 @@ public final class GhostSessions {
 		sessions.put(player.getUUID(), session);
 		chunkMap(player).ghostcam$applyChunkTrackingView(player, view);
 		entities(player).ghostcam$refreshEntities(player);
+		// Again, for a recording that began after the player joined.
+		ZoneBroadcast.sendTo(player);
 		tellGranted(session);
 	}
 

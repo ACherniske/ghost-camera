@@ -6,6 +6,7 @@ import ghostcam.client.camera.CameraRig;
 import ghostcam.client.director.AutoDirector;
 import net.minecraft.client.Camera;
 import net.minecraft.client.DeltaTracker;
+import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.extract.LevelExtractor;
 import net.minecraft.client.renderer.state.level.PlayerRenderState;
 import net.minecraft.world.entity.Entity;
@@ -14,14 +15,15 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
-/** With the camera on, the own body is drawn like any other unless the camera is inside it, and nothing the body sees or holds is. In first person only the hands of the target are drawn, and nobody the director's camera goes through. */
+/** With the camera on, the own body is drawn like any other unless it spectates or the camera is inside it, and nothing the body sees or holds is. In first person only the hands of the target are drawn, and nobody the director's camera goes through. */
 @Mixin(LevelExtractor.class)
 abstract class LevelExtractorMixin {
 	/** Minecraft skips the own body here unless it is the camera. */
 	@ModifyExpressionValue(method = "extractVisibleEntities", at = @At(value = "CONSTANT", args = "classValue=net/minecraft/client/player/LocalPlayer"))
 	private boolean ghostcam$drawOwnBody(boolean isOwnBody) {
 		CameraRig rig = CameraRig.get();
-		return isOwnBody && (!rig.active() || rig.inOwnBody());
+		// Of a spectator there would only be a head, which floats where the player is.
+		return isOwnBody && (!rig.active() || rig.inOwnBody() || Minecraft.getInstance().player.isSpectator());
 	}
 
 	@ModifyExpressionValue(method = "extractVisibleEntities", at = @At(value = "INVOKE", target = "Lnet/minecraft/client/renderer/extract/LevelExtractor;isEntityVisible(Lnet/minecraft/world/entity/Entity;Lnet/minecraft/client/renderer/culling/Frustum;DDDFJ)Z"))

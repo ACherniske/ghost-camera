@@ -83,6 +83,14 @@ public final class GhostView {
 		if (body == null) {
 			return;
 		}
+		if (Replay.playing()) {
+			// Only what is around the viewer is played.
+			if (CameraRig.get().active()) {
+				Pos camera = CameraRig.get().pose().pos();
+				body.setPos(camera.x(), camera.y() - body.getEyeHeight(), camera.z());
+			}
+			return;
+		}
 		if (open == null && state.idle()) {
 			bodyDistance = minecraft.options.getEffectiveRenderDistance();
 		}
@@ -131,11 +139,14 @@ public final class GhostView {
 
 	/** Whether a camera at this place would be sent what is at {@code thing}: its zone, or without one what is around the body. */
 	public boolean shows(Pos camera, Pos thing) {
-		return zoneAt(camera).map(zone -> zone.contains(thing)).orElseGet(() -> nearBody(thing));
+		return Replay.playing() || zoneAt(camera).map(zone -> zone.contains(thing)).orElseGet(() -> nearBody(thing));
 	}
 
 	/** Whether a camera can go straight from one place to another in the same zone, or around the body without touching a zone. */
 	public boolean sameSurroundings(Pos from, Pos to) {
+		if (Replay.playing()) {
+			return true;
+		}
 		var zone = zoneAt(from);
 		return zone.equals(zoneAt(to)) && zone.map(z -> ZoneBounds.reach(z.boxes(), from, to) >= distance(from, to) - ROUNDING)
 				.orElseGet(() -> nearBody(from) && nearBody(to) && zonesHere().noneMatch(z -> ZoneBounds.crosses(z.boxes(), from, to)));

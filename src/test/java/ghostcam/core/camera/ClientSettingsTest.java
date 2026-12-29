@@ -21,7 +21,7 @@ import org.junit.jupiter.api.io.TempDir;
 
 class ClientSettingsTest {
 	private static final ClientSettings OTHER = new ClientSettings(25, 3, 8, 0.5, 0.5, 0.2, 9, ClientSettings.Look.NOIR, ClientSettings.Pace.CALM, ClientSettings.Effects.BRIEF, ClientSettings.HeldMap.LOWER_LEFT,
-			new ClientSettings.Markers(ClientSettings.ZonesShown.ALWAYS, 64), EnumSet.complementOf(EnumSet.copyOf(ClientSettings.DEFAULTS.on())), Set.of(Kind.HUNTER, Kind.TOP), Map.of(Part.CHESTS, Panel.SIMPLE, Part.POPUPS, Panel.PARCHMENT, Part.RUN_TIMER, Panel.INVENTORY, Part.DEATH_CARD, Panel.SIMPLE, Part.MAP, Panel.INVENTORY));
+			new ClientSettings.Markers(ClientSettings.ZonesShown.ALWAYS, 64), EnumSet.complementOf(EnumSet.copyOf(ClientSettings.DEFAULTS.on())), Set.of(Kind.HUNTER, Kind.TOP), Map.of(Part.CHESTS, Panel.SIMPLE, Part.POPUPS, Panel.PARCHMENT, Part.DEATH_CARD, Panel.SIMPLE, Part.MAP, Panel.INVENTORY), ClientSettings.TimerLook.BOSS_BAR, ClientSettings.SignWood.PALE_OAK);
 
 	@TempDir
 	private Path folder;
@@ -139,12 +139,37 @@ class ClientSettingsTest {
 		assertTrue(read("{\"pickups\": false, \"rareFinds\": true}").on(Toggle.RARE_FINDS));
 	}
 
+	/** The timer was drawn like the panels. */
+	@Test
+	void timerOfAnOlderFileIsASign() throws IOException {
+		for (String panel : List.of("parchment", "Inventory", "simple")) {
+			assertEquals(ClientSettings.TimerLook.SIGN, read("{\"timerStyle\": \"" + panel + "\"}").timerLook());
+			assertEquals(Optional.empty(), ClientSettings.load(file).problem());
+		}
+		assertEquals(ClientSettings.TimerLook.BOSS_BAR, read("{\"timerStyle\": \"boss_bar\"}").timerLook());
+		assertEquals(ClientSettings.DEFAULTS, read("{\"timerStyle\": \"wood\"}"));
+		assertTrue(ClientSettings.load(file).problem().orElseThrow().contains("timerStyle must be sign"));
+	}
+
+	@Test
+	void signHasAWood() throws IOException {
+		assertEquals(ClientSettings.SignWood.WARPED, ClientSettings.DEFAULTS.timerWood());
+		assertEquals(ClientSettings.SignWood.DARK_OAK, read("{\"timerWood\": \"dark_oak\"}").timerWood());
+		assertEquals(ClientSettings.DEFAULTS, read("{\"timerWood\": \"stone\"}"));
+		assertTrue(ClientSettings.load(file).problem().orElseThrow().contains("timerWood must be a wood"));
+	}
+
+	@Test
+	void styleOfTheRestLeavesTheTimer() {
+		assertEquals(ClientSettings.TimerLook.SCULK, ClientSettings.DEFAULTS.withTimerLook(ClientSettings.TimerLook.SCULK).withStyle(Panel.SIMPLE).timerLook());
+	}
+
 	@Test
 	void styleIsOneOnlyIfAllAreTheSame() {
-		var mixed = ClientSettings.DEFAULTS.withStyle(Part.RUN_TIMER, Panel.SIMPLE);
+		var mixed = ClientSettings.DEFAULTS.withStyle(Part.DEATH_CARD, Panel.SIMPLE);
 		assertEquals(Optional.of(Panel.PARCHMENT), ClientSettings.DEFAULTS.style());
 		assertEquals(Optional.empty(), mixed.style());
-		assertEquals(Panel.SIMPLE, mixed.style(Part.RUN_TIMER));
+		assertEquals(Panel.SIMPLE, mixed.style(Part.DEATH_CARD));
 		assertEquals(Panel.PARCHMENT, mixed.style(Part.POPUPS));
 		assertEquals(Optional.of(Panel.INVENTORY), mixed.withStyle(Panel.INVENTORY).style());
 	}
