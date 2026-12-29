@@ -1,21 +1,49 @@
-# Build the mod and run the tests on every pull request and on pushes to dev and main.
+# Build the mod and test it on every pull request and on pushes to dev, once for each version of Minecraft.
 name: build
 
 on:
   pull_request:
   push:
-    branches: [dev, main]
+    branches: [dev]
+  # The release runs this first, with the client game tests on every version.
+  workflow_call:
+    inputs:
+      every_client:
+        type: boolean
+        default: false
 
 permissions:
   contents: read
 
 concurrency:
-  group: build-${{ github.ref }}
+  group: build-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
-  build:
+  versions:
     runs-on: ubuntu-24.04
+    outputs:
+      all: ${{ steps.list.outputs.all }}
+      client: ${{ steps.list.outputs.client }}
+    steps:
+      - uses: actions/checkout@v7
+      # The folders in versions/. The client game tests take long, so otherwise only the main version has them.
+      - id: list
+        run: |
+          all=$(ls versions | jq -Rnc '[inputs]')
+          main=$(sed -n "s/^stonecutter.active '\(.*\)'.*/\1/p" stonecutter.gradle | jq -Rnc '[inputs]')
+          echo "all=$all" >> "$GITHUB_OUTPUT"
+          if [ "$EVERY" = true ]; then echo "client=$all"; else echo "client=$main"; fi >> "$GITHUB_OUTPUT"
+        env:
+          EVERY: ${{ inputs.every_client }}
+
+  build:
+    needs: versions
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        minecraft: ${{ fromJSON(needs.versions.outputs.all) }}
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-java@v6
@@ -25,9 +53,40 @@ jobs:
       # Also validates the Gradle wrapper jar.
       - uses: gradle/actions/setup-gradle@v6
       - name: Build and test
-        run: ./gradlew build
+        run: ./gradlew :${{ matrix.minecraft }}:build
       - name: Game tests
-        run: ./gradlew runGameTest
+        run: ./gradlew :${{ matrix.minecraft }}:runGameTest
+      - name: Upload mod jar
+        uses: actions/upload-artifact@v7
+        with:
+          name: ghostcam-${{ matrix.minecraft }}
+          path: |
+            versions/${{ matrix.minecraft }}/build/libs/*.jar
+            !versions/${{ matrix.minecraft }}/build/libs/*-sources.jar
+          if-no-files-found: error
+      - name: Upload test report
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: test-report-${{ matrix.minecraft }}
+          path: |
+            versions/${{ matrix.minecraft }}/build/reports/tests/test/
+            versions/${{ matrix.minecraft }}/build/game-test-report.xml
+
+  client:
+    needs: versions
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        minecraft: ${{ fromJSON(needs.versions.outputs.client) }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '25'
+      - uses: gradle/actions/setup-gradle@v6
       # Without them Minecraft cannot open a window, and waits forever.
       - name: Install software graphics drivers
         run: |
@@ -39,17 +98,4 @@ jobs:
         # There is no sound card, and without one Minecraft turns its sound off. This plays it to nowhere.
         env:
           ALSOFT_DRIVERS: 'null'
-        run: ./gradlew runClientGameTest
-      - name: Upload mod jar
-        uses: actions/upload-artifact@v7
-        with:
-          name: ghostcam-jar
-          path: build/libs/
-      - name: Upload test report
-        if: ${{ !cancelled() }}
-        uses: actions/upload-artifact@v7
-        with:
-          name: test-report
-          path: |
-            build/reports/tests/test/
-            build/game-test-report.xml
+        run: ./gradlew :${{ matrix.minecraft }}:runClientGameTest
