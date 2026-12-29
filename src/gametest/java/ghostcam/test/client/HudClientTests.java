@@ -222,6 +222,7 @@ public class HudClientTests implements FabricClientGameTest {
 			kit.test("goldenHeartsCountInAView", this::goldenHeartsCountInAView, this::reset);
 			kit.test("hitOutsideAViewIsShown", this::hitOutsideAViewIsShown, this::reset);
 			kit.test("healingIsNoAlert", this::healingIsNoAlert, this::reset);
+			kit.test("bodyHurtIsToldWithoutTheTexts", this::bodyHurtIsToldWithoutTheTexts, this::reset);
 			kit.test("cleanViewHidesEverything", this::cleanViewHidesEverything, this::reset);
 			kit.test("nothingIsShownWithTheCameraOff", this::nothingIsShownWithTheCameraOff, this::reset);
 			kit.test("crosshairAndEffectsAreHidden", this::crosshairAndEffectsAreHidden, this::reset);
@@ -1511,6 +1512,14 @@ public class HudClientTests implements FabricClientGameTest {
 		hurt(3.5);
 		context.waitTicks(10);
 		checkTexts("Freecam", "Zone: arena");
+	}
+
+	private void bodyHurtIsToldWithoutTheTexts() {
+		viewArena();
+		info(i -> i.with(Toggle.CAMERA_TEXTS, false));
+		hurt(3.5);
+		waitForText(ALERT);
+		checkTexts(ALERT);
 	}
 
 	/** Nothing has happened, and there is no need. */

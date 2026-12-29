@@ -337,7 +337,7 @@ public class SettingsScreen extends Screen {
 		all.add(choice(Tab.CAMERA, "hear_target", new Boolean[] {true, false}, on -> Component.translatable(KEY + (on ? "hear_target.player" : "hear_target.camera")),
 				s -> s.on(Toggle.HEAR_TARGET), (s, on) -> s.with(Toggle.HEAR_TARGET, on)));
 		all.add(toggle(Tab.CAMERA, Toggle.CAMERA_TEXTS));
-		all.add(toggle(Tab.CAMERA, Toggle.BODY_HURT, Toggle.CAMERA_TEXTS));
+		all.add(toggle(Tab.CAMERA, Toggle.BODY_HURT));
 
 		all.add(choice(Tab.DIRECTOR, "look", Look.values(), named("ghostcam.look."), ClientSettings::look, ClientSettings::withLook));
 		all.add(toggle(Tab.DIRECTOR, Toggle.CINEMA_BARS));

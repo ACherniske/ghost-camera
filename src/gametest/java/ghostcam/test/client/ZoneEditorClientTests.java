@@ -7,6 +7,7 @@ import ghostcam.client.camera.CameraFile;
 import ghostcam.client.camera.CameraRig;
 import ghostcam.client.camera.SettingsFile;
 import ghostcam.client.director.AutoDirector;
+import ghostcam.client.ui.CameraHud;
 import ghostcam.client.ui.PickerScreen;
 import ghostcam.client.ui.ZoneScreen;
 import ghostcam.client.view.GhostView;
@@ -537,7 +538,14 @@ public class ZoneEditorClientTests implements FabricClientGameTest {
 		check(outlines() == 0, "too far away, were " + outlines());
 		markers(m -> m.withDistance(100));
 		settings(s -> s.with(Toggle.CAMERA_TEXTS, false));
-		check(outlines() == 0, "not in a clean view, were " + outlines());
+		check(outlines() == 1, "without the texts, were " + outlines());
+		context.runOnClient(mc -> CameraHud.get().toggleCleanView());
+		context.waitTicks(3);
+		try {
+			check(outlines() == 0, "not in a clean view, were " + outlines());
+		} finally {
+			context.runOnClient(mc -> CameraHud.get().toggleCleanView());
+		}
 	}
 
 	private void camerasStandInTheWorld() {

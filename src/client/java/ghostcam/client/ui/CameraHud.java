@@ -34,6 +34,7 @@ public final class CameraHud {
 	/** Where the hidden hotbar is, just below the chat. */
 	private static final int ALERT_ABOVE_BOTTOM = 32;
 
+	private boolean cleanView;
 	private int bottom = MARGIN;
 	private double speed;
 	private int speedTicks;
@@ -62,13 +63,12 @@ public final class CameraHud {
 
 	/** Whether only the picture is wanted. */
 	public boolean cleanView() {
-		return !SettingsFile.get().settings().on(Toggle.CAMERA_TEXTS);
+		return cleanView;
 	}
 
-	/** Shows or hides all of this, for a picture without text. */
+	/** Shows or hides all of this and what stands in the world, until the game is closed. */
 	public void toggleCleanView() {
-		SettingsFile.get().set(SettingsFile.get().settings().with(Toggle.CAMERA_TEXTS, cleanView()));
-		SettingsFile.get().save();
+		cleanView = !cleanView;
 	}
 
 	/** Once per game tick, after the camera and the view. */
@@ -117,12 +117,23 @@ public final class CameraHud {
 
 	/** Draws it all, at the top left except for the alert. */
 	public void extract(GuiGraphicsExtractor graphics) {
-		if (cleanView()) {
-			bottom = MARGIN;
+		bottom = MARGIN;
+		if (cleanView) {
 			return;
 		}
-		CameraRig rig = CameraRig.get();
 		Font font = Minecraft.getInstance().font;
+		if (SettingsFile.get().settings().on(Toggle.CAMERA_TEXTS)) {
+			bottom = lines(graphics, font);
+		}
+		if (alertTicks > 0 && SettingsFile.get().settings().on(Toggle.BODY_HURT)) {
+			int width = font.width(alert);
+			graphics.textWithBackdrop(font, alert, (graphics.guiWidth() - width) / 2, graphics.guiHeight() - ALERT_ABOVE_BOTTOM, width, RED);
+		}
+	}
+
+	/** Draws those at the upper left, and tells where the next one would go. */
+	private int lines(GuiGraphicsExtractor graphics, Font font) {
+		CameraRig rig = CameraRig.get();
 		Component shot = AutoDirector.get().on() ? Component.translatable("ghostcam.hud.director", shot(rig)) : shot(rig);
 		int y = line(graphics, font, shot, MARGIN, rig.targetLost() ? YELLOW : WHITE);
 		if (AutoDirector.get().holds()) {
@@ -144,11 +155,7 @@ public final class CameraHud {
 		if (reasonTicks > 0 && GhostView.get().state().endReason().isPresent()) {
 			y = line(graphics, font, reason, y, YELLOW);
 		}
-		bottom = y;
-		if (alertTicks > 0 && SettingsFile.get().settings().on(Toggle.BODY_HURT)) {
-			int width = font.width(alert);
-			graphics.textWithBackdrop(font, alert, (graphics.guiWidth() - width) / 2, graphics.guiHeight() - ALERT_ABOVE_BOTTOM, width, RED);
-		}
+		return y;
 	}
 
 	private static Component shot(CameraRig rig) {

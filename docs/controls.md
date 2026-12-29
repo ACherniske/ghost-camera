@@ -10,7 +10,7 @@ All but 1 to 9 can be changed under "Ghost Camera" in Controls. Those nine are M
 | B | How a target is followed: chase, orbit, look at, first person |
 | K | Save this shot as a camera. "Edit" next to it in the list changes its name, key, field of view and shot, or shares it in a zone |
 | 1 to 9 | Go to that saved camera, while the camera is on |
-| *not set* | Clean View: hides the mod's texts until you press it again, except short messages such as "Saved as camera 1" |
+| *not set* | Clean View: hides the camera's texts, the hurt warning, zone outlines and camera heads until you press it again or close the game, but not short messages such as "Saved as camera 1" |
 | *not set* | Camera Settings |
 | G | Director on or off (see below) |
 | , | Director: hold this shot, until you press it again, ask for the next shot or change the player |

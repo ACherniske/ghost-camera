@@ -21,7 +21,7 @@ final class ClientTestKit {
 	/** All there is to say about a player, on parchment: what is tested must not hang on what is on at first. */
 	static final ClientSettings EVERYTHING = ClientSettings.DEFAULTS.withHeartsSeconds(4).withEffects(ClientSettings.Effects.ALWAYS).withHeldMap(ClientSettings.HeldMap.OFF).withStyle(ClientSettings.Panel.PARCHMENT)
 			.withTimerWood(ClientSettings.SignWood.WARPED).with(Toggle.RARE_FINDS, true).with(Toggle.BIG_KILLS, true).with(Toggle.TOOLS, true).with(Toggle.ADVANCEMENTS, true)
-			.with(Toggle.SHOW_CAMERAS, false).with(Toggle.MARKERS_THROUGH_WALLS, false);
+			.with(Toggle.CAMERA_TEXTS, true).with(Toggle.SHOW_CAMERAS, false).with(Toggle.MARKERS_THROUGH_WALLS, false);
 
 	private final List<String> failed = new ArrayList<>();
 	private int run;

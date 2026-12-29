@@ -16,7 +16,7 @@ Changes count at once. They are kept in `config/ghostcam-client.json`, and saved
 | Glide Time | `glideSeconds` | 0.5 to 10 seconds | 1.5 |
 | Smoothing: how softly the camera flies and follows, except in first person | `smoothing` | 0 (off) to 3 | 1 (100%) |
 | Sound From: sounds and voice chat as the followed player gets them, or those around the camera. The player's need the mod on the server, and Simple Voice Chat for the voices | `hearTarget` | on (Player) or off (Camera) | on |
-| Camera Texts: the lines at the upper left; the Clean View key changes this too | `cameraTexts` | on or off | on |
+| Camera Texts: the lines at the upper left | `cameraTexts` | on or off | off |
 | Body Hurt Warning | `bodyHurt` | on or off | on |
 
 ## Director
@@ -59,7 +59,7 @@ Player Info (`playerInfo`) turns all of both tabs on or off. All but hearts and 
 
 ## World
 
-What stands in the world while you set things up. It is hidden while the director films, and with Camera Texts off.
+What stands in the world while you set things up. It is hidden while the director films, and in Clean View.
 
 | Setting | In the file | Range | Default |
 |---|---|---|---|

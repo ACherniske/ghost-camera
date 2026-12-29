@@ -115,7 +115,7 @@ class ClientSettingsTest {
 	@Test
 	void quietPopupsAndMinecraftsOwnLookAtFirst() {
 		var first = ClientSettings.DEFAULTS;
-		assertEquals(EnumSet.of(Toggle.GLIDE, Toggle.CINEMA_BARS, Toggle.FOLLOW_ACTION, Toggle.OPPONENT, Toggle.RARE_FINDS, Toggle.BIG_KILLS, Toggle.TOOLS, Toggle.ADVANCEMENTS), EnumSet.complementOf(EnumSet.copyOf(first.on())));
+		assertEquals(EnumSet.of(Toggle.GLIDE, Toggle.CAMERA_TEXTS, Toggle.CINEMA_BARS, Toggle.FOLLOW_ACTION, Toggle.OPPONENT, Toggle.RARE_FINDS, Toggle.BIG_KILLS, Toggle.TOOLS, Toggle.ADVANCEMENTS), EnumSet.complementOf(EnumSet.copyOf(first.on())));
 		assertEquals(3, first.heartsSeconds());
 		assertEquals(ClientSettings.Effects.BRIEF, first.effects());
 		assertEquals(ClientSettings.HeldMap.UPPER_LEFT, first.heldMap());

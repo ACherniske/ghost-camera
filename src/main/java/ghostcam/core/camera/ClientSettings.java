@@ -120,8 +120,8 @@ public record ClientSettings(double startSpeed, double glideSeconds, double foll
 		GLIDE("glide", false),
 		/** One hears what a followed player hears, instead of what is around the camera. */
 		HEAR_TARGET("hearTarget", true),
-		/** The camera's own lines at the upper left, and all else that Clean View hides. */
-		CAMERA_TEXTS("cameraTexts", true),
+		/** The camera's own lines at the upper left. */
+		CAMERA_TEXTS("cameraTexts", false),
 		/** The warning when the own body is hurt. */
 		BODY_HURT("bodyHurt", true),
 		CINEMA_BARS("cinemaBars", false),
