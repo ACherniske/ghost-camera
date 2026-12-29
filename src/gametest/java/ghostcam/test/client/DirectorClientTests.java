@@ -160,6 +160,7 @@ public class DirectorClientTests implements FabricClientGameTest {
 			kit.test("bookOnALecternHidesNobody", this::bookOnALecternHidesNobody, this::reset);
 			kit.test("noShotFromTheTopUnderAHighCeiling", this::noShotFromTheTopUnderAHighCeiling, this::reset);
 			kit.test("wanderingMobIsNoHunter", this::wanderingMobIsNoHunter, this::reset);
+			kit.test("noRevealThroughAWindow", this::noRevealThroughAWindow, this::reset);
 			kit.test("revealIsLeftIfOnlyHerEyesShow", this::revealIsLeftIfOnlyHerEyesShow, this::reset);
 			kit.test("chaseGoesOnThoughSheIsHalfHidden", this::chaseGoesOnThoughSheIsHalfHidden, this::reset);
 			kit.test("wholeBodyIsInSight", this::wholeBodyIsInSight, this::reset);
@@ -1755,6 +1756,21 @@ public class DirectorClientTests implements FabricClientGameTest {
 			context.takeScreenshot("director-reveal-seen");
 		} finally {
 			command("fill ~ ~ ~12 ~ ~3 ~12 air");
+		}
+	}
+
+	private void noRevealThroughAWindow() {
+		join("alice", start.add(0, 0, 8));
+		film("alice");
+		context.waitTicks(45);
+		command("fill ~ ~ ~12 ~ ~3 ~12 stone");
+		command("fill ~-14 ~ ~10 ~14 ~8 ~10 glass");
+		try {
+			waitUntil(mc -> !mc.level.getBlockState(BlockPos.containing(start.add(0, 1, 10))).isAir(), "the window is there");
+			check(!picksOn(Shot.Kind.REVEAL, 200), "a reveal through the glass, from " + camera());
+		} finally {
+			command("fill ~ ~ ~12 ~ ~3 ~12 air");
+			command("fill ~-14 ~ ~10 ~14 ~8 ~10 air");
 		}
 	}
 
