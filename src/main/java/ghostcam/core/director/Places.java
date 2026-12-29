@@ -90,12 +90,16 @@ public final class Places {
 	 * Whether walls leave a camera that goes along with the target this much room all the way.
 	 *
 	 * @param way where it is in the end if it goes straight on
-	 * @param turns the degrees by which it may turn off; where a wall is in its way it does not go
+	 * @param turns the degrees by which it may turn off, where no wall is in its way
 	 */
 	public static boolean keepsRoom(Pos eyes, Pos at, Pos way, double[] turns, double least, Reveal.Room room) {
 		for (double turn : turns) {
 			double x = Math.cos(Math.toRadians(turn));
 			double z = Math.sin(Math.toRadians(turn));
+			Pos end = plus(eyes, new Pos(way.x() * x - way.z() * z, way.y(), way.x() * z + way.z() * x));
+			if (turn != 0 && !free(eyes, end, room)) {
+				continue;
+			}
 			for (int i = 1; i <= LOOKS; i++) {
 				double part = (double) i / LOOKS;
 				Pos off = new Pos((way.x() * x - way.z() * z) * part, way.y() * part, (way.x() * z + way.z() * x) * part);

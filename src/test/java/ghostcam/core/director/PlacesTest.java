@@ -84,6 +84,13 @@ class PlacesTest {
 		assertTrue(room(room(p -> p.z() > 1 && p.z() < 1.5)), "through a wall she does not go");
 	}
 
+	/** She does not run up to the side walls of a hall: only a way that goes on is one that she may take. */
+	@Test
+	void aWideHallHasRoomBesideHer() {
+		Reveal.Room hall = room(p -> p.y() < 0 || Math.abs(p.x()) > 5.5);
+		assertTrue(Places.keepsRoom(EYES, new Pos(3, 1.6, 0), new Pos(0, 0, 10), new double[] {0, 40, -40}, 1.9, hall));
+	}
+
 	@Test
 	void theCameraDoesNotLookUpSteeply() {
 		Pos at = Places.flyBy(EYES, 0, 5, 1, room(p -> corridor(p, 2)));
