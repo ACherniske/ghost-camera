@@ -4,8 +4,8 @@ plugins {
 }
 
 repositories {
-	// Modrinth maven: dev-runtime copies of the mods Hermitcraft runs, so the
-	// local test server matches the real one (see docs/dev-setup.md).
+	// Modrinth maven: dev-runtime copies of mods that are common on servers, so the
+	// mod is tried next to them (see docs/dev-setup.md).
 	exclusiveContent {
 		forRepository {
 			maven {
@@ -24,7 +24,7 @@ loom {
 
 	runs {
 		client {
-			programArgs "--username", "Tango"
+			programArgs "--username", "Viewer"
 		}
 		clientRunner {
 			client()
@@ -70,7 +70,7 @@ dependencies {
 	compileOnly "maven.modrinth:simple-voice-chat:${project.voicechat_version}"
 	testImplementation "maven.modrinth:simple-voice-chat:${project.voicechat_version}"
 
-	// Dev runtime only: mirrors the Hermitcraft server mod list (never shipped).
+	// Dev runtime only: mods that are common on servers (never shipped).
 	localRuntime "maven.modrinth:carpet:${project.carpet_version}"
 	localRuntime "maven.modrinth:lithium:${project.lithium_version}"
 	localRuntime "maven.modrinth:simple-voice-chat:${project.voicechat_version}"
