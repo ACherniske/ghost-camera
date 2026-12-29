@@ -8,9 +8,9 @@
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/Minecraft-26.3-62b47a" alt="Minecraft 26.3">
+  <img src="https://img.shields.io/badge/Minecraft-1.21.11_|_26.1_to_26.4-62b47a" alt="Minecraft 1.21.11 and 26.1 to 26.4">
   <img src="https://img.shields.io/badge/loader-Fabric-dbd0b4" alt="Fabric">
-  <img src="https://img.shields.io/badge/Java-25-e76f00" alt="Java 25">
+  <img src="https://img.shields.io/badge/Java-21_|_25-e76f00" alt="Java 21 or 25">
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-23b3b6" alt="MIT license"></a>
   <img src="https://img.shields.io/badge/status-in_development-e0a33c" alt="In development">
 </p>
@@ -50,10 +50,10 @@ With the mod on the server, the camera can go to a zone from any distance in the
 
 ## Install
 
-You need Minecraft 26.3, [Fabric Loader](https://fabricmc.net/use/) 0.20.1 or newer, [Fabric API](https://modrinth.com/mod/fabric-api) and Java 25. It can't run together with Freecam.
+You need Minecraft 1.21.11, 26.1, 26.2, 26.3 or 26.4, [Fabric Loader](https://fabricmc.net/use/) 0.20.1 or newer, [Fabric API](https://modrinth.com/mod/fabric-api) and the Java your Minecraft uses (21 for 1.21.11, 25 for the others). It can't run together with Freecam.
 
-1. Get the code and run `./gradlew build` (on Windows `.\gradlew.bat build`).
-2. Put `ghostcam-<version>.jar` from `build/libs` in your `mods` folder.
+1. Get the code and run `./gradlew :26.3:build` (on Windows `.\gradlew.bat :26.3:build`). For another Minecraft, use the name of its folder in `versions`.
+2. Put `ghostcam-<version>+<minecraft>.jar` from `versions/26.3/build/libs` in your `mods` folder.
 3. Put it on the server too, if you can:
 
 | | Only on your side | On the server too |
