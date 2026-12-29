@@ -401,7 +401,7 @@ public class SettingsClientTests implements FabricClientGameTest {
 			tab(t.getKey());
 			for (Toggle toggle : t.getValue()) {
 				String name = Language.getInstance().getOrDefault("ghostcam.settings." + toggle.name().toLowerCase(Locale.ROOT));
-				boolean on = toggle != Toggle.OPPONENT;
+				boolean on = ClientSettings.DEFAULTS.on(toggle);
 				check(texts().contains(name + (on ? ": ON" : ": OFF")), name + " at first, were " + texts());
 				click(name + ":", 0.5);
 				wanted = wanted.with(toggle, !on);
@@ -433,6 +433,7 @@ public class SettingsClientTests implements FabricClientGameTest {
 	}
 
 	private void markersGrayWhatNeedsThem() {
+		context.runOnClient(mc -> SettingsFile.get().set(ClientSettings.DEFAULTS.with(Toggle.SHOW_CAMERAS, false)));
 		open();
 		tab("World");
 		check(active("Areas") && !active("Camera Views") && active("Names"), "zones are shown while editing");
@@ -444,9 +445,10 @@ public class SettingsClientTests implements FabricClientGameTest {
 	}
 
 	private void mapCanBeShown() {
+		context.runOnClient(mc -> SettingsFile.get().set(ClientSettings.DEFAULTS.withHeldMap(ClientSettings.HeldMap.OFF)));
 		open();
 		tab("Player");
-		check(texts().contains("Map Preview: OFF"), "off at first, were " + texts());
+		check(texts().contains("Map Preview: OFF"), "off, were " + texts());
 		click("Map Preview", 0.5);
 		check(texts().contains("Map Preview: Upper Left"), "the first place, were " + texts());
 		press(InputConstants.KEY_ESCAPE);
@@ -454,6 +456,7 @@ public class SettingsClientTests implements FabricClientGameTest {
 	}
 
 	private void oneStyleMakesItCustom() {
+		context.runOnClient(mc -> SettingsFile.get().set(ClientSettings.DEFAULTS.withStyle(ClientSettings.Panel.PARCHMENT).withTimerWood(ClientSettings.SignWood.WARPED)));
 		open();
 		tab("Style");
 		for (String name : List.of("Chests", "Popups:", "Death Card", "Map Preview")) {

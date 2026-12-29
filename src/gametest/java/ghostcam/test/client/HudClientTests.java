@@ -236,7 +236,7 @@ public class HudClientTests implements FabricClientGameTest {
 				rig.nextMode();
 			}
 			rig.turnOff();
-			SettingsFile.get().set(ClientSettings.DEFAULTS);
+			SettingsFile.get().set(ClientTestKit.EVERYTHING);
 		});
 		world.getServer().runOnServer(s -> {
 			for (ServerPlayer player : List.copyOf(s.getPlayerList().getPlayers())) {
@@ -1486,7 +1486,7 @@ public class HudClientTests implements FabricClientGameTest {
 		check(!allTexts().contains("Loot"), "no chest, were " + allTexts());
 		wears(ServerPlayer::closeContainer);
 		context.waitTicks(120);
-		info(i -> ClientSettings.DEFAULTS.with(Toggle.BIG_KILLS, false));
+		info(i -> ClientTestKit.EVERYTHING.with(Toggle.BIG_KILLS, false));
 		won("Warden");
 		give(new ItemStack(Items.DRAGON_EGG));
 		waitUntil(mc -> FrameProbe.allTexts.contains("Dragon Egg"), "the find");

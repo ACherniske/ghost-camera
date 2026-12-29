@@ -99,7 +99,7 @@ public class ZoneEditorClientTests implements FabricClientGameTest {
 				AutoDirector.get().toggle();
 			}
 			CameraRig.get().turnOff();
-			SettingsFile.get().set(ClientSettings.DEFAULTS);
+			SettingsFile.get().set(ClientTestKit.EVERYTHING);
 			CameraFile.get().cameras().all().forEach(c -> CameraFile.get().cameras().remove(c.number()));
 			ZoneEditor.get().forget();
 		});

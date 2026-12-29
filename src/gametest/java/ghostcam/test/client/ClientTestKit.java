@@ -2,6 +2,7 @@ package ghostcam.test.client;
 
 import com.mojang.blaze3d.platform.InputConstants;
 import ghostcam.client.camera.SettingsFile;
+import ghostcam.core.camera.ClientSettings;
 import ghostcam.core.camera.ClientSettings.Toggle;
 import java.util.ArrayList;
 import java.util.List;
@@ -16,6 +17,11 @@ import org.slf4j.LoggerFactory;
 /** Runs named checks in a real client and reports every failure, not only the first. */
 final class ClientTestKit {
 	private static final Logger LOGGER = LoggerFactory.getLogger("ghostcam-client-test");
+
+	/** All there is to say about a player, on parchment: what is tested must not hang on what is on at first. */
+	static final ClientSettings EVERYTHING = ClientSettings.DEFAULTS.withHeartsSeconds(4).withEffects(ClientSettings.Effects.ALWAYS).withHeldMap(ClientSettings.HeldMap.OFF).withStyle(ClientSettings.Panel.PARCHMENT)
+			.withTimerWood(ClientSettings.SignWood.WARPED).with(Toggle.RARE_FINDS, true).with(Toggle.BIG_KILLS, true).with(Toggle.TOOLS, true).with(Toggle.ADVANCEMENTS, true)
+			.with(Toggle.SHOW_CAMERAS, false).with(Toggle.MARKERS_THROUGH_WALLS, false);
 
 	private final List<String> failed = new ArrayList<>();
 	private int run;

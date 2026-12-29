@@ -113,10 +113,16 @@ class ClientSettingsTest {
 	}
 
 	@Test
-	void mostIsOnAtFirst() {
-		assertEquals(EnumSet.of(Toggle.GLIDE, Toggle.CINEMA_BARS, Toggle.FOLLOW_ACTION, Toggle.OPPONENT, Toggle.SHOW_CAMERAS, Toggle.MARKERS_THROUGH_WALLS), EnumSet.complementOf(EnumSet.copyOf(ClientSettings.DEFAULTS.on())));
-		assertEquals(4, ClientSettings.DEFAULTS.heartsSeconds());
-		assertEquals(Set.of(), ClientSettings.DEFAULTS.shotsOff());
+	void quietPopupsAndMinecraftsOwnLookAtFirst() {
+		var first = ClientSettings.DEFAULTS;
+		assertEquals(EnumSet.of(Toggle.GLIDE, Toggle.CINEMA_BARS, Toggle.FOLLOW_ACTION, Toggle.OPPONENT, Toggle.RARE_FINDS, Toggle.BIG_KILLS, Toggle.TOOLS, Toggle.ADVANCEMENTS), EnumSet.complementOf(EnumSet.copyOf(first.on())));
+		assertEquals(3, first.heartsSeconds());
+		assertEquals(ClientSettings.Effects.BRIEF, first.effects());
+		assertEquals(ClientSettings.HeldMap.UPPER_LEFT, first.heldMap());
+		for (Part part : Part.values()) {
+			assertEquals(part == Part.MAP ? Panel.PARCHMENT : Panel.INVENTORY, first.style(part), part.name());
+		}
+		assertEquals(Set.of(), first.shotsOff());
 	}
 
 	@Test
@@ -153,7 +159,7 @@ class ClientSettingsTest {
 
 	@Test
 	void signHasAWood() throws IOException {
-		assertEquals(ClientSettings.SignWood.WARPED, ClientSettings.DEFAULTS.timerWood());
+		assertEquals(ClientSettings.SignWood.MANGROVE, ClientSettings.DEFAULTS.timerWood());
 		assertEquals(ClientSettings.SignWood.DARK_OAK, read("{\"timerWood\": \"dark_oak\"}").timerWood());
 		assertEquals(ClientSettings.DEFAULTS, read("{\"timerWood\": \"stone\"}"));
 		assertTrue(ClientSettings.load(file).problem().orElseThrow().contains("timerWood must be a wood"));
@@ -167,10 +173,10 @@ class ClientSettingsTest {
 	@Test
 	void styleIsOneOnlyIfAllAreTheSame() {
 		var mixed = ClientSettings.DEFAULTS.withStyle(Part.DEATH_CARD, Panel.SIMPLE);
-		assertEquals(Optional.of(Panel.PARCHMENT), ClientSettings.DEFAULTS.style());
+		assertEquals(Optional.of(Panel.PARCHMENT), ClientSettings.DEFAULTS.withStyle(Panel.PARCHMENT).style());
 		assertEquals(Optional.empty(), mixed.style());
 		assertEquals(Panel.SIMPLE, mixed.style(Part.DEATH_CARD));
-		assertEquals(Panel.PARCHMENT, mixed.style(Part.POPUPS));
+		assertEquals(Panel.INVENTORY, mixed.style(Part.POPUPS));
 		assertEquals(Optional.of(Panel.INVENTORY), mixed.withStyle(Panel.INVENTORY).style());
 	}
 

@@ -142,12 +142,12 @@ public record ClientSettings(double startSpeed, double glideSeconds, double foll
 		EFFECT_EDGE("effectEdge", true),
 		/** What they pick up from the ground. */
 		PICKUPS("pickups", true),
-		RARE_FINDS("rareFinds", true, "pickups"),
-		BIG_KILLS("bigKills", true),
+		RARE_FINDS("rareFinds", false, "pickups"),
+		BIG_KILLS("bigKills", false),
 		/** A tool that breaks or soon will. */
-		TOOLS("tools", true, "moments"),
+		TOOLS("tools", false, "moments"),
 		TOTEM("totem", true, "moments"),
-		ADVANCEMENTS("advancements", true),
+		ADVANCEMENTS("advancements", false),
 		DEATH_CARD("deathCard", true),
 		/** The time of a run through a zone that wants it. */
 		RUN_TIMER("runTimer", true),
@@ -157,13 +157,13 @@ public record ClientSettings(double startSpeed, double glideSeconds, double foll
 		/** The areas in the zones that are shown. */
 		AREAS("showAreas", true),
 		/** Saved and shared cameras stand in the world, as the head of the player. */
-		SHOW_CAMERAS("showCameras", false),
+		SHOW_CAMERAS("showCameras", true),
 		/** Of the zones and cameras that are shown. */
 		MARKER_NAMES("markerNames", true),
 		/** What a camera that is shown sees. */
 		CAMERA_VIEWS("cameraViews", true),
 		/** The lines and names of zones and cameras through walls. */
-		MARKERS_THROUGH_WALLS("markersThroughWalls", false);
+		MARKERS_THROUGH_WALLS("markersThroughWalls", true);
 
 		private final String key;
 		private final boolean byDefault;
@@ -190,8 +190,9 @@ public record ClientSettings(double startSpeed, double glideSeconds, double foll
 	public static final double MAX_MARKER_DISTANCE = 256;
 	/** More than any number of seconds that can be chosen. */
 	public static final double ALWAYS = 31;
-	public static final ClientSettings DEFAULTS = new ClientSettings(10, 1.5, 5, 1, 1, 0.7, 4, Look.NATURAL, Pace.NORMAL, Effects.ALWAYS, HeldMap.OFF, new Markers(ZonesShown.EDITING, 128),
-			Arrays.stream(Toggle.values()).filter(t -> t.byDefault).collect(Collectors.toSet()), Set.of(), all(Panel.PARCHMENT), TimerLook.SIGN, SignWood.WARPED);
+	public static final ClientSettings DEFAULTS = new ClientSettings(10, 1.5, 5, 1, 1, 0.7, 3, Look.NATURAL, Pace.NORMAL, Effects.BRIEF, HeldMap.UPPER_LEFT, new Markers(ZonesShown.EDITING, 128),
+			Arrays.stream(Toggle.values()).filter(t -> t.byDefault).collect(Collectors.toSet()), Set.of(),
+			Map.of(Part.CHESTS, Panel.INVENTORY, Part.POPUPS, Panel.INVENTORY, Part.DEATH_CARD, Panel.INVENTORY, Part.MAP, Panel.PARCHMENT), TimerLook.SIGN, SignWood.MANGROVE);
 
 	private static final Gson GSON = new GsonBuilder().setPrettyPrinting().create();
 
@@ -371,9 +372,9 @@ public record ClientSettings(double startSpeed, double glideSeconds, double foll
 			}
 		}
 		var styles = new EnumMap<Part, Panel>(Part.class);
-		Panel panel = choice(o, Part.CHESTS.key, Panel.values(), Panel.PARCHMENT, "parchment, inventory or simple");
+		@Nullable Panel chests = choice(o, Part.CHESTS.key, Panel.values(), null, "parchment, inventory or simple");
 		for (Part part : Part.values()) {
-			styles.put(part, choice(o, part.key, Panel.values(), panel, "parchment, inventory or simple"));
+			styles.put(part, choice(o, part.key, Panel.values(), chests == null ? DEFAULTS.style(part) : chests, "parchment, inventory or simple"));
 		}
 		return new ClientSettings(
 				number(o, "startSpeed", DEFAULTS.startSpeed),
