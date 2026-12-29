@@ -136,6 +136,7 @@ public class DirectorClientTests implements FabricClientGameTest {
 			kit.test("pursuitShowsBothOnTheRun", this::pursuitShowsBothOnTheRun, this::reset);
 			kit.test("pursuitIsSteadyWhenSheLooksBack", this::pursuitIsSteadyWhenSheLooksBack, this::reset);
 			kit.test("pursuitEndsWithoutThePursuer", this::pursuitEndsWithoutThePursuer, this::reset);
+			kit.test("mobBehindAWallIsNoReasonToCut", this::mobBehindAWallIsNoReasonToCut, this::reset);
 			kit.test("topLooksStraightDown", this::topLooksStraightDown, this::reset);
 			kit.test("craneRises", this::craneRises, this::reset);
 			kit.test("revealComesOutFromBehindAPillar", this::revealComesOutFromBehindAPillar, this::reset);
@@ -1458,6 +1459,45 @@ public class DirectorClientTests implements FabricClientGameTest {
 			run(z, false);
 		}
 		check(kind() != Shot.Kind.PURSUIT, "nobody is after her any more");
+	}
+
+	/** A beast runs along with her in a closed passage beside her: whatever is cut to, nobody would see why. */
+	private void mobBehindAWallIsNoReasonToCut() {
+		motion(0);
+		String passage = box(3, 0, -4, 7, 4, 80);
+		command("fill " + passage + "stone hollow");
+		try {
+			join("alice", start.add(0, 0, 8));
+			summon("ravager", "Beast", start.add(5, 0, 2), 0);
+			attack("Beast");
+			film("alice");
+			var shown = java.util.EnumSet.noneOf(Shot.Kind.class);
+			double z = 8;
+			for (int i = 0; i < 260; i++) {
+				z += 0.25;
+				double at = z;
+				world.getServer().runOnServer(s -> {
+					for (Entity entity : s.overworld().getAllEntities()) {
+						if (entity.getName().getString().equals("alice")) {
+							entity.setPos(start.x, start.y, start.z + at);
+						} else if (entity.getName().getString().equals("Beast")) {
+							entity.setPos(start.x + 5, start.y, start.z + at - 6);
+						}
+					}
+				});
+				if (i % 20 == 0) {
+					int seed = i;
+					context.runOnClient(mc -> AutoDirector.get().setLooseForTest(random(seed)));
+				}
+				context.waitTick();
+				if (i > 20) {
+					shown.add(kind());
+				}
+			}
+			check(java.util.EnumSet.of(Shot.Kind.CHASE, Shot.Kind.STAIRS).containsAll(shown), "only from behind, were " + shown);
+		} finally {
+			command("fill " + passage + "air");
+		}
 	}
 
 	private double cameraDistance(String name) {

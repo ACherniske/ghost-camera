@@ -233,22 +233,32 @@ public final class ShotPicker {
 		return step(now, seconds, good, s -> true);
 	}
 
+	/** As the other, when every shot shows the mob. */
+	public Shot step(Situation now, double seconds, Predicate<Shot> good, Predicate<Shot> lasts) {
+		return step(now, seconds, good, lasts, s -> true);
+	}
+
 	/**
 	 * The shot to show at this time. A new object is a cut.
 	 *
 	 * @param good whether a shot would show the target well now
 	 * @param lasts whether a good shot will still do so in a while
+	 * @param showsMob whether it has the mob that is after the target in the picture, now and in a while
 	 */
-	public Shot step(Situation now, double seconds, Predicate<Shot> good, Predicate<Shot> lasts) {
+	public Shot step(Situation now, double seconds, Predicate<Shot> good, Predicate<Shot> lasts, Predicate<Shot> showsMob) {
 		Predicate<Shot> wanted = s -> s.kind() == Kind.CHASE || !off.contains(s.kind());
 		// From beside a fall there is hardly time to see who falls.
 		Predicate<Shot> keepsUp = s -> !now.falls() || s.follows() || s.kind() == Kind.FIRST_PERSON;
 		// The shot that ends right now may be the one that failed.
 		Predicate<Shot> careful = s -> seconds >= wary || now.speed() < WALKING || !beside(s);
-		return decide(now, seconds, wanted.and(keepsUp).and(good), wanted.and(careful).and(lasts));
+		// Only what shows the mob says why there is a cut. The mob's own eyes need not.
+		Predicate<Shot> tells = s -> !now.danger() || s.follows() || s.kind() == Kind.HUNTER || showsMob.test(s);
+		Predicate<Shot> safe = wanted.and(careful).and(lasts);
+		return decide(now, seconds, wanted.and(keepsUp).and(good), safe.and(tells), safe);
 	}
 
-	private Shot decide(Situation now, double seconds, Predicate<Shot> good, Predicate<Shot> lasts) {
+	/** @param happens as {@code lasts}, for what shows something that has just happened to the target */
+	private Shot decide(Situation now, double seconds, Predicate<Shot> good, Predicate<Shot> lasts, Predicate<Shot> happens) {
 		if (!now.spoiled()) {
 			fineAt = seconds;
 		}
@@ -279,7 +289,7 @@ public final class ShotPicker {
 			entrance = together(now, seconds, good.and(lasts));
 		}
 		if (entrance == null && !surprise) {
-			entrance = reaction(now, seconds, good.and(lasts));
+			entrance = reaction(now, seconds, good.and(happens));
 		}
 		if (entrance == null && !surprise) {
 			entrance = chance(now, seconds, good.and(lasts));
@@ -602,6 +612,12 @@ public final class ShotPicker {
 				Shot next = shape(choose(from), now, step.size(), side, paced(step.seconds()));
 				if (good.test(next)) {
 					return next;
+				}
+			}
+			if (stepsOfDanger && step.size() == Size.CLOSE) {
+				Shot chase = shape(new Choice(Kind.CHASE, 0, 1), now, Size.CLOSE, side, paced(step.seconds()));
+				if (good.test(chase)) {
+					return chase;
 				}
 			}
 		}

@@ -516,6 +516,59 @@ class ShotPickerTest {
 		}
 	}
 
+	private static Set<Kind> inDanger(Situation danger, Predicate<Shot> showsMob) {
+		var shown = EnumSet.noneOf(Kind.class);
+		for (long seed = 0; seed < 20; seed++) {
+			var picker = new ShotPicker(new Random(seed));
+			picker.step(RUNNING, 0, s -> s.kind() == Kind.CHASE);
+			for (double at = 3; at < 90; at += TICK) {
+				shown.add(picker.step(danger, at, s -> true, s -> true, showsMob).kind());
+			}
+		}
+		return shown;
+	}
+
+	/** A cut because of a mob that nobody sees looks like chance. */
+	@Test
+	void dangerThatIsNotInThePictureIsNoReasonToCut() {
+		var hunted = new Situation(5.6, true, true, List.of(1), false);
+		assertEquals(EnumSet.of(Kind.CHASE, Kind.HUNTER), inDanger(hunted, s -> false));
+		assertEquals(EnumSet.of(Kind.CHASE), inDanger(new Situation(5.6, true, false, List.of(1), false), s -> false), "the mob is out of sight for a moment");
+	}
+
+	@Test
+	void whatShowsTheMobIsShownInDanger() {
+		var shown = inDanger(new Situation(5.6, true, true, List.of(), false), s -> s.kind() == Kind.SIDE || s.kind() == Kind.PURSUIT);
+		assertEquals(EnumSet.of(Kind.CHASE, Kind.HUNTER, Kind.SIDE, Kind.PURSUIT), shown);
+	}
+
+	/** With the mob behind her neither her eyes nor a shot from the front may fit: then the camera comes nearer behind her. */
+	@Test
+	void dangerEndsNearHerWithoutTheMobToo() {
+		for (int seed = 0; seed < 20; seed++) {
+			var picker = new ShotPicker(new Random(seed));
+			Shot calm = picker.step(RUNNING, 5, s -> s.kind() == Kind.SIDE);
+			var shots = new ArrayList<Shot>();
+			for (double at = 6; shots.size() < 3; at += TICK) {
+				Shot next = picker.step(HUNTED, at, s -> true, s -> true, s -> s.kind() == Kind.SIDE);
+				if (next != calm && (shots.isEmpty() || shots.getLast() != next)) {
+					shots.add(next);
+				}
+			}
+			// Where nothing fits in the middle, it comes at once.
+			assertTrue(shots.stream().skip(1).anyMatch(s -> s.kind() == Kind.CHASE && s.distance() < 4 && s.seconds() == 4), "was " + shots);
+		}
+	}
+
+	/** Her face at the last heart tells enough by itself; and in quiet moments no mob is asked for. */
+	@Test
+	void whatNeedsNoMobIsShownWithoutOne() {
+		var picker = new ShotPicker(new Random(1));
+		picker.step(HUNTED, 0, s -> s.kind() == Kind.CHASE);
+		assertEquals(Kind.FACE, picker.step(new Situation(0, true, true, List.of(), false).with(Event.WEAK), 4, s -> true, s -> true, s -> false).kind());
+		assertTrue(inDanger(STANDING, s -> false).size() > 4);
+	}
+
 	/** In a winding place a shot from beside was over at once: the next ones would be too, so for a while the camera stays behind who runs there. */
 	@Test
 	void aFailedShotFromBesideMakesItWary() {
