@@ -1,10 +1,11 @@
 package ghostcam.client.mixin;
 
+import com.llamalad7.mixinextras.sugar.Local;
 import ghostcam.client.camera.CameraRig;
 import ghostcam.client.director.Finish;
 import ghostcam.client.ui.CameraHud;
 import ghostcam.client.ui.PlayerInfo;
-import net.minecraft.client.DeltaTracker;
+import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.Hud;
 import org.spongepowered.asm.mixin.Mixin;
@@ -23,8 +24,9 @@ abstract class HudMixin {
 	}
 
 	@Inject(method = "extractHotbarAndDecorations", at = @At("HEAD"), cancellable = true)
-	private void ghostcam$cameraHud(GuiGraphicsExtractor graphics, DeltaTracker time, CallbackInfo ci) {
+	private void ghostcam$cameraHud(CallbackInfo ci, @Local(argsOnly = true) GuiGraphicsExtractor graphics) {
 		if (CameraRig.get().active()) {
+			var time = Minecraft.getInstance().getDeltaTracker();
 			Finish.get().extract(graphics, time.getGameTimeDeltaPartialTick(false));
 			PlayerInfo.get().extract(graphics, time);
 			CameraHud.get().extract(graphics);

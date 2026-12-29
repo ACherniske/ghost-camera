@@ -7,11 +7,21 @@ import ghostcam.core.view.ChunkPlan;
 import ghostcam.core.view.ViewMode;
 import java.util.HashSet;
 import java.util.Set;
+import net.minecraft.SharedConstants;
+import net.minecraft.server.Bootstrap;
 import net.minecraft.server.level.ChunkTrackingView;
 import net.minecraft.world.level.ChunkPos;
+import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 
 class GhostChunkViewTest {
+	/** Older versions read a registry for the views. */
+	@BeforeAll
+	static void start() {
+		SharedConstants.tryDetectVersion();
+		Bootstrap.bootStrap();
+	}
+
 	/** Chunks 0..9 x 0..9. */
 	static Set<ChunkXZ> tenByTen() {
 		Set<ChunkXZ> out = new HashSet<>();

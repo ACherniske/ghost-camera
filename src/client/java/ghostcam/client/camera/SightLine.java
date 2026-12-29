@@ -14,14 +14,29 @@ import net.minecraft.world.phys.shapes.VoxelShape;
 public final class SightLine extends ClipContext {
 	/** Whoever is in the snow looks out of it. */
 	private final BlockPos start;
+	private final boolean glassToo;
 
 	public SightLine(Vec3 from, Vec3 to, Entity target) {
+		this(from, to, target, false);
+	}
+
+	private SightLine(Vec3 from, Vec3 to, Entity target, boolean glassToo) {
 		super(from, to, Block.VISUAL, Fluid.NONE, target);
 		start = BlockPos.containing(from);
+		this.glassToo = glassToo;
+	}
+
+	/** As far as the room goes: glass ends it too. */
+	public static SightLine inside(Vec3 from, Vec3 to, Entity target) {
+		return new SightLine(from, to, target, true);
 	}
 
 	@Override
 	public VoxelShape getBlockShape(BlockState state, BlockGetter level, BlockPos pos) {
-		return state.is(Blocks.POWDER_SNOW) && !pos.equals(start) ? Shapes.block() : super.getBlockShape(state, level, pos);
+		if (state.is(Blocks.POWDER_SNOW) && !pos.equals(start)) {
+			return Shapes.block();
+		}
+		VoxelShape seen = super.getBlockShape(state, level, pos);
+		return glassToo && seen.isEmpty() ? state.getCollisionShape(level, pos) : seen;
 	}
 }

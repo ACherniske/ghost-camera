@@ -35,6 +35,7 @@ import net.minecraft.world.SimpleMenuProvider;
 import net.minecraft.world.effect.MobEffects;
 import net.minecraft.world.entity.EntityTypes;
 import net.minecraft.world.entity.EquipmentSlot;
+import net.minecraft.world.entity.npc.villager.VillagerProfession;
 import net.minecraft.world.entity.player.Input;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.inventory.AbstractContainerMenu;
@@ -440,8 +441,13 @@ public class WorkstationGameTests {
 				.thenIdle(2)
 				.thenExecute(() -> two.runner().containerMenu = new AbstractContainerMenu(null, 7) {
 					{
+						//? if >=26.4 {
+						/*addSlot(new Slot(things, 0, 0, 0, Slot.Section.CONTAINER));
+						addSlot(new Slot(things, 1, 0, 0, Slot.Section.CONTAINER));
+						*///?} else {
 						addSlot(new Slot(things, 0, 0, 0));
 						addSlot(new Slot(things, 1, 0, 0));
+						//?}
 					}
 
 					@Override
@@ -517,7 +523,8 @@ public class WorkstationGameTests {
 				.thenExecute(() -> {
 					var villager = helper.spawnWithNoFreeWill(EntityTypes.VILLAGER, new BlockPos(1, 2, 1));
 					villager.snapTo(two.runner().position());
-					villager.setVillagerData(villager.getVillagerData().withLevel(3));
+					// Without a profession it ends the trade.
+					villager.setVillagerData(villager.getVillagerData().withProfession(helper.getLevel().registryAccess(), VillagerProfession.LIBRARIAN).withLevel(3));
 					var offers = villager.getOffers();
 					offers.clear();
 					offers.add(new MerchantOffer(new ItemCost(Items.WHEAT, 20), new ItemStack(Items.EMERALD), 16, 2, 0.05f));

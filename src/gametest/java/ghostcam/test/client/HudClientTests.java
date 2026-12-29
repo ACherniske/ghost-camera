@@ -101,6 +101,7 @@ import net.minecraft.world.inventory.SimpleContainerData;
 import net.minecraft.world.inventory.SmithingMenu;
 import net.minecraft.world.inventory.StonecutterMenu;
 import net.minecraft.world.item.ItemStack;
+//? if >=26
 import net.minecraft.world.item.ItemStackTemplate;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.item.MapItem;
@@ -222,6 +223,7 @@ public class HudClientTests implements FabricClientGameTest {
 			kit.test("goldenHeartsCountInAView", this::goldenHeartsCountInAView, this::reset);
 			kit.test("hitOutsideAViewIsShown", this::hitOutsideAViewIsShown, this::reset);
 			kit.test("healingIsNoAlert", this::healingIsNoAlert, this::reset);
+			kit.test("bodyHurtIsToldWithoutTheTexts", this::bodyHurtIsToldWithoutTheTexts, this::reset);
 			kit.test("cleanViewHidesEverything", this::cleanViewHidesEverything, this::reset);
 			kit.test("nothingIsShownWithTheCameraOff", this::nothingIsShownWithTheCameraOff, this::reset);
 			kit.test("crosshairAndEffectsAreHidden", this::crosshairAndEffectsAreHidden, this::reset);
@@ -236,7 +238,7 @@ public class HudClientTests implements FabricClientGameTest {
 				rig.nextMode();
 			}
 			rig.turnOff();
-			SettingsFile.get().set(ClientSettings.DEFAULTS);
+			SettingsFile.get().set(ClientTestKit.EVERYTHING);
 		});
 		world.getServer().runOnServer(s -> {
 			for (ServerPlayer player : List.copyOf(s.getPlayerList().getPlayers())) {
@@ -1042,11 +1044,11 @@ public class HudClientTests implements FabricClientGameTest {
 	/** A name may be too long, the level is always there. */
 	private void offersSayTheirLevel() {
 		followAlice();
+		var ids = world.getServer().computeOnServer(s -> s.registryAccess().lookupOrThrow(Registries.ENCHANTMENT).asHolderIdMap());
 		open(Blocks.ENCHANTING_TABLE, "Enchanting", EnchantmentMenu::new, m -> {
 			put(m, Items.DIAMOND_SWORD);
 			m.getSlot(1).set(new ItemStack(Items.LAPIS_LAZULI, 9));
 			var menu = (EnchantmentMenu) m;
-			var ids = world.getServer().computeOnServer(s -> s.registryAccess().lookupOrThrow(Registries.ENCHANTMENT).asHolderIdMap());
 			var all = List.of(Enchantments.UNBREAKING, Enchantments.PROJECTILE_PROTECTION, Enchantments.INFINITY);
 			for (int i = 0; i < 3; i++) {
 				var wanted = all.get(i);
@@ -1486,7 +1488,7 @@ public class HudClientTests implements FabricClientGameTest {
 		check(!allTexts().contains("Loot"), "no chest, were " + allTexts());
 		wears(ServerPlayer::closeContainer);
 		context.waitTicks(120);
-		info(i -> ClientSettings.DEFAULTS.with(Toggle.BIG_KILLS, false));
+		info(i -> ClientTestKit.EVERYTHING.with(Toggle.BIG_KILLS, false));
 		won("Warden");
 		give(new ItemStack(Items.DRAGON_EGG));
 		waitUntil(mc -> FrameProbe.allTexts.contains("Dragon Egg"), "the find");
@@ -1511,6 +1513,14 @@ public class HudClientTests implements FabricClientGameTest {
 		hurt(3.5);
 		context.waitTicks(10);
 		checkTexts("Freecam", "Zone: arena");
+	}
+
+	private void bodyHurtIsToldWithoutTheTexts() {
+		viewArena();
+		info(i -> i.with(Toggle.CAMERA_TEXTS, false));
+		hurt(3.5);
+		waitForText(ALERT);
+		checkTexts(ALERT);
 	}
 
 	/** Nothing has happened, and there is no need. */

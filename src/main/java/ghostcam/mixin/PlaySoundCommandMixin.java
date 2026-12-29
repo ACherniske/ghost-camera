@@ -6,9 +6,11 @@ import com.llamalad7.mixinextras.sugar.Local;
 import ghostcam.server.GhostSession;
 import ghostcam.server.GhostSessions;
 import java.util.Collection;
+import java.util.List;
 import java.util.Optional;
 import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.resources.Identifier;
+//? if >=26.3
 import net.minecraft.server.commands.CommandResponseTracker;
 import net.minecraft.server.commands.PlaySoundCommand;
 import net.minecraft.server.level.ServerPlayer;
@@ -45,6 +47,7 @@ abstract class PlaySoundCommandMixin {
 		return session.isPresent() ? session.get().camera().z : original.call(player);
 	}
 
+	//? if >=26.3 {
 	/** With a ghost viewer among the targets, counts again by vanilla's rule, from every player's body. */
 	@WrapOperation(method = "playSound", at = @At(value = "INVOKE",
 			target = "Lnet/minecraft/server/commands/CommandResponseTracker;sendFeedback(Lnet/minecraft/commands/CommandSourceStack;ZLnet/minecraft/server/commands/CommandResponseTracker$MessagesWithArg;Ljava/lang/Object;)I"))
@@ -64,4 +67,22 @@ abstract class PlaySoundCommandMixin {
 		}
 		return original.call(bodies, source, broadcast, messages, sound);
 	}
+	//?} else {
+	/*/^* With a ghost viewer among the targets, counts again by vanilla's rule, from every player's body. The list is also what the answer names. ^/
+	@WrapOperation(method = "playSound", at = @At(value = "INVOKE", target = "Ljava/util/List;size()I"))
+	private static int ghostcam$countBodies(List<ServerPlayer> playedFor, Operation<Integer> original, @Local(argsOnly = true) CommandSourceStack source,
+			@Local(argsOnly = true) Identifier sound, @Local(argsOnly = true) Collection<ServerPlayer> players, @Local(argsOnly = true) Vec3 position,
+			@Local(argsOnly = true, ordinal = 0) float volume, @Local(argsOnly = true, ordinal = 2) float minVolume) {
+		if (players.stream().anyMatch(player -> GhostSessions.sessionFor(player).isPresent())) {
+			double range = SoundEvent.createVariableRangeEvent(sound).getRange(volume);
+			playedFor.clear();
+			for (ServerPlayer player : players) {
+				if (player.level() == source.getLevel() && (minVolume > 0 || player.distanceToSqr(position) <= range * range)) {
+					playedFor.add(player);
+				}
+			}
+		}
+		return original.call(playedFor);
+	}
+	*///?}
 }

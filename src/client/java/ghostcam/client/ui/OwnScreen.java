@@ -45,6 +45,10 @@ public final class OwnScreen {
 	private static OwnScreenPayload of(Screen screen) {
 		// The slots of the creative inventory are not those that the server knows.
 		if (screen instanceof AbstractContainerScreen<?> open && !(screen instanceof CreativeModeInventoryScreen)) {
+			//? if >=26.4 {
+			/*var widget = ((ContainerScreenAccess) open).ghostcam$widget();
+			var hovered = widget == null ? null : widget.slot();
+			*///?} else
 			var hovered = ((ContainerScreenAccess) open).ghostcam$hovered();
 			int at = hovered == null ? -1 : hovered.index;
 			rests = at == slot ? rests + 1 : 0;

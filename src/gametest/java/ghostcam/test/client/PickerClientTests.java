@@ -193,7 +193,7 @@ public class PickerClientTests implements FabricClientGameTest {
 
 	private List<String> messages() {
 		return context.computeOnClient(mc -> mc.gui.screen().children().stream()
-				.filter(c -> c instanceof StringWidget w && w.visible).map(c -> ((StringWidget) c).getMessage().getString()).toList());
+				.filter(c -> c instanceof StringWidget w && Widgets.visible(w)).map(c -> ((StringWidget) c).getMessage().getString()).toList());
 	}
 
 	private void click(String row) {

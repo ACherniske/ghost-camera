@@ -112,7 +112,12 @@ final class ActionList extends ObjectSelectionList<ActionList.Line> {
 		}
 
 		@Override
+		//? if >=26.4 {
+		/*public void extractContent(GuiGraphicsExtractor graphics, boolean hovered) {
+			int mouseX = graphics.mouseX();
+		*///?} else {
 		public void extractContent(GuiGraphicsExtractor graphics, int mouseX, int mouseY, boolean hovered, float a) {
+		//?}
 			int x = getContentX();
 			String label = font.plainSubstrByWidth(row.label(), end() - x - 4);
 			if (row.button()) {

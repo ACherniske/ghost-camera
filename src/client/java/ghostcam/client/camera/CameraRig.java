@@ -32,6 +32,7 @@ import net.minecraft.client.DeltaTracker;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.player.AbstractClientPlayer;
 import net.minecraft.client.player.LocalPlayer;
+//? if >=26.3
 import net.minecraft.client.renderer.state.level.PlayerRenderState;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.SectionPos;
@@ -556,12 +557,23 @@ public final class CameraRig {
 		return active() && body != null && body.getBoundingBox().inflate(HEAD_MARGIN).contains(pose.pos().x(), pose.pos().y(), pose.pos().z());
 	}
 
+	//? if >=26.3 {
 	/** In first person, adds the hands of a living player to what is drawn. */
 	public void extractHands(DeltaTracker time, PlayerRenderState out) {
 		if (target instanceof AbstractClientPlayer player && inHeadOf(player) && player.isAlive()) {
 			hands.extract(player, partialTick(player, time), out);
 		}
 	}
+	//?} else {
+	/*/^* The living player in whose head the camera sits, whose hands are drawn. ^/
+	public @Nullable AbstractClientPlayer handsOf() {
+		return target instanceof AbstractClientPlayer player && inHeadOf(player) && player.isAlive() ? player : null;
+	}
+
+	public TargetHands hands() {
+		return hands;
+	}
+	*///?}
 
 	/** How a target is followed. It stays the same from one target to the next. */
 	public FollowMode mode() {
@@ -710,7 +722,8 @@ public final class CameraRig {
 	}
 
 	/** The same moment between two ticks as Minecraft draws it at. */
-	private static float partialTick(Entity entity, DeltaTracker time) {
+	/** How far an entity is between two ticks. */
+	public static float partialTick(Entity entity, DeltaTracker time) {
 		return time.getGameTimeDeltaPartialTick(!entity.level().tickRateManager().isEntityFrozen(entity));
 	}
 

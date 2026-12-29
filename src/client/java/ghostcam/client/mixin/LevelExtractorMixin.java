@@ -8,7 +8,10 @@ import net.minecraft.client.Camera;
 import net.minecraft.client.DeltaTracker;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.extract.LevelExtractor;
+//? if >=26.3
 import net.minecraft.client.renderer.state.level.PlayerRenderState;
+//? if <26
+//import net.minecraft.world.effect.MobEffects;
 import net.minecraft.world.entity.Entity;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
@@ -31,6 +34,7 @@ abstract class LevelExtractorMixin {
 		return visible && !CameraRig.get().inHeadOf(entity) && !AutoDirector.get().byTheLens(entity);
 	}
 
+	//? if >=26.3 {
 	/** Leaves out the hands of the body, water, fire and block overlays, and the nausea and portal swirl. */
 	@Inject(method = "extractPlayerState", at = @At("HEAD"), cancellable = true)
 	private void ghostcam$noBodyView(Camera camera, DeltaTracker deltaTracker, float worldPartialTicks, PlayerRenderState state, CallbackInfo ci) {
@@ -48,4 +52,20 @@ abstract class LevelExtractorMixin {
 			ci.cancel();
 		}
 	}
+	//?}
+	//? if <26.2 {
+	/*/^* Inside a solid block Minecraft hides all terrain, except for a spectator. ^/
+	@ModifyExpressionValue(method = {"update", "renderLevel"}, at = @At(value = "INVOKE", target = "Lnet/minecraft/client/player/LocalPlayer;isSpectator()Z"))
+	private boolean ghostcam$seeFromInsideBlocks(boolean spectator) {
+		return spectator || CameraRig.get().active();
+	}
+	*///?}
+
+	//? if <26 {
+	/*/^* Blindness and darkness also take the sky. The camera's own entity has no effects. ^/
+	@com.llamalad7.mixinextras.injector.ModifyReturnValue(method = "doesMobEffectBlockSky", at = @At("RETURN"))
+	private boolean ghostcam$skyOfTheTarget(boolean blocked) {
+		return CameraRig.get().sight().map(e -> e.hasEffect(MobEffects.BLINDNESS) || e.hasEffect(MobEffects.DARKNESS)).orElse(blocked);
+	}
+	*///?}
 }

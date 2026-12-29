@@ -768,7 +768,8 @@ public final class AutoDirector {
 			}
 		}
 		Pos here = pos(eyes);
-		var room = room(target);
+		// Not outside its windows.
+		var room = room(target, SightLine::inside);
 		// From the corner itself, small things count too.
 		Pos best = Vantage.corner(here, heading.yaw(1), ahead, (from, to) -> from.equals(here) || clearOfThings(vec(from), vec(to), target) ? room.clear(from, to) : 0);
 		corner = best == null ? null : new Camera("corner", "corner", best, 0, 0, CORNER_FOV, CameraKind.LOOK_AT_TARGET);
@@ -792,11 +793,19 @@ public final class AutoDirector {
 
 	/** What walls and the edge of the zone leave of a way. */
 	private static Reveal.Room room(Entity target) {
+		return room(target, SightLine::new);
+	}
+
+	private static Reveal.Room room(Entity target, Look look) {
 		return (from, to) -> {
-			var hit = target.level().clip(new SightLine(vec(from), vec(to), target));
+			var hit = target.level().clip(look.line(vec(from), vec(to), target));
 			double free = hit.getType() == HitResult.Type.MISS ? vec(from).distanceTo(vec(to)) : hit.getLocation().distanceTo(vec(from));
 			return Math.min(free, GhostView.get().reach(from, to));
 		};
+	}
+
+	private interface Look {
+		SightLine line(Vec3 from, Vec3 to, Entity target);
 	}
 
 	/** The camera of a chase goes under what hangs in its way, such as lanterns, instead of through it. The next chase knows of it when it begins. */
@@ -1306,6 +1315,11 @@ public final class AutoDirector {
 		};
 	}
 
+	/** Whether no window is between the camera and the target. */
+	private static boolean sameRoom(Pos camera, Entity target) {
+		return target.level().clip(SightLine.inside(target.getEyePosition(), vec(camera), target)).getType() == HitResult.Type.MISS;
+	}
+
 	/** Finds a place for a camera that stands still. */
 	private boolean stands(Shot shot, Entity target) {
 		Pos eyes = pos(target.getEyePosition());
@@ -1315,7 +1329,7 @@ public final class AutoDirector {
 			case HAND -> used == null ? null : Places.hand(eyes, pos(used), shot.yawOffset(), room(target));
 			default -> null;
 		};
-		if (at == null || covered(at, target)) {
+		if (at == null || covered(at, target) || !sameRoom(at, target)) {
 			return false;
 		}
 		track = new Reveal.Track(at, at);
@@ -1576,7 +1590,7 @@ public final class AutoDirector {
 	private boolean reveals(Shot shot, Entity target) {
 		Pos eyes = pos(target.getEyePosition());
 		track = Reveal.find(eyes, heading.yaw(1), shot.yawOffset(), room(target));
-		return track != null && !covered(track.to(), target) && sees(track.to(), target, CAMERA_NEAR) && seesAhead(track.to(), target) && whole(track.to(), target) && freeLens(track.to(), pos(target.getEyePosition()), target)
+		return track != null && !covered(track.to(), target) && sameRoom(track.to(), target) && sees(track.to(), target, CAMERA_NEAR) && seesAhead(track.to(), target) && whole(track.to(), target) && freeLens(track.to(), pos(target.getEyePosition()), target)
 				&& clear(vec(track.to()), target.getEyePosition().subtract(0, BODY, 0), target);
 	}
 

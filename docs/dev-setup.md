@@ -4,47 +4,65 @@ Everything runs locally with one Minecraft account. Dev runs are offline-mode, s
 
 ## Requirements
 
-- JDK 25 or newer (Gradle compiles for Java 25).
-- Nothing else: `gradlew` downloads Gradle, Minecraft 26.3, Fabric and the test mods.
+- JDK 25 or newer.
+- Nothing else: `gradlew` downloads Gradle, Minecraft, Fabric and the test mods.
 
 ## Commands (Windows: use `.\gradlew.bat`)
 
 | Command | What it does |
 |---|---|
-| `./gradlew test` | Unit tests for the core logic. |
-| `./gradlew build` | Builds the mod jar into `build/libs/`. |
-| `./gradlew runGameTest` | Server game tests, without a window. |
-| `./gradlew runClientGameTest` | Client game tests. Opens a real game window for several minutes; don't click in it. |
-| `./gradlew runServer` | Local test server in `run/`. |
-| `./gradlew runClient` | Game window logged in as **Tango**. |
-| `./gradlew runClientRunner` | Second game window as **Runner1** (own folder `run/runner`). |
-| `./gradlew runClient -Pwith_sodium` | Same, with Sodium added (for the Sodium checks). |
+| `./gradlew :26.3:test` | Unit tests for the core logic. |
+| `./gradlew :26.3:build` | Builds the mod jar into `versions/26.3/build/libs/`. |
+| `./gradlew build` | Builds a jar for every version of Minecraft. |
+| `./gradlew :26.3:runGameTest` | Server game tests, without a window. |
+| `./gradlew :26.3:runClientGameTest` | Client game tests. Opens a real game window for several minutes; don't click in it. |
+| `./gradlew :26.3:runServer` | Local test server in `run/`. |
+| `./gradlew :26.3:runClient` | Game window logged in as **Viewer**. |
+| `./gradlew :26.3:runClientRunner` | Second game window as **Runner1** (own folder `run/runner`). |
+| `./gradlew :26.3:runClient -Pwith_sodium` | Same, with Sodium added (for the Sodium checks). |
 
-## The local server mirrors Hermitcraft
+Always name a version for the commands that start a game. Without one, Gradle starts it for all of them.
 
-The dev runtime loads the server-relevant mods from Hermitcraft Season 11 (versions pinned in `gradle.properties`):
+## Versions of Minecraft
+
+One set of sources makes all jars, with [Stonecutter](https://stonecutter.kikugie.dev). The versions are the folders in `versions`, each with its own dependencies.
+
+- The code in `src` is for 26.3, the version named in `stonecutter.gradle`.
+- A class or method that only has another name elsewhere is listed at the top of `build.gradle`.
+- All other differences are in the code, behind comments such as `//? if >=26.4 {`. The part for other versions is commented out.
+- Mixins with `Before263` or `Before261` in their name are only in the jars for versions before that.
+
+To add a version, add it to `settings.gradle`, make its folder and run its `build`, `runGameTest` and `runClientGameTest`.
+
+The versions share the worlds in `run`. A world opened in a newer version can't go back, so use a copy to try an older one.
+
+## Mods on the local server
+
+The dev runtime loads mods that are common on servers (versions pinned in `versions/<minecraft>/gradle.properties`):
 
 - **Carpet**: `/player <name> spawn` makes fake players to act as runners (see below).
 - **Lithium**: performance mod that touches chunk and entity code; Ghost Camera must work alongside it.
 - **Simple Voice Chat** and **Audio Player**: voice chat, and custom audio on discs, note-block heads and goat horns.
 
+Two are missing: Carpet on 26.4.1, where it stops the tests from taking items out of menus, and Audio Player on 1.21.11, which does not find Simple Voice Chat in a dev game.
+
 Don't add Freecam: it hooks the same camera code, so the game refuses to start with both.
 
 ## First-time server setup
 
-1. Run `./gradlew runServer` once. It stops and asks you to accept the Minecraft EULA.
+1. Run `./gradlew :26.3:runServer` once. It stops and asks you to accept the Minecraft EULA.
 2. If you agree, set `eula=true` in `run/eula.txt`.
-3. In `run/server.properties` set `online-mode=false`, so the dev clients can join. Leave `view-distance` at its default (10); Hermitcraft's real value isn't known.
+3. In `run/server.properties` set `online-mode=false`, so the dev clients can join. Leave `view-distance` at its default (10).
 4. New servers let in only listed players. Put the two dev names in `run/whitelist.json`, with the IDs an offline server gives them:
    ```json
    [
-     {"uuid": "cecc75bb-0ef1-37d1-a2d8-238cf1b9666d", "name": "Tango"},
+     {"uuid": "1e286f74-5685-31d9-b011-f92f05bdb1aa", "name": "Viewer"},
      {"uuid": "aa5e41a8-65b1-39ed-8f3a-c07ffeb03083", "name": "Runner1"}
    ]
    ```
    Don't use `whitelist add` for them: it stores the ID of the real account with that name.
 5. Start the server again, then both clients. They don't join by themselves. In each client: Multiplayer → Direct Connection → `localhost`.
-6. Once Tango has joined, type `op Tango` in the server console. Before that, it would also store the wrong ID.
+6. Once Viewer has joined, type `op Viewer` in the server console. Before that, it would also store the wrong ID.
 
 ## Fake runners (Carpet)
 
@@ -78,7 +96,7 @@ The keys and settings are in the [README](../README.md). The camera asks the ser
 
 ### Set up
 
-1. Join as Tango, with op (Carpet's `/player` and `/tp` need it). Pick a flat spot and note its position `X Y Z`.
+1. Join as Viewer, with op (Carpet's `/player` and `/tp` need it). Pick a flat spot and note its position `X Y Z`.
 2. Put a zone around it, about 100 blocks wide. Its corners are `X-50 Y-20 Z-50` and `X+50 Y+40 Z+50`: `/ghostcam zone create test <corner> <corner>`.
 3. Keep the spot loaded with a fake runner about 40 blocks from it: `/player Bot1 spawn at <x y z>`. **This matters:** ghost view never loads chunks, so without anyone there you see nothing.
 4. Go 500 or more blocks away and stand on solid ground, somewhere safe.
@@ -108,13 +126,13 @@ Do all of these once, then restart the client with `-Pwith_sodium` and do them a
 | Check | Do | Expect | A wrong result means |
 |---|---|---|---|
 | Boat and horse | Sit in a boat on water and turn the camera on. Fly around, hold W and turn it off. Repeat on a tamed, saddled horse | Boat and horse stay where they are, with you on them | They move: the camera's keys reach the vehicle |
-| Second client | `./gradlew runClientRunner`, and let Runner1 watch Tango's body while Tango flies, follows and changes zone. Then Tango follows Runner1, who sneaks, eats and fights | The body stands still and looks the same way. Runner1's hands do what Runner1 does | The body turns or slides: input or the camera's place leaks to the server |
+| Second client | `./gradlew :26.3:runClientRunner`, and let Runner1 watch Viewer's body while Viewer flies, follows and changes zone. Then Viewer follows Runner1, who sneaks, eats and fights | The body stands still and looks the same way. Runner1's hands do what Runner1 does | The body turns or slides: input or the camera's place leaks to the server |
 | Server without the add-on | Run a plain 26.3 server without this mod (own folder, port 25566, `online-mode=false`) and join `localhost:25566` | The camera flies, follows and saves shots near the body. No zones in the list, no errors, no kick | A kick or a network error in the log: something is sent that the server does not know |
-| View Distance Fix | Put its jar for 26.3 in `run/mods` and repeat E1 and E3 | Same as without | It changes the same chunk code: note which of the two loses chunks |
-| Flashback recording | Put its jar for 26.3 in `run/mods`. Record while you view the far zone, cut between saved cameras and follow a player. Open the replay | The zone's chunks and entities are all there, no jumps or errors at the cuts, the body in its place | Note the result only; whether to fix it is a separate decision |
+| View Distance Fix | Put its jar in `run/mods` and repeat E1 and E3 | Same as without | It changes the same chunk code: note which of the two loses chunks |
+| Flashback recording | Put its jar in `run/mods`. Record while you view the far zone, cut between saved cameras and follow a player. Open the replay | The zone's chunks and entities are all there, no jumps or errors at the cuts, the body in its place | Note the result only; whether to fix it is a separate decision |
 | Camera inside a replay | Press F6 while the replay plays, and fly | Unknown: both mods change the camera | Note the result, as above |
 
-Take jars out of `run/mods` afterwards: the dev server and Tango's client share that folder.
+Take jars out of `run/mods` afterwards: the dev server and Viewer's client share that folder.
 
 ## Known limits
 
@@ -136,4 +154,4 @@ Use Audio Player: upload a sound file and apply it to a music disc or note-block
 
 ## Test map
 
-Target map: the public **Decked Out 2** world from Hermitcraft's Season 9 world download. Download it yourself from the official Hermitcraft site, then copy the world folder to `run/world` (back up first). The server upgrades it to 26.3 on first start.
+Any map works. To use one you have, copy its world folder to `run/world` (back up first). The server upgrades an older world to 26.3 on first start.

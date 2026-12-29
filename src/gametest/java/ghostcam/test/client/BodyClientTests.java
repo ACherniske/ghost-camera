@@ -205,6 +205,14 @@ public class BodyClientTests implements FabricClientGameTest {
 		});
 	}
 
+	/** Tells the server what the body does now. */
+	private static void send(Minecraft mc) {
+		//? if >=26.3 {
+		mc.player.sendChanges();
+		//?} else
+		//((ghostcam.test.client.mixin.BodyBefore263Access) mc.player).ghostcam$send();
+	}
+
 	private void farBodyDoesNotFall() {
 		viewWithCamera();
 		checkSame(body(), start, "body");
@@ -212,6 +220,7 @@ public class BodyClientTests implements FabricClientGameTest {
 		context.runOnClient(mc -> {
 			for (int i = 0; i < 2300; i++) {
 				mc.level.tickEntities();
+				//? if >=26.3
 				mc.player.sendChanges();
 			}
 		});
@@ -410,7 +419,7 @@ public class BodyClientTests implements FabricClientGameTest {
 		context.runOnClient(mc -> {
 			PacketProbe.clear();
 			mc.player.setSprinting(true);
-			mc.player.sendChanges();
+			send(mc);
 			CameraRig.get().turnOn();
 		});
 		context.waitTicks(5);
@@ -432,7 +441,7 @@ public class BodyClientTests implements FabricClientGameTest {
 			context.waitTicks(10);
 			context.runOnClient(mc -> {
 				mc.player.setSprinting(true);
-				mc.player.sendChanges();
+				send(mc);
 			});
 			if (ticks > 0) {
 				context.waitTicks(ticks);

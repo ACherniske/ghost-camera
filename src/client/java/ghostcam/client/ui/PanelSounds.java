@@ -3,9 +3,6 @@ package ghostcam.client.ui;
 import ghostcam.net.TargetInfoPayload.OpenContainer;
 import java.util.List;
 import java.util.Optional;
-import net.minecraft.client.Minecraft;
-import net.minecraft.client.resources.sounds.SimpleSoundInstance;
-import net.minecraft.sounds.SoundEvent;
 import net.minecraft.sounds.SoundEvents;
 import net.minecraft.world.item.ItemStack;
 
@@ -18,17 +15,17 @@ final class PanelSounds {
 		if (!before.kind().equals(now.kind()) || !before.title().equals(now.title())) {
 			return;
 		}
-		of(before, now).ifPresent(sound -> Minecraft.getInstance().getSoundManager().play(SimpleSoundInstance.forUI(sound, 1)));
+		of(before, now).ifPresent(Runnable::run);
 	}
 
-	private static Optional<SoundEvent> of(OpenContainer before, OpenContainer now) {
+	private static Optional<Runnable> of(OpenContainer before, OpenContainer now) {
 		return Optional.ofNullable(switch (now.kind().map(Object::toString).orElse("")) {
-			case "minecraft:stonecutter" -> chosen(before, now, 1) ? SoundEvents.UI_STONECUTTER_SELECT_RECIPE : null;
-			case "minecraft:loom" -> chosen(before, now, 3) ? SoundEvents.UI_LOOM_SELECT_PATTERN : null;
-			case "minecraft:merchant" -> number(now) >= 0 && number(now) != number(before) ? SoundEvents.UI_BUTTON_CLICK.value() : null;
-			case "minecraft:crafter_3x3" -> number(now) != number(before) ? SoundEvents.UI_BUTTON_CLICK.value() : null;
+			case "minecraft:stonecutter" -> chosen(before, now, 1) ? () -> UiSound.play(SoundEvents.UI_STONECUTTER_SELECT_RECIPE) : null;
+			case "minecraft:loom" -> chosen(before, now, 3) ? () -> UiSound.play(SoundEvents.UI_LOOM_SELECT_PATTERN) : null;
+			case "minecraft:merchant" -> number(now) >= 0 && number(now) != number(before) ? () -> UiSound.play(SoundEvents.UI_BUTTON_CLICK) : null;
+			case "minecraft:crafter_3x3" -> number(now) != number(before) ? () -> UiSound.play(SoundEvents.UI_BUTTON_CLICK) : null;
 			// That of a lectern is heard by all.
-			case "ghostcam:book" -> number(now) != number(before) ? SoundEvents.BOOK_PAGE_TURN : null;
+			case "ghostcam:book" -> number(now) != number(before) ? () -> UiSound.play(SoundEvents.BOOK_PAGE_TURN) : null;
 			default -> null;
 		});
 	}

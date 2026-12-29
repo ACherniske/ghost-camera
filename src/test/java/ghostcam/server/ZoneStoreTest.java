@@ -70,6 +70,7 @@ class ZoneStoreTest {
 		store.registry().put(z2);
 
 		assertEquals(List.of(z1, z2), decode(encode(store)).registry().all());
+		//? if >=26
 		assertEquals("ghostcam:zones", ZoneStore.TYPE.id().toString());
 	}
 

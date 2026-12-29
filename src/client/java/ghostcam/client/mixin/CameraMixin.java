@@ -4,7 +4,6 @@ import com.llamalad7.mixinextras.injector.ModifyExpressionValue;
 import com.llamalad7.mixinextras.sugar.Local;
 import ghostcam.client.camera.CameraRig;
 import net.minecraft.client.Camera;
-import net.minecraft.client.DeltaTracker;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.state.level.CameraRenderState;
 import net.minecraft.world.effect.MobEffects;
@@ -27,20 +26,33 @@ abstract class CameraMixin {
 	@Shadow
 	protected abstract void setPosition(double x, double y, double z);
 
+	//? if >=26 {
 	@Inject(method = "update", at = @At("HEAD"))
-	private void ghostcam$frame(DeltaTracker deltaTracker, CallbackInfo ci) {
-		CameraRig.get().frame(deltaTracker);
+	//?} else
+	//@Inject(method = "setup", at = @At("HEAD"))
+	private void ghostcam$frame(CallbackInfo ci) {
+		CameraRig.get().frame(Minecraft.getInstance().getDeltaTracker());
 	}
 
 	/** Minecraft eases towards the camera entity's eye height. Kept at the body's, so the view does not rise from the feet afterwards. */
 	@ModifyExpressionValue(method = "tick", at = @At(value = "INVOKE", target = "Lnet/minecraft/world/entity/Entity;getEyeHeight()F"))
 	private float ghostcam$keepBodyEyeHeight(float eyeHeight) {
+		//? if <26 {
+		/*// Given to another, the camera still has the one before until the next frame.
+		var next = Minecraft.getInstance().getCameraEntity();
+		if (!CameraRig.get().active() && next != null) {
+			return next.getEyeHeight();
+		}
+		*///?}
 		var body = Minecraft.getInstance().player;
 		return CameraRig.get().active() && body != null ? body.getEyeHeight() : eyeHeight;
 	}
 
+	//? if >=26 {
 	@Inject(method = "alignWithEntity", at = @At("TAIL"))
-	private void ghostcam$placeAtRig(float partialTicks, CallbackInfo ci) {
+	//?} else
+	//@Inject(method = "setup", at = @At("TAIL"))
+	private void ghostcam$placeAtRig(CallbackInfo ci) {
 		CameraRig rig = CameraRig.get();
 		if (rig.active()) {
 			var pose = rig.picture();
@@ -50,6 +62,7 @@ abstract class CameraMixin {
 		}
 	}
 
+	//? if >=26 {
 	/** Water still narrows it, as it does the player's own. */
 	@ModifyArg(method = "calculateFov", at = @At(value = "INVOKE", target = "Lnet/minecraft/client/Camera;modifyFovBasedOnDeathOrFluid(FF)F"), index = 1)
 	private float ghostcam$fovOfTheShot(float fov) {
@@ -62,10 +75,13 @@ abstract class CameraMixin {
 	private void ghostcam$skyOfTheTarget(CallbackInfo ci, @Local(argsOnly = true) CameraRenderState state) {
 		CameraRig.get().sight().ifPresent(e -> state.entityRenderState.doesMobEffectBlockSky = e.hasEffect(MobEffects.BLINDNESS) || e.hasEffect(MobEffects.DARKNESS));
 	}
+	//?}
 
+	//? if >=26.2 {
 	/** Inside a solid block Minecraft hides all terrain, except for a spectator. */
 	@ModifyExpressionValue(method = "extractRenderState", at = @At(value = "INVOKE", target = "Lnet/minecraft/client/player/LocalPlayer;isSpectator()Z"))
 	private boolean ghostcam$seeFromInsideBlocks(boolean spectator) {
 		return spectator || CameraRig.get().active();
 	}
+	//?}
 }

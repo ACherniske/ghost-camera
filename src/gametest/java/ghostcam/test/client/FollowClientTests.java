@@ -35,6 +35,7 @@ import net.minecraft.client.CameraType;
 import net.minecraft.client.KeyMapping;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.components.ObjectSelectionList;
+//? if >=26.3
 import net.minecraft.client.renderer.state.level.PlayerRenderState;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.SectionPos;
@@ -601,10 +602,15 @@ public class FollowClientTests implements FabricClientGameTest {
 	/** Whether the picture has each: sky hidden, night vision, and fog no further than 20 blocks. */
 	private String sightEffects() {
 		return context.computeOnClient(mc -> {
+			//? if >=26 {
 			var state = mc.gameRenderer.gameRenderState();
 			var camera = state.levelRenderState.cameraRenderState;
 			return "sky hidden " + camera.entityRenderState.doesMobEffectBlockSky + ", night vision " + (state.lightmapRenderState.nightVisionEffectIntensity > 0)
 					+ ", fog " + (camera.fogData.environmentalEnd <= 20);
+			//?} else {
+			/*boolean hidden = ((ghostcam.test.client.mixin.LevelBefore261Access) mc.levelRenderer).ghostcam$skyHidden(mc.gameRenderer.getMainCamera());
+			return "sky hidden " + hidden + ", night vision " + (FrameProbe.light.get(3) > 0) + ", fog " + (FrameProbe.fogEnd <= 20);
+			*///?}
 		});
 	}
 
@@ -1015,6 +1021,7 @@ public class FollowClientTests implements FabricClientGameTest {
 		context.waitTicks(30);
 		context.runOnClient(mc -> CameraRig.get().unfollow());
 		hold("alice", Items.STICK, Items.AIR);
+		//? if >=26.3 {
 		var again = new PlayerRenderState();
 		context.runOnClient(mc -> {
 			CameraRig.get().follow(entity(mc, "alice").orElseThrow());
@@ -1022,6 +1029,13 @@ public class FollowClientTests implements FabricClientGameTest {
 		});
 		var hands = again.firstPersonHandsAndItems;
 		check(hands.mainHandItem.is(Items.STICK) && hands.mainHandHeight == 1, "the stick at once, was " + hands.mainHandItem);
+		//?} else {
+		/*context.runOnClient(mc -> {
+			CameraRig.get().follow(entity(mc, "alice").orElseThrow());
+			var hand = CameraRig.get().hands().drawn(CameraRig.get().handsOf(), InteractionHand.MAIN_HAND, 1);
+			check(hand.item().is(Items.STICK) && hand.lowered() == 0, "the stick at once, was " + hand);
+		});
+		*///?}
 	}
 
 	/** A screen lets go of every key, and Minecraft presses those still held again when it closes. */
@@ -1191,6 +1205,7 @@ public class FollowClientTests implements FabricClientGameTest {
 		follow("alice");
 		mode(FollowMode.FIRST_PERSON);
 		context.waitTicks(30);
+		//? if >=26.3 {
 		var next = new PlayerRenderState();
 		// A frame can come before the next tick.
 		context.runOnClient(mc -> {
@@ -1199,6 +1214,13 @@ public class FollowClientTests implements FabricClientGameTest {
 		});
 		var hands = next.firstPersonHandsAndItems;
 		check(hands.mainHandItem.is(Items.STICK) && hands.mainHandHeight == 1, "his at once, was " + hands.mainHandItem);
+		//?} else {
+		/*context.runOnClient(mc -> {
+			CameraRig.get().follow(entity(mc, "bob").orElseThrow());
+			var hand = CameraRig.get().hands().drawn(CameraRig.get().handsOf(), InteractionHand.MAIN_HAND, 1);
+			check(hand.item().is(Items.STICK) && hand.lowered() == 0, "his at once, was " + hand);
+		});
+		*///?}
 	}
 
 	private void noHandsWithoutAPlayerTarget() {

@@ -16,6 +16,7 @@ import ghostcam.core.zone.Zone;
 import ghostcam.core.zone.ZoneEdits;
 import ghostcam.net.CameraUpdatePayload;
 import ghostcam.server.GhostSessions;
+import ghostcam.server.Ops;
 import ghostcam.server.ZoneBroadcast;
 import ghostcam.server.ZoneStore;
 import java.util.List;
@@ -48,7 +49,7 @@ public final class GhostCamCommands {
 						.then(literal("off").executes(c -> viewOff(c.getSource())))
 						.then(argument("pos", Vec3Argument.vec3()).executes(c -> view(c.getSource(), Vec3Argument.getVec3(c, "pos")))))
 				.then(literal("reload")
-						.requires(Commands.hasPermission(Commands.LEVEL_GAMEMASTERS))
+						.requires(Commands.hasPermission(Ops.GAMEMASTER))
 						.executes(c -> reload(c.getSource())))));
 	}
 
@@ -91,7 +92,7 @@ public final class GhostCamCommands {
 	private static int removeZone(CommandContext<CommandSourceStack> c) throws CommandSyntaxException {
 		CommandSourceStack source = c.getSource();
 		var registry = zones(c).registry();
-		var result = Commands.LEVEL_GAMEMASTERS.check(source.permissions())
+		var result = Ops.GAMEMASTER.check(source.permissions())
 				? ZoneEdits.removeAny(registry, id(c))
 				: ZoneEdits.remove(registry, source.getPlayerOrException().getUUID(), id(c));
 		return switch (result) {

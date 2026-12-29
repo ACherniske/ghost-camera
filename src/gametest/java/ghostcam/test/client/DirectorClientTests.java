@@ -160,6 +160,7 @@ public class DirectorClientTests implements FabricClientGameTest {
 			kit.test("bookOnALecternHidesNobody", this::bookOnALecternHidesNobody, this::reset);
 			kit.test("noShotFromTheTopUnderAHighCeiling", this::noShotFromTheTopUnderAHighCeiling, this::reset);
 			kit.test("wanderingMobIsNoHunter", this::wanderingMobIsNoHunter, this::reset);
+			kit.test("noRevealThroughAWindow", this::noRevealThroughAWindow, this::reset);
 			kit.test("revealIsLeftIfOnlyHerEyesShow", this::revealIsLeftIfOnlyHerEyesShow, this::reset);
 			kit.test("chaseGoesOnThoughSheIsHalfHidden", this::chaseGoesOnThoughSheIsHalfHidden, this::reset);
 			kit.test("wholeBodyIsInSight", this::wholeBodyIsInSight, this::reset);
@@ -175,6 +176,7 @@ public class DirectorClientTests implements FabricClientGameTest {
 			kit.test("chaseDoesNotLookUpAtAClimberForLong", this::chaseDoesNotLookUpAtAClimberForLong, this::reset);
 			kit.test("jumpsDoNotRockTheCamera", this::jumpsDoNotRockTheCamera, this::reset);
 			kit.test("bigRoomIsWatchedFromItsCorner", this::bigRoomIsWatchedFromItsCorner, this::reset);
+			kit.test("roomIsNotWatchedThroughItsWindow", this::roomIsNotWatchedThroughItsWindow, this::reset);
 			kit.test("findIsShown", this::findIsShown, this::reset);
 			kit.test("aDeathIsLeftSlowly", this::aDeathIsLeftSlowly, this::motionBack);
 			kit.test("noRevealOfSomebodyWhoOnlySlowsDown", this::noRevealOfSomebodyWhoOnlySlowsDown, this::reset);
@@ -806,7 +808,10 @@ public class DirectorClientTests implements FabricClientGameTest {
 	}
 
 	private boolean applied(String look) {
+		//? if >=26.3 {
 		return context.computeOnClient(mc -> mc.gameRenderer.getAppliedPostEffects().contains(Identifier.fromNamespaceAndPath("ghostcam", look)));
+		//?} else
+		//return context.computeOnClient(mc -> Identifier.fromNamespaceAndPath("ghostcam", look).equals(FrameProbe.look));
 	}
 
 	private void looksChangeThePicture() {
@@ -1166,6 +1171,35 @@ public class DirectorClientTests implements FabricClientGameTest {
 					seen[0] = true;
 					check(visible("alice") && offCentre("alice") < 6, "sees her, from " + camera());
 					check(camera().pos().y() > start.y + 2.2, "from above, was " + camera());
+				}
+			});
+			check(seen[0], "a camera in the room, was " + shot());
+		} finally {
+			command("fill " + all + " air");
+			command("fill %d %d %d %d %d %d grass_block".formatted(x - 12, y - 1, z + 4, x + 12, y - 1, z + 40));
+		}
+	}
+
+	private void roomIsNotWatchedThroughItsWindow() {
+		motion(0);
+		int x = (int) Math.floor(start.x);
+		int y = (int) start.y;
+		int z = (int) start.z;
+		String all = "%d %d %d %d %d %d".formatted(x - 12, y, z + 4, x + 12, y + 8, z + 40);
+		command("fill " + all + " stone hollow");
+		command("fill %d %d %d %d %d %d stone".formatted(x - 11, y, z + 5, x + 11, y + 7, z + 15));
+		command("fill %d %d %d %d %d %d air".formatted(x - 1, y, z + 5, x + 1, y + 2, z + 15));
+		command("fill %d %d %d %d %d %d stone".formatted(x - 11, y, z + 25, x + 11, y + 7, z + 25));
+		command("fill %d %d %d %d %d %d glass".formatted(x - 10, y + 3, z + 25, x + 10, y + 7, z + 25));
+		try {
+			join("alice", start.add(0, 0, 7));
+			film("alice");
+			walk(new Vec3(0, 0, 7), new Vec3(0, 0, 14), 0.1, () -> { });
+			boolean[] seen = {false};
+			walk(new Vec3(0, 0, 14), new Vec3(0, 0, 23), 0.08, () -> {
+				if (kind() == Shot.Kind.CAMERA) {
+					seen[0] = true;
+					check(camera().pos().z() < z + 25, "on her side of the glass, was " + camera());
 				}
 			});
 			check(seen[0], "a camera in the room, was " + shot());
@@ -1725,6 +1759,21 @@ public class DirectorClientTests implements FabricClientGameTest {
 			context.takeScreenshot("director-reveal-seen");
 		} finally {
 			command("fill ~ ~ ~12 ~ ~3 ~12 air");
+		}
+	}
+
+	private void noRevealThroughAWindow() {
+		join("alice", start.add(0, 0, 8));
+		film("alice");
+		context.waitTicks(45);
+		command("fill ~ ~ ~12 ~ ~3 ~12 stone");
+		command("fill ~-14 ~ ~10 ~14 ~8 ~10 glass");
+		try {
+			waitUntil(mc -> !mc.level.getBlockState(BlockPos.containing(start.add(0, 1, 10))).isAir(), "the window is there");
+			check(!picksOn(Shot.Kind.REVEAL, 200), "a reveal through the glass, from " + camera());
+		} finally {
+			command("fill ~ ~ ~12 ~ ~3 ~12 air");
+			command("fill ~-14 ~ ~10 ~14 ~8 ~10 air");
 		}
 	}
 

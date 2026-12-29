@@ -10,7 +10,6 @@ import java.util.HashMap;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
-import net.minecraft.commands.Commands;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerPlayer;
 
@@ -48,7 +47,7 @@ public final class ZoneEditing {
 			return Optional.of("not online");
 		}
 		ZoneStore store = ZoneStore.get(server);
-		boolean admin = Commands.LEVEL_GAMEMASTERS.check(player.permissions());
+		boolean admin = Ops.GAMEMASTER.check(player.permissions());
 		return switch (ZoneEdits.apply(store.registry(), sessions.config(), player.getUUID(), admin, edit)) {
 			case ZoneEdits.Result.Rejected(String reason) -> Optional.of(reason);
 			case ZoneEdits.Result.Ok(Zone zone) -> {

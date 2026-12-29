@@ -52,6 +52,7 @@ abstract class MinecraftMixin {
 		}
 	}
 
+	//? if >=26 {
 	/** Else blocks near the camera are outlined as if they could be mined, and the own body can be hit. */
 	@ModifyExpressionValue(method = "pick", at = @At(value = "INVOKE", target = "Lnet/minecraft/client/player/LocalPlayer;raycastHitResult(FLnet/minecraft/world/entity/Entity;)Lnet/minecraft/world/phys/HitResult;"))
 	private HitResult ghostcam$targetNothing(HitResult hit) {
@@ -61,6 +62,7 @@ abstract class MinecraftMixin {
 		var at = hit.getLocation();
 		return BlockHitResult.miss(at, Direction.UP, BlockPos.containing(at));
 	}
+	//?}
 
 	/** Torches, fire and lava smoke and sound only near this spot. */
 	@WrapOperation(method = "tick", at = @At(value = "INVOKE", target = "Lnet/minecraft/client/multiplayer/ClientLevel;animateTick(III)V"))

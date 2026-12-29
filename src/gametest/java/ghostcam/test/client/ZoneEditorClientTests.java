@@ -7,6 +7,7 @@ import ghostcam.client.camera.CameraFile;
 import ghostcam.client.camera.CameraRig;
 import ghostcam.client.camera.SettingsFile;
 import ghostcam.client.director.AutoDirector;
+import ghostcam.client.ui.CameraHud;
 import ghostcam.client.ui.PickerScreen;
 import ghostcam.client.ui.ZoneScreen;
 import ghostcam.client.view.GhostView;
@@ -48,7 +49,6 @@ import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.components.ObjectSelectionList;
 import net.minecraft.client.gui.screens.ConfirmScreen;
 import net.minecraft.client.gui.screens.Screen;
-import net.minecraft.client.input.KeyEvent;
 import net.minecraft.core.BlockPos;
 import net.minecraft.world.entity.Entity;
 
@@ -99,7 +99,7 @@ public class ZoneEditorClientTests implements FabricClientGameTest {
 				AutoDirector.get().toggle();
 			}
 			CameraRig.get().turnOff();
-			SettingsFile.get().set(ClientSettings.DEFAULTS);
+			SettingsFile.get().set(ClientTestKit.EVERYTHING);
 			CameraFile.get().cameras().all().forEach(c -> CameraFile.get().cameras().remove(c.number()));
 			ZoneEditor.get().forget();
 		});
@@ -201,7 +201,7 @@ public class ZoneEditorClientTests implements FabricClientGameTest {
 
 	private void section(String name) {
 		context.runOnClient(mc -> mc.gui.screen().children().stream().filter(c -> c instanceof Button b && b.getMessage().getString().equals(name)).map(Button.class::cast).findFirst()
-				.orElseThrow(() -> new AssertionError("expected: a tab " + name)).onPress(new KeyEvent(InputConstants.KEY_RETURN, 0, 0)));
+				.orElseThrow(() -> new AssertionError("expected: a tab " + name)).onPress(Widgets.enter()));
 		context.waitTicks(2);
 	}
 
@@ -537,7 +537,14 @@ public class ZoneEditorClientTests implements FabricClientGameTest {
 		check(outlines() == 0, "too far away, were " + outlines());
 		markers(m -> m.withDistance(100));
 		settings(s -> s.with(Toggle.CAMERA_TEXTS, false));
-		check(outlines() == 0, "not in a clean view, were " + outlines());
+		check(outlines() == 1, "without the texts, were " + outlines());
+		context.runOnClient(mc -> CameraHud.get().toggleCleanView());
+		context.waitTicks(3);
+		try {
+			check(outlines() == 0, "not in a clean view, were " + outlines());
+		} finally {
+			context.runOnClient(mc -> CameraHud.get().toggleCleanView());
+		}
 	}
 
 	private void camerasStandInTheWorld() {

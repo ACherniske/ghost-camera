@@ -5,7 +5,8 @@
 	"name": "Ghost Camera",
 	"description": "Spectator and cinematic camera for minigames: follow players and mobs, preset cameras, zones, and full audio at a distance.",
 	"authors": ["ACherniske"],
-	"license": "All-Rights-Reserved",
+	"license": "MIT",
+	"icon": "assets/ghostcam/icon.png",
 	"environment": "*",
 	"entrypoints": {
 		"main": ["ghostcam.GhostCam"],
@@ -21,8 +22,8 @@
 	],
 	"depends": {
 		"fabricloader": ">=0.20.1",
-		"minecraft": "~26.3",
-		"java": ">=25",
+		"minecraft": "${minecraft_range}",
+		"java": ">=${java_version}",
 		"fabric-api": "*"
 	},
 	"breaks": {
