@@ -136,6 +136,9 @@ public final class AutoDirector {
 	private static final double KNOWN_SURPRISE = 1.6;
 	/** Degrees by which the target may turn off, and for how many seconds a camera that nobody placed must see it then too. */
 	private static final double[] TURNS = {40, -40, 80, -80};
+	/** Those for a camera that goes along, beside the target and far above it. */
+	private static final double[] TURNS_OFF = {0, 40, -40};
+	private static final double[] TURNS_ROUND = {0, 40, -40, 80, -80};
 	private static final double TURNED = 1.8;
 	/** How much room there must be round the lens, and how far before it. */
 	private static final double LENS = 0.4;
@@ -1382,7 +1385,7 @@ public final class AutoDirector {
 					Vec3 there = eyes.add(way).add(at.subtract(eyes).normalize().scale(Math.min(free, at.distanceTo(eyes))));
 					room = free >= (mob ? PRESSED : TOGETHER) && (!mob || shows(pos(there), pos(eyes.add(way)), target));
 				}
-				yield room;
+				yield room && (mob || roomIfItTurns(shot, target));
 			}
 			case TOP -> {
 				if (!freeAhead(target, KNOWN_ABOVE)) {
@@ -1431,18 +1434,20 @@ public final class AutoDirector {
 		}
 		Vec3 eyes = target.getEyePosition();
 		Vec3 at = vec(Framing.place(shot, pos(eyes), way(shot) == null ? target.getViewYRot(1) : way(shot).yaw(1)));
-		for (double turn : TURNS) {
-			Vec3 then = way.scale(KNOWN_BESIDE).yRot((float) Math.toRadians(turn));
-			if ((above || Math.abs(turn) < 45) && clear(eyes, eyes.add(then), target) && tooNear(shot, clearDistance(target, pos(eyes.add(then)), pos(at.add(then))))) {
-				return false;
-			}
-		}
-		return true;
+		return Places.keepsRoom(pos(eyes), pos(at), pos(way.scale(KNOWN_BESIDE)), above ? TURNS_ROUND : TURNS_OFF, tooNear(shot) + Follow.WALL_GAP, room(target));
 	}
 
 	/** Whether walls that leave so much room bring the camera of a shot so near that it is over. */
 	private static boolean tooNear(Shot shot, double room) {
-		return Framing.squeezed(room, Framing.distance(shot)) || shot.kind() != Shot.Kind.FACE && room < PRESSED;
+		return room < tooNear(shot);
+	}
+
+	private static double tooNear(Shot shot) {
+		return switch (shot.kind()) {
+			case FACE -> Framing.squeezed(shot);
+			case TOGETHER -> PRESSED;
+			default -> Math.max(Framing.squeezed(shot), PRESSED);
+		};
 	}
 
 	/** Whether a camera that does not move still sees the target in a while. One that nobody placed must be sure of it. */

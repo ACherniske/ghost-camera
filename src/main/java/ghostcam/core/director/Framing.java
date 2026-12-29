@@ -42,6 +42,11 @@ public final class Framing {
 		return clear < wanted * SQUEEZED;
 	}
 
+	/** With less room than this the shot is squeezed. */
+	public static double squeezed(Shot shot) {
+		return distance(shot) * SQUEEZED;
+	}
+
 	/** How much of the picture's height something takes up in the middle of it. */
 	public static double part(double height, double distance, double fov) {
 		return height / (2 * distance * Math.tan(Math.toRadians(fov) / 2));

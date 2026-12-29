@@ -1,6 +1,7 @@
 package ghostcam.core.director;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -68,6 +69,19 @@ class PlacesTest {
 		assertTrue(at == null || crossing.clear(at, new Pos(3.2, 1.6, 3.8)) >= Math.hypot(Math.hypot(at.x() - 3.2, at.y() - 1.6), at.z() - 3.8) - 0.05, "loses her round the corner, was " + at);
 		assertNotNull(at, "from the other side it would see her");
 		assertTrue(at.x() < 0, "was " + at);
+	}
+
+	/** A camera three blocks beside her, that goes along with her at three blocks a second. */
+	private static boolean room(Reveal.Room room) {
+		return Places.keepsRoom(EYES, new Pos(3, 1.6, 0), new Pos(0, 0, 5.4), new double[] {0, 40, -40}, 1.9, room);
+	}
+
+	@Test
+	void aPillarSoonBesideTheWayIsSeenBeforehand() {
+		assertTrue(room(room(p -> p.y() < 0)));
+		assertFalse(room(room(p -> p.x() > 1 && p.z() > 1.5 && p.z() < 2.5)), "a pillar that is behind her at the end");
+		assertFalse(room(room(p -> p.x() > 1 && p.z() > 4.5)), "a wall at the end");
+		assertTrue(room(room(p -> p.z() > 1 && p.z() < 1.5)), "through a wall she does not go");
 	}
 
 	@Test

@@ -18,6 +18,8 @@ public final class Places {
 	/** She may turn off by these degrees, and after so many seconds on that way she must still be seen. */
 	private static final double[] TURNS = {40, -40, 75, -75};
 	private static final double TURNED = 0.9;
+	/** At how many places on its way it is looked for walls. */
+	private static final int LOOKS = 6;
 
 	/** How far to each side a door is open at most, and the room behind it at least. */
 	private static final double DOOR = 1.65;
@@ -84,6 +86,31 @@ public final class Places {
 		return true;
 	}
 
+	/**
+	 * Whether walls leave a camera that goes along with the target this much room all the way.
+	 *
+	 * @param way where it is in the end if it goes straight on
+	 * @param turns the degrees by which it may turn off; where a wall is in its way it does not go
+	 */
+	public static boolean keepsRoom(Pos eyes, Pos at, Pos way, double[] turns, double least, Reveal.Room room) {
+		for (double turn : turns) {
+			double x = Math.cos(Math.toRadians(turn));
+			double z = Math.sin(Math.toRadians(turn));
+			for (int i = 1; i <= LOOKS; i++) {
+				double part = (double) i / LOOKS;
+				Pos off = new Pos((way.x() * x - way.z() * z) * part, way.y() * part, (way.x() * z + way.z() * x) * part);
+				Pos then = plus(eyes, off);
+				if (!free(eyes, then, room)) {
+					break;
+				}
+				if (room.clear(then, plus(at, off)) < least) {
+					return false;
+				}
+			}
+		}
+		return true;
+	}
+
 	/** In the room behind the door that the target comes to in a moment, or null; the parameters are those of {@link #flyBy}. */
 	public static @Nullable Pos doorway(Pos eyes, double yaw, double speed, double side, Reveal.Room room) {
 		for (double far = Math.ceil(speed * SOON / STEP) * STEP; far <= speed * WAITS; far += STEP) {
@@ -125,6 +152,10 @@ public final class Places {
 			}
 		}
 		return null;
+	}
+
+	private static Pos plus(Pos a, Pos b) {
+		return new Pos(a.x() + b.x(), a.y() + b.y(), a.z() + b.z());
 	}
 
 	private static boolean narrow(Pos at, double yaw, Reveal.Room room) {
