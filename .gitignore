@@ -1,41 +1,29 @@
-# gradle
-
+# Gradle
 .gradle/
 build/
 out/
-classes/
 
-# eclipse
-
-*.launch
-
-# idea
-
+# Editors
 .idea/
 *.iml
-*.ipr
-*.iws
-
-# vscode
-
-.settings/
 .vscode/
-bin/
+.settings/
 .classpath
 .project
+bin/
+*.launch
+.DS_Store
 
-# macos
-
-*.DS_Store
-
-# fabric
-
+# Local games and servers
 /run/
+/run-plain/
+logs/
 
-# java
-
+# Java
 hs_err_*.log
 replay_*.log
 *.hprof
 *.jfr
-logs/
+
+# Recordings
+*.mp4
