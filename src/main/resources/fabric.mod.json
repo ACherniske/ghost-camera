@@ -5,7 +5,8 @@
 	"name": "Ghost Camera",
 	"description": "Spectator and cinematic camera for minigames: follow players and mobs, preset cameras, zones, and full audio at a distance.",
 	"authors": ["ACherniske"],
-	"license": "All-Rights-Reserved",
+	"license": "MIT",
+	"icon": "assets/ghostcam/icon.png",
 	"environment": "*",
 	"entrypoints": {
 		"main": ["ghostcam.GhostCam"],
