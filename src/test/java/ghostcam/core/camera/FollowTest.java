@@ -1017,6 +1017,48 @@ class FollowTest {
 		assertTrue(most < 0.4, "jerks by " + most);
 	}
 
+	/** A cart goes down a track with a drop of two blocks after every few level ones: the picture does not nod at each of them. */
+	@Test
+	void chaseRidesOutShortDrops() {
+		Trail trail = chased();
+		double least = 90;
+		double most = -90;
+		for (int i = 1; i <= 300; i++) {
+			double way = 8 * i / 60.0;
+			Pos eyes = new Pos(100 + way, 70 - 2 * (Math.floor(way / 4) + Math.clamp((way % 4 - 2) / 2, 0, 1)), -46);
+			trail.add(eyes);
+			follow.setTrail(trail, 1, 9, 0);
+			pose = follow.frame(FollowMode.CHASE, pose, new Target(eyes, -90, 0), 1 / 60.0, OPEN);
+			assertTrue(offCentre(pose, eyes) < 24.5, "in the picture");
+			if (i > 90) {
+				least = Math.min(least, pose.pitch());
+				most = Math.max(most, pose.pitch());
+			}
+		}
+		assertTrue(most - least < 8, "nods by " + (most - least));
+	}
+
+	/** The end of a long slope: the picture comes up again softly, and then looks at her as before. */
+	@Test
+	void chaseLevelsOutSoftly() {
+		Trail trail = chased();
+		double fastest = 0;
+		double off = 0;
+		for (int i = 1; i <= 300; i++) {
+			double way = 8 * i / 60.0;
+			Pos eyes = new Pos(100 + way, 70 - Math.min(way, 16), -46);
+			trail.add(eyes);
+			follow.setTrail(trail, 1, 9, 0);
+			float before = pose.pitch();
+			pose = follow.frame(FollowMode.CHASE, pose, new Target(eyes, -90, 0), 1 / 60.0, OPEN);
+			fastest = Math.max(fastest, Math.abs(pose.pitch() - before) * 60);
+			off = Math.max(off, offCentre(pose, eyes));
+		}
+		assertTrue(off < 28, "in the picture, was " + off);
+		assertTrue(fastest < 120, "turns at " + fastest);
+		assertTrue(offCentre(pose, new Pos(140, 54, -46)) < 3, "was " + offCentre(pose, new Pos(140, 54, -46)));
+	}
+
 	/** She jumps, and the camera is this near. The steepest look up, and how much higher the camera went. */
 	private double[] jump(double near) {
 		double wall = EYES.z() - near - 0.3;
