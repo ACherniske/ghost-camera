@@ -768,7 +768,8 @@ public final class AutoDirector {
 			}
 		}
 		Pos here = pos(eyes);
-		var room = room(target);
+		// Not outside its windows.
+		var room = room(target, SightLine::inside);
 		// From the corner itself, small things count too.
 		Pos best = Vantage.corner(here, heading.yaw(1), ahead, (from, to) -> from.equals(here) || clearOfThings(vec(from), vec(to), target) ? room.clear(from, to) : 0);
 		corner = best == null ? null : new Camera("corner", "corner", best, 0, 0, CORNER_FOV, CameraKind.LOOK_AT_TARGET);
@@ -792,11 +793,19 @@ public final class AutoDirector {
 
 	/** What walls and the edge of the zone leave of a way. */
 	private static Reveal.Room room(Entity target) {
+		return room(target, SightLine::new);
+	}
+
+	private static Reveal.Room room(Entity target, Look look) {
 		return (from, to) -> {
-			var hit = target.level().clip(new SightLine(vec(from), vec(to), target));
+			var hit = target.level().clip(look.line(vec(from), vec(to), target));
 			double free = hit.getType() == HitResult.Type.MISS ? vec(from).distanceTo(vec(to)) : hit.getLocation().distanceTo(vec(from));
 			return Math.min(free, GhostView.get().reach(from, to));
 		};
+	}
+
+	private interface Look {
+		SightLine line(Vec3 from, Vec3 to, Entity target);
 	}
 
 	/** The camera of a chase goes under what hangs in its way, such as lanterns, instead of through it. The next chase knows of it when it begins. */
