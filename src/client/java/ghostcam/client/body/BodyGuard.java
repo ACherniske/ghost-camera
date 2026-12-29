@@ -4,6 +4,7 @@ import ghostcam.client.camera.CameraRig;
 import ghostcam.client.view.Replay;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.player.LocalPlayer;
+//? if >=26.3
 import net.minecraft.core.PositionAndRotation;
 import net.minecraft.core.SectionPos;
 import net.minecraft.world.entity.Entity;
@@ -72,11 +73,21 @@ public final class BodyGuard {
 
 	/** Minecraft glides a vehicle to where the server put it, but in the ticks a held one does not get. */
 	private static void finishTeleport(Entity root) {
+		//? if >=26.3 {
 		PositionAndRotation target = root.isInterpolating() ? root.getInterpolation().target() : null;
 		if (target != null) {
 			target = target.immutable();
 			root.getInterpolation().cancel();
 			root.snapTo(target.position(), target.yRot(), target.xRot());
+		//?} else {
+		/*var target = root.getInterpolation();
+		if (target != null && target.hasActiveInterpolation()) {
+			Vec3 at = target.position();
+			float yRot = target.yRot();
+			float xRot = target.xRot();
+			target.cancel();
+			root.snapTo(at, yRot, xRot);
+		*///?}
 			root.getSelfAndPassengers().forEach(entity -> entity.getPassengers().forEach(entity::positionRider));
 		}
 	}

@@ -19,6 +19,8 @@ abstract class ClientLevelMixin {
 	private void ghostcam$holdBody(Entity entity, CallbackInfo ci) {
 		var body = Minecraft.getInstance().player;
 		if (body != null && entity == body.getRootVehicle() && BodyGuard.held()) {
+			//? if <26.3
+			//((ghostcam.client.body.HeldBefore263) body).ghostcam$tickHeld();
 			ci.cancel();
 		}
 	}

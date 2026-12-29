@@ -186,7 +186,7 @@ public class PickerScreen extends Screen {
 	}
 
 	private void nameShown() {
-		shown.visible = tab == Tab.ZONES || tab == Tab.CAMERAS;
+		Shown.set(shown, tab == Tab.ZONES || tab == Tab.CAMERAS);
 		String now = tab == Tab.ZONES ? settings().markers().zones().name().toLowerCase(Locale.ROOT) : settings().on(Toggle.SHOW_CAMERAS) ? "on" : "off";
 		String key = "ghostcam.picker.shown." + tab.name().toLowerCase(Locale.ROOT);
 		shown.setMessage(Component.translatable(key + "." + now));
@@ -244,7 +244,7 @@ public class PickerScreen extends Screen {
 		int listY = tab == Tab.MOBS ? LIST_Y + FILTERS_HEIGHT : LIST_Y;
 		list.updateSizeAndPosition(width, height - listY - BOTTOM_MARGIN, listY);
 		filters.forEach((f, button) -> {
-			button.visible = tab == Tab.MOBS;
+			Shown.set(button, tab == Tab.MOBS);
 			button.active = f != Filter.STAYS || knowsStaying();
 		});
 		String wanted = search.getValue().toLowerCase(Locale.ROOT);
@@ -266,7 +266,7 @@ public class PickerScreen extends Screen {
 		list.setScrollAmount(0);
 
 		Component text = wanted.isEmpty() && (tab != Tab.MOBS || Arrays.stream(Filter.values()).noneMatch(PickerScreen::wants)) ? tab.none : NO_MATCH;
-		message.visible = rows.isEmpty();
+		Shown.set(message, rows.isEmpty());
 		message.setMessage(text);
 		message.setWidth(font.width(text));
 		message.setPosition((width - font.width(text)) / 2, listY + ActionList.ROW_HEIGHT);

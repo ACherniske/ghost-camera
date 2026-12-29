@@ -49,7 +49,6 @@ import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.components.ObjectSelectionList;
 import net.minecraft.client.gui.screens.ConfirmScreen;
 import net.minecraft.client.gui.screens.Screen;
-import net.minecraft.client.input.KeyEvent;
 import net.minecraft.core.BlockPos;
 import net.minecraft.world.entity.Entity;
 
@@ -202,7 +201,7 @@ public class ZoneEditorClientTests implements FabricClientGameTest {
 
 	private void section(String name) {
 		context.runOnClient(mc -> mc.gui.screen().children().stream().filter(c -> c instanceof Button b && b.getMessage().getString().equals(name)).map(Button.class::cast).findFirst()
-				.orElseThrow(() -> new AssertionError("expected: a tab " + name)).onPress(new KeyEvent(InputConstants.KEY_RETURN, 0, 0)));
+				.orElseThrow(() -> new AssertionError("expected: a tab " + name)).onPress(Widgets.enter()));
 		context.waitTicks(2);
 	}
 

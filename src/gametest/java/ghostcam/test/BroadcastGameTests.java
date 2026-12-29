@@ -2,7 +2,6 @@ package ghostcam.test;
 
 import static ghostcam.test.GhostTestKit.submit;
 
-import com.mojang.brigadier.exceptions.CommandSyntaxException;
 import ghostcam.core.audio.Listening;
 import ghostcam.core.geom.Box3i;
 import ghostcam.core.zone.Access;
@@ -23,6 +22,7 @@ import net.minecraft.core.Holder;
 import net.minecraft.core.particles.ParticleTypes;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.gametest.framework.GameTestSequence;
+import net.minecraft.network.protocol.Packet;
 import net.minecraft.network.protocol.game.ClientboundBlockDestructionPacket;
 import net.minecraft.network.protocol.game.ClientboundBlockEventPacket;
 import net.minecraft.network.protocol.game.ClientboundExplodePacket;
@@ -134,16 +134,13 @@ public class BroadcastGameTests {
 				.toList();
 	}
 
-	/** Runs a command as the server; its result, or 0 when it fails (the reason is logged). */
+	/** Runs a command as the server; its result, or 0 when it fails. */
 	private static int run(GameTestHelper helper, String command) {
 		var server = helper.getLevel().getServer();
-		var source = server.createCommandSourceStack().withLevel(helper.getLevel()).withSuppressedOutput();
-		try {
-			return server.getCommands().getDispatcher().execute(command, source);
-		} catch (CommandSyntaxException e) {
-			ghostcam.GhostCam.LOGGER.info("[test] command failed: {}: {}", command, e.getMessage());
-			return 0;
-		}
+		int[] result = {0};
+		var source = server.createCommandSourceStack().withLevel(helper.getLevel()).withSuppressedOutput().withCallback((success, value) -> result[0] = value);
+		server.getCommands().performPrefixedCommand(source, command);
+		return result[0];
 	}
 
 	/** Plain decimals: tests can sit beyond 10 million blocks, where Java prints 1.0E7, which commands reject. */
@@ -155,8 +152,8 @@ public class BroadcastGameTests {
 		helper.getLevel().explode(null, pos.x, pos.y, pos.z, 1f, Level.ExplosionInteraction.NONE);
 	}
 
-	private static List<ClientboundExplodePacket> explosionsAt(PacketCapture capture, Vec3 pos) {
-		return capture.ofType(ClientboundExplodePacket.class).stream().filter(p -> p.center().equals(pos)).toList();
+	private static List<ClientboundExplodePacket> explosionsAt(List<Packet<?>> sent, Vec3 pos) {
+		return sent.stream().filter(ClientboundExplodePacket.class::isInstance).map(ClientboundExplodePacket.class::cast).filter(p -> p.center().equals(pos)).toList();
 	}
 
 	@GameTest
@@ -222,11 +219,21 @@ public class BroadcastGameTests {
 		ghosting(helper, player, camera, capture)
 				.thenExecute(() -> {
 					explodeAt(helper, camera);
-					List<ClientboundExplodePacket> explosions = explosionsAt(capture, camera);
+					List<Packet<?>> sent = capture.drain();
+					List<ClientboundExplodePacket> explosions = explosionsAt(sent, camera);
 					helper.assertValueEqual(explosions.size(), 1, "explosions sent from the camera's position");
-					helper.assertTrue(explosions.getFirst().playerKnockback().isEmpty(), "no knockback for a body out of reach");
+					helper.assertTrue(!knocked(sent, explosions.getFirst()), "no knockback for a body out of reach");
 				})
 				.thenSucceed();
+	}
+
+	/** Whether the client is told to push the body away. */
+	private static boolean knocked(List<Packet<?>> sent, ClientboundExplodePacket explosion) {
+		//? if >=26.4 {
+		/*return sent.stream().anyMatch(p -> p instanceof net.minecraft.network.protocol.game.ClientboundAddEntityMotionPacket);
+		*///?} else {
+		return explosion.playerKnockback().isPresent();
+		//?}
 	}
 
 	/**
@@ -242,9 +249,10 @@ public class BroadcastGameTests {
 				.thenExecute(() -> {
 					Vec3 blast = player.position().add(1, 0, 0);
 					explodeAt(helper, blast);
-					List<ClientboundExplodePacket> explosions = explosionsAt(capture, blast);
+					List<Packet<?>> sent = capture.drain();
+					List<ClientboundExplodePacket> explosions = explosionsAt(sent, blast);
 					helper.assertValueEqual(explosions.size(), 1, "explosions sent from the body's position");
-					helper.assertTrue(explosions.getFirst().playerKnockback().isPresent(), "knockback for the body");
+					helper.assertTrue(knocked(sent, explosions.getFirst()), "knockback for the body");
 				})
 				.thenSucceed();
 	}

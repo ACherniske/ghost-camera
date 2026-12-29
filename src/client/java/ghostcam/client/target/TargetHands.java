@@ -5,8 +5,11 @@ import net.minecraft.client.player.AbstractClientPlayer;
 import net.minecraft.client.renderer.entity.state.AvatarRenderState;
 import net.minecraft.client.renderer.item.ItemStackRenderState;
 import net.minecraft.client.renderer.state.MapRenderState;
+//? if >=26.3
 import net.minecraft.client.renderer.state.level.FirstPersonHandsAndItemsRenderState;
+//? if >=26.3
 import net.minecraft.client.renderer.state.level.FirstPersonHandsAndItemsRenderState.HandRenderSelection;
+//? if >=26.3
 import net.minecraft.client.renderer.state.level.PlayerRenderState;
 import net.minecraft.core.component.DataComponentType;
 import net.minecraft.core.component.DataComponents;
@@ -23,7 +26,7 @@ import org.jspecify.annotations.Nullable;
 
 /**
  * The hands of a followed player, for Minecraft to draw as it draws the own ones. It follows Minecraft's
- * {@code FirstPersonHandsAndItems}, which only takes the own player: compare the two after a Minecraft update.
+ * {@code FirstPersonHandsAndItems} ({@code ItemInHandRenderer} before 26.3), which only takes the own player: compare the two after a Minecraft update.
  */
 public final class TargetHands {
 	/** How far a hand moves up or down in a tick. */
@@ -47,7 +50,7 @@ public final class TargetHands {
 					|| !Minecraft.getInstance().getItemModelResolver().shouldPlaySwapAnimation(held)) {
 				item = held;
 			}
-			height += Mth.clamp((item == held ? raised : 0) - height, -STEP, STEP);
+			height += Math.clamp((item == held ? raised : 0) - height, -STEP, STEP);
 			if (height < 0.1F) {
 				item = held;
 			}
@@ -83,6 +86,7 @@ public final class TargetHands {
 		owner = null;
 	}
 
+	//? if >=26.3 {
 	/** Fills in what is drawn of this player in the next frame. */
 	public void extract(AbstractClientPlayer player, float partialTick, PlayerRenderState out) {
 		own(player);
@@ -125,17 +129,6 @@ public final class TargetHands {
 		Minecraft.getInstance().getItemModelResolver().updateForTopItem(out, item, context, player.level(), player, player.getId() + context.ordinal());
 	}
 
-	/** Whether the client knows what is on a map in this hand. */
-	public static boolean map(Player player, ItemStack item, MapRenderState out) {
-		var id = item.get(DataComponents.MAP_ID);
-		var data = id == null ? null : MapItem.getSavedData(id, player.level());
-		if (data == null) {
-			return false;
-		}
-		Minecraft.getInstance().getMapRenderer().extractRenderState(id, data, out);
-		return true;
-	}
-
 	/** A bow or crossbow in use, and a loaded crossbow, take both hands. */
 	private static HandRenderSelection selection(Player player) {
 		if (player.isUsingItem()) {
@@ -146,6 +139,50 @@ public final class TargetHands {
 					? HandRenderSelection.RENDER_MAIN_HAND_ONLY : HandRenderSelection.RENDER_BOTH_HANDS;
 		}
 		return loaded(player.getMainHandItem()) ? HandRenderSelection.RENDER_MAIN_HAND_ONLY : HandRenderSelection.RENDER_BOTH_HANDS;
+	}
+	//?} else {
+	/*/^* One hand as it is drawn: how far down it is and how far into a swing. ^/
+	public record Drawn(ItemStack item, float lowered, float swing) {
+	}
+
+	/^* What a hand of this player looks like now, or null if it is not seen. ^/
+	public @Nullable Drawn drawn(AbstractClientPlayer player, InteractionHand which, float partialTick) {
+		own(player);
+		if (!shows(player, which)) {
+			return null;
+		}
+		Hand hand = which == InteractionHand.MAIN_HAND ? main : off;
+		float lowered = Minecraft.getInstance().getItemModelResolver().swapAnimationScale(hand.item) * (1 - Mth.lerp(partialTick, hand.oldHeight, hand.height));
+		InteractionHand swings = player.swingingArm == null ? InteractionHand.MAIN_HAND : player.swingingArm;
+		return new Drawn(hand.item, lowered, swings == which ? player.getAttackAnim(partialTick) : 0);
+	}
+
+	/^* The item in this hand, as it is shown. ^/
+	public ItemStack item(InteractionHand which) {
+		return which == InteractionHand.MAIN_HAND ? main.item : off.item;
+	}
+
+	/^* A bow or crossbow in use, and a loaded crossbow, take both hands. ^/
+	private static boolean shows(Player player, InteractionHand which) {
+		if (player.isUsingItem() && (player.getUseItem().is(Items.BOW) || player.getUseItem().is(Items.CROSSBOW))) {
+			return player.getUsedItemHand() == which;
+		}
+		if (which == InteractionHand.MAIN_HAND) {
+			return true;
+		}
+		return player.isUsingItem() ? player.getUsedItemHand() != InteractionHand.MAIN_HAND || !loaded(player.getOffhandItem()) : !loaded(player.getMainHandItem());
+	}
+	*///?}
+
+	/** Whether the client knows what is on a map in this hand. */
+	public static boolean map(Player player, ItemStack item, MapRenderState out) {
+		var id = item.get(DataComponents.MAP_ID);
+		var data = id == null ? null : MapItem.getSavedData(id, player.level());
+		if (data == null) {
+			return false;
+		}
+		Minecraft.getInstance().getMapRenderer().extractRenderState(id, data, out);
+		return true;
 	}
 
 	private static boolean loaded(ItemStack item) {

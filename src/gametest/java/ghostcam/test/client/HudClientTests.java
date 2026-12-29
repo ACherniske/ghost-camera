@@ -101,6 +101,7 @@ import net.minecraft.world.inventory.SimpleContainerData;
 import net.minecraft.world.inventory.SmithingMenu;
 import net.minecraft.world.inventory.StonecutterMenu;
 import net.minecraft.world.item.ItemStack;
+//? if >=26
 import net.minecraft.world.item.ItemStackTemplate;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.item.MapItem;
@@ -1043,11 +1044,11 @@ public class HudClientTests implements FabricClientGameTest {
 	/** A name may be too long, the level is always there. */
 	private void offersSayTheirLevel() {
 		followAlice();
+		var ids = world.getServer().computeOnServer(s -> s.registryAccess().lookupOrThrow(Registries.ENCHANTMENT).asHolderIdMap());
 		open(Blocks.ENCHANTING_TABLE, "Enchanting", EnchantmentMenu::new, m -> {
 			put(m, Items.DIAMOND_SWORD);
 			m.getSlot(1).set(new ItemStack(Items.LAPIS_LAZULI, 9));
 			var menu = (EnchantmentMenu) m;
-			var ids = world.getServer().computeOnServer(s -> s.registryAccess().lookupOrThrow(Registries.ENCHANTMENT).asHolderIdMap());
 			var all = List.of(Enchantments.UNBREAKING, Enchantments.PROJECTILE_PROTECTION, Enchantments.INFINITY);
 			for (int i = 0; i < 3; i++) {
 				var wanted = all.get(i);

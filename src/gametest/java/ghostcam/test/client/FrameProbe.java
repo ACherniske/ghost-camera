@@ -35,6 +35,13 @@ public final class FrameProbe {
 	public static boolean outlinesOn;
 	/** Whether terrain behind solid blocks is left out. */
 	public static boolean smartCull;
+	//? if <26 {
+	/*public static float fogEnd;
+	/^* The numbers for the light, in the order the shader takes them. ^/
+	public static final List<Float> light = new ArrayList<>();
+	*///?}
+	//? if <26.3
+	//public static net.minecraft.resources.@org.jspecify.annotations.Nullable Identifier look;
 	public static float nausea;
 	public static float portal;
 	/** The most degrees the picture was turned up or down from the shot in any frame, until set back. */

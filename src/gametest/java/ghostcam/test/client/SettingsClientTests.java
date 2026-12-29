@@ -187,7 +187,10 @@ public class SettingsClientTests implements FabricClientGameTest {
 	}
 
 	private float fov() {
+		//? if >=26 {
 		return context.computeOnClient(mc -> mc.gameRenderer.mainCamera().getFov());
+		//?} else
+		//return context.computeOnClient(mc -> ((ghostcam.test.client.mixin.FovBefore261Access) mc.gameRenderer).ghostcam$fov(mc.gameRenderer.getMainCamera(), 1, true));
 	}
 
 	/** Camera 1, 10 blocks along x from where the camera is turned on. */
@@ -363,7 +366,7 @@ public class SettingsClientTests implements FabricClientGameTest {
 	}
 
 	private boolean visible(String text) {
-		return context.computeOnClient(mc -> widget(mc, text).visible);
+		return context.computeOnClient(mc -> Widgets.visible(widget(mc, text)));
 	}
 
 	private boolean active(String text) {

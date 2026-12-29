@@ -262,7 +262,10 @@ public class SavedCameraClientTests implements FabricClientGameTest {
 	}
 
 	private float fov() {
+		//? if >=26 {
 		return context.computeOnClient(mc -> mc.gameRenderer.mainCamera().getFov());
+		//?} else
+		//return context.computeOnClient(mc -> ((ghostcam.test.client.mixin.FovBefore261Access) mc.gameRenderer).ghostcam$fov(mc.gameRenderer.getMainCamera(), 1, true));
 	}
 
 	private void checkFov(double wanted) {

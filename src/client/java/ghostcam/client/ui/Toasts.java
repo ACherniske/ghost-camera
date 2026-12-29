@@ -10,7 +10,6 @@ import net.minecraft.advancements.AdvancementType;
 import net.minecraft.advancements.DisplayInfo;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
-import net.minecraft.client.resources.sounds.SimpleSoundInstance;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.contents.TranslatableContents;
 import net.minecraft.sounds.SoundEvents;
@@ -72,7 +71,11 @@ final class Toasts {
 		var settings = SettingsFile.get().settings();
 		if (settings.shows(Toggle.ADVANCEMENTS)) {
 			boolean challenge = display.type() == AdvancementType.CHALLENGE;
-			toasts.add(new Toast(display.type().getDisplayName(), display.title(), display.icon().create(), challenge ? Kind.GREAT : Kind.GOOD, challenge));
+			//? if >=26 {
+			var icon = display.icon().create();
+			//?} else
+			//var icon = display.icon();
+			toasts.add(new Toast(display.type().getDisplayName(), display.title(), icon, challenge ? Kind.GREAT : Kind.GOOD, challenge));
 		}
 	}
 
@@ -88,10 +91,9 @@ final class Toasts {
 	void tick() {
 		for (Toast toast : toasts.subList(0, Math.min(MOST, toasts.size()))) {
 			if (toast.ticks++ == 0) {
-				var sounds = Minecraft.getInstance().getSoundManager();
-				sounds.play(SimpleSoundInstance.forUI(SoundEvents.UI_TOAST_IN, 1));
+				UiSound.play(SoundEvents.UI_TOAST_IN);
 				if (toast.challenge) {
-					sounds.play(SimpleSoundInstance.forUI(SoundEvents.UI_TOAST_CHALLENGE_COMPLETE, 1));
+					UiSound.play(SoundEvents.UI_TOAST_CHALLENGE_COMPLETE);
 				}
 			}
 		}

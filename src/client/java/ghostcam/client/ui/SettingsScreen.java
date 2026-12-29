@@ -313,7 +313,7 @@ public class SettingsScreen extends Screen {
 		});
 		if (timerWood != null) {
 			// Whoever searches for it is told instead what it needs.
-			timerWood.visible = timerWood.active || searches();
+			Shown.set(timerWood, timerWood.active || searches());
 		}
 	}
 
@@ -514,19 +514,27 @@ public class SettingsScreen extends Screen {
 	}
 
 	@Override
+	//? if >=26.4 {
+	/*public void extractRenderState(GuiGraphicsExtractor graphics) {
+		super.extractRenderState(graphics);
+	*///?} else if >=26 {
 	public void extractRenderState(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float partialTick) {
 		super.extractRenderState(graphics, mouseX, mouseY, partialTick);
+	//?} else {
+	/*public void render(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float partialTick) {
+		super.render(graphics, mouseX, mouseY, partialTick);
+	*///?}
 		if (tab == Tab.STYLE && !searches()) {
 			styles.forEach((part, button) -> {
 				if (button.isHovered()) {
 					example = part;
 				}
 			});
-			if (timerLook != null && timerLook.isHovered() || timerWood != null && timerWood.visible && timerWood.isHovered()) {
+			if (timerLook != null && timerLook.isHovered() || timerWood != null && Shown.is(timerWood) && timerWood.isHovered()) {
 				example = null;
 			}
 			int x = left() + HALF + GAP;
-			int rows = Part.values().length + (timerWood != null && timerWood.visible ? 0 : 1);
+			int rows = Part.values().length + (timerWood != null && Shown.is(timerWood) ? 0 : 1);
 			int height = rows * ROW - (ROW - HEIGHT);
 			if (example == null) {
 				StyleExample.timer(graphics, now(), x, BELOW_BIG, HALF, height);

@@ -808,7 +808,10 @@ public class DirectorClientTests implements FabricClientGameTest {
 	}
 
 	private boolean applied(String look) {
+		//? if >=26.3 {
 		return context.computeOnClient(mc -> mc.gameRenderer.getAppliedPostEffects().contains(Identifier.fromNamespaceAndPath("ghostcam", look)));
+		//?} else
+		//return context.computeOnClient(mc -> Identifier.fromNamespaceAndPath("ghostcam", look).equals(FrameProbe.look));
 	}
 
 	private void looksChangeThePicture() {

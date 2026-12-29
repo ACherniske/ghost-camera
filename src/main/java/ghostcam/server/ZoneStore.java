@@ -26,7 +26,7 @@ import net.minecraft.world.level.saveddata.SavedDataType;
 import net.minecraft.world.level.storage.LevelResource;
 
 /**
- * All zones, saved in the world's server-wide data folder (world/data/ghostcam/zones.dat) as compact
+ * All zones, saved in the world's server-wide data folder (world/data/ghostcam/zones.dat, or world/data/ghostcam_zones.dat before 26.1) as compact
  * ZoneJson text in a byte array (an NBT string tag cannot hold more than 64 KiB). Callers setDirty()
  * after every edit.
  *
@@ -39,7 +39,11 @@ public class ZoneStore extends SavedData {
 
 	/** No data fixer (null is allowed by Fabric API): ZoneJson carries its own version. */
 	public static final SavedDataType<ZoneStore> TYPE = new SavedDataType<>(
-			Identifier.fromNamespaceAndPath(GhostCam.MOD_ID, "zones"), ZoneStore::new, CODEC, null);
+			//? if >=26 {
+			Identifier.fromNamespaceAndPath(GhostCam.MOD_ID, "zones"),
+			//?} else
+			//"ghostcam_zones",
+			ZoneStore::new, CODEC, null);
 
 	private static final DateTimeFormatter STAMP = DateTimeFormatter.ofPattern("yyyyMMdd-HHmmss").withZone(ZoneOffset.UTC);
 
@@ -48,7 +52,10 @@ public class ZoneStore extends SavedData {
 
 	public static ZoneStore get(MinecraftServer server) {
 		var storage = server.getDataStorage();
+		//? if >=26 {
 		Path file = server.getWorldPath(LevelResource.DATA).resolve(GhostCam.MOD_ID).resolve("zones.dat");
+		//?} else
+		//Path file = server.getWorldPath(LevelResource.ROOT).resolve("data").resolve("ghostcam_zones.dat");
 		return resolve(() -> storage.get(TYPE), () -> storage.computeIfAbsent(TYPE), file, Instant.now());
 	}
 

@@ -152,7 +152,10 @@ final class OpenScreen {
 			case AbstractFurnaceMenu furnace -> List.of((int) (furnace.getBurnProgress() * ARROW), furnace.isLit() ? (int) Math.ceil(furnace.getLitProgress() * FLAME) : 0);
 			case BrewingStandMenu stand -> {
 				int left = stand.getBrewingTicks();
+				//? if >=26.3 {
 				int all = Math.max(1, stand.getTotalBrewingTicks());
+				//?} else
+				//int all = 400;
 				yield List.of(left > 0 ? Math.clamp(BREWED * (all - left) / all, 0, BREWED) : 0, Math.clamp((FUEL * stand.getFuel() + 19) / 20, 0, FUEL));
 			}
 			case AnvilMenu anvil -> {

@@ -19,7 +19,10 @@ abstract class HudProbeMixin {
 		FrameProbe.hotbars++;
 	}
 
+	//? if >=26 {
 	@Inject(method = "extractRenderState", at = @At("HEAD"))
+	//?} else
+	//@Inject(method = "render", at = @At("HEAD"))
 	private void newFrame(CallbackInfo ci) {
 		FrameProbe.texts.clear();
 		FrameProbe.allTexts.clear();
