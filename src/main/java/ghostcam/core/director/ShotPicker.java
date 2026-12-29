@@ -52,6 +52,8 @@ public final class ShotPicker {
 	static final double STAIRS = 1;
 	/** A shot that is ruined within this many seconds has failed. */
 	private static final double FAILS = 1.5;
+	/** For so many seconds after such a failure somebody on the move is only followed: in a winding place the next one would fail too. */
+	static final double WARY = 20;
 	static final double STAIRS_PAST = 1.5;
 	private static final double STAIRS_MOST = 14;
 	/** A surprise is over soon, so it need not wait as long; and it is one only if it is rare. */
@@ -116,6 +118,8 @@ public final class ShotPicker {
 	private final boolean sequences;
 	private @Nullable Shot shot;
 	private double since;
+	/** Until when no shot from beside is tried. */
+	private double wary = Double.NEGATIVE_INFINITY;
 	/** How many shots in a row were ruined as soon as they began. */
 	private int failed;
 	/** When it was cut to; {@link #since} is later if it was shown again. */
@@ -210,6 +214,15 @@ public final class ShotPicker {
 		};
 	}
 
+	/** Whether it needs more room than there is behind the target, and shows it for no other reason than to be a change. */
+	private static boolean beside(Shot shot) {
+		return switch (shot.kind()) {
+			case SIDE, ORBIT, HERO, HIGH, TOP, CRANE, REVEAL, TOGETHER, FACE, FLY_BY, PASS_OVER, LOW, DOORWAY, SILHOUETTE -> true;
+			case CAMERA -> shot.camera() == ROOM_CAMERA;
+			case CHASE, STAIRS, FIRST_PERSON, HAND, HUNTER, PURSUIT, SURPRISE, MONSTER -> false;
+		};
+	}
+
 	/** As the other, when every shot is good. */
 	public Shot step(Situation now, double seconds) {
 		return step(now, seconds, s -> true);
@@ -230,7 +243,9 @@ public final class ShotPicker {
 		Predicate<Shot> wanted = s -> s.kind() == Kind.CHASE || !off.contains(s.kind());
 		// From beside a fall there is hardly time to see who falls.
 		Predicate<Shot> keepsUp = s -> !now.falls() || s.follows() || s.kind() == Kind.FIRST_PERSON;
-		return decide(now, seconds, wanted.and(keepsUp).and(good), wanted.and(lasts));
+		// The shot that ends right now may be the one that failed.
+		Predicate<Shot> careful = s -> seconds >= wary || now.speed() < WALKING || !beside(s);
+		return decide(now, seconds, wanted.and(keepsUp).and(good), wanted.and(careful).and(lasts));
 	}
 
 	private Shot decide(Situation now, double seconds, Predicate<Shot> good, Predicate<Shot> lasts) {
@@ -278,6 +293,9 @@ public final class ShotPicker {
 			if (shot.camera() == ROOM_CAMERA) {
 				roomCameraEnded = seconds;
 			}
+		}
+		if (shot != null && beside(shot) && !skip && seconds - began < SHORTEST && (now.ruined() || now.spoiled() || now.lost())) {
+			wary = seconds + WARY;
 		}
 		failed = now.ruined() && seconds - began < FAILS ? failed + 1 : 0;
 		// What fails at once looked good too. So the same is not tried again, and after the second time only the eyes are left.

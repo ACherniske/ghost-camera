@@ -58,6 +58,7 @@ import net.minecraft.world.entity.Mob;
 import net.minecraft.world.entity.monster.Enemy;
 import net.minecraft.world.entity.monster.Ravager;
 import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.entity.vehicle.minecart.AbstractMinecart;
 import net.minecraft.world.level.BlockGetter;
 import net.minecraft.world.level.ClipContext;
 import net.minecraft.world.level.block.BarrelBlock;
@@ -185,9 +186,10 @@ public final class AutoDirector {
 	private static final double TURNED_BACK = 0.55;
 	/** How much a camera behind somebody who goes up may look up, as blocks per block. */
 	private static final double LOOKS_UP = 0.1;
-	/** Blocks a second up or down that are a fall and no stairs, and for how many seconds after it the next one may come: a track has level parts. */
+	/** Blocks a second up or down that are a fall and no stairs, and for how many seconds after it the next one may come: on a track the level parts are longer. */
 	private static final double FALLS = 2.5;
 	private static final double FALLS_ON = 0.8;
+	private static final double TRACK_ON = 4;
 	/** The same where there is no room to go higher. */
 	private static final double STEEP = 0.35;
 	private static final double CORNER_FOV = 60;
@@ -877,7 +879,7 @@ public final class AutoDirector {
 		climbs = climb.tick(target.getY(), target.onGround() || target instanceof LivingEntity living && living.onClimbable());
 		eyeLevel = level.tick(target.getEyeY(), stands(target));
 		if (Math.abs(level.speed()) > FALLS && climbs == 0) {
-			fallsUntil = now() + FALLS_ON;
+			fallsUntil = now() + (target.getVehicle() instanceof AbstractMinecart ? TRACK_ON : FALLS_ON);
 		}
 		under = shot != null && rig.shown() > 0 && shot.follows() && rig.pose().pitch() < -CLIMBS_AWAY && vec(rig.pose().pos()).distanceTo(target.getEyePosition()) < FROM_BELOW_IT ? under + 1 : 0;
 		outside = under >= LOOKS_UP_FOR && BEHIND_IT.stream().anyMatch(s -> roomBehind(s, rig.pose().pos(), target));

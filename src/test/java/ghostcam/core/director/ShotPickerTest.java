@@ -516,6 +516,31 @@ class ShotPickerTest {
 		}
 	}
 
+	/** In a winding place a shot from beside was over at once: the next ones would be too, so for a while the camera stays behind who runs there. */
+	@Test
+	void aFailedShotFromBesideMakesItWary() {
+		var ruined = new Situation(5, false, false, List.of(), true, null, true, false);
+		for (long seed = 0; seed < 20; seed++) {
+			var picker = new ShotPicker(new Random(seed));
+			assertEquals(Kind.SIDE, picker.step(RUNNING, 0, s -> s.kind() == Kind.SIDE).kind());
+			Kind next = picker.step(ruined, 2).kind();
+			assertTrue(next == Kind.CHASE || next == Kind.FIRST_PERSON, "was " + next);
+			var after = kinds(film(2.05, 2 + ShotPicker.WARY - 0.1, RUNNING.with(Event.ROOM), picker, s -> s.camera() != ShotPicker.ROOM_CAMERA));
+			assertTrue(EnumSet.of(Kind.CHASE, Kind.STAIRS, Kind.FIRST_PERSON, Kind.CAMERA).containsAll(after), "was " + after);
+			var later = kinds(film(2 + ShotPicker.WARY, 120, RUNNING, picker, s -> true));
+			assertTrue(later.size() > 3, "and then it tries again, was " + later);
+		}
+	}
+
+	/** Who stands still is no longer in the winding part, and a shot that was long enough has not failed. */
+	@Test
+	void whoStandsIsSeenFromEverywhereAgain() {
+		var picker = new ShotPicker(new Random(2));
+		picker.step(RUNNING, 0, s -> s.kind() == Kind.SIDE);
+		picker.step(new Situation(5, false, false, List.of(), true, null, true, false), 2);
+		assertTrue(kinds(film(2.05, 2 + ShotPicker.WARY, STANDING, picker, s -> true)).stream().anyMatch(k -> k == Kind.ORBIT || k == Kind.HERO || k == Kind.CRANE || k == Kind.TOP || k == Kind.REVEAL || k == Kind.FACE));
+	}
+
 	/** What is on already is not cut because of it. */
 	@Test
 	void aShotGoesOnInAFall() {

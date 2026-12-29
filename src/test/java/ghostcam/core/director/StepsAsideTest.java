@@ -56,4 +56,28 @@ class StepsAsideTest {
 		Pos at = run(0.2, 100, wall);
 		assertTrue(at.x() > 1.4 && least > 1.2, "as near as " + least + " at " + at);
 	}
+
+	/** Right beside it there is a pillar: behind that it would not see her any more. */
+	@Test
+	void doesNotStepBehindAPillar() {
+		Reveal.Room pillar = (from, to) -> {
+			for (int i = 0; i <= 400; i++) {
+				double part = i / 400.0;
+				double x = from.x() + (to.x() - from.x()) * part;
+				double z = from.z() + (to.z() - from.z()) * part;
+				if (x < -0.5 && x > -2.5 && z < -1 && z > -2) {
+					return distance(from, to) * part;
+				}
+			}
+			return distance(from, to);
+		};
+		var aside = new StepsAside();
+		Pos at = new Pos(0, 0.9, 0);
+		for (int i = 0; i < 90; i++) {
+			Pos eyes = new Pos(0.2, 1.6, -10 + 7 * i / 60.0);
+			at = aside.frame(at, eyes, 1 / 60.0, pillar);
+			assertTrue(pillar.clear(eyes, at) >= distance(eyes, at) - 0.01, "hidden at " + at + " from " + eyes);
+		}
+		assertTrue(at.x() > 1, "it goes to the other side, was " + at);
+	}
 }
