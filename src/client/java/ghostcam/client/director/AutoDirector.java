@@ -37,6 +37,7 @@ import ghostcam.core.zone.Camera;
 import ghostcam.core.zone.CameraKind;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Deque;
 import java.util.EnumMap;
 import java.util.HashMap;
@@ -54,10 +55,23 @@ import net.minecraft.core.Direction;
 import net.minecraft.network.chat.Component;
 import net.minecraft.tags.FluidTags;
 import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.EquipmentSlot;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.Mob;
+import net.minecraft.world.entity.NeutralMob;
+import net.minecraft.world.entity.Pose;
+import net.minecraft.world.entity.animal.polarbear.PolarBear;
+import net.minecraft.world.entity.boss.enderdragon.EndCrystal;
+import net.minecraft.world.entity.monster.Blaze;
+import net.minecraft.world.entity.monster.Creeper;
 import net.minecraft.world.entity.monster.Enemy;
+import net.minecraft.world.entity.monster.Ghast;
+import net.minecraft.world.entity.monster.Guardian;
 import net.minecraft.world.entity.monster.Ravager;
+import net.minecraft.world.entity.monster.Shulker;
+import net.minecraft.world.entity.monster.Vex;
+import net.minecraft.world.entity.monster.breeze.Breeze;
+import net.minecraft.world.entity.monster.illager.SpellcasterIllager;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.entity.vehicle.minecart.AbstractMinecart;
 import net.minecraft.world.level.BlockGetter;
@@ -152,6 +166,14 @@ public final class AutoDirector {
 	private static final double NEAR_THINGS = 3;
 	/** How high above the eyes a chase goes under a thing, how many seconds before it, and how long it stays low. */
 	private static final double DUCKED = 0.2;
+	/** How far a shulker opens only to look. */
+	private static final double PEEKS = 0.35;
+	/** For how many seconds a mob that is out of sight is still a danger. */
+	private static final double OUT_OF_VIEW = 3;
+	/** How often a shot is looked at in advance for plants, signs and the like before the target, how often they may be, and for how many ticks they then may. */
+	private static final int PLANT_LOOKS = 8;
+	private static final int PLANTS_MAY = 1;
+	private static final int BEHIND_PLANTS = 6;
 	/** The same where that is still right below a lantern. */
 	private static final double DUCKED_LOW = -0.2;
 	private static final double DUCKS_BEFORE = 1.6;
@@ -331,6 +353,8 @@ public final class AutoDirector {
 	/** For how many ticks nothing of the target has been in the picture. */
 	private int unseen;
 	private int passes;
+	/** For how many ticks plants or the like have hidden the target. */
+	private int behind;
 	/** For how many ticks a chase has looked up at the target from right below it. */
 	private int steep;
 	/** For how many ticks a chase has looked up at a target that climbs. */
@@ -340,6 +364,8 @@ public final class AutoDirector {
 	/** What the target has just come to see, and until when that is news. */
 	private @Nullable Entity spotted;
 	private double spottedUntil;
+	/** When each mob last had a target in sight. */
+	private final Map<UUID, Double> inView = new HashMap<>();
 	private boolean stillComesForTest;
 	/** What the viewer must see together with the target, why, and until when that is news. */
 	private @Nullable Vec3 point;
@@ -420,6 +446,15 @@ public final class AutoDirector {
 
 	public boolean on() {
 		return subject != null;
+	}
+
+	/** Whether the target is in danger, and from whom if that is known. */
+	public boolean inDanger() {
+		return inDanger;
+	}
+
+	public Optional<Entity> hunter() {
+		return Optional.ofNullable(hunter);
 	}
 
 	/** Who the film is about. */
@@ -516,6 +551,7 @@ public final class AutoDirector {
 		hesitation.reset();
 		looks.clear();
 		warned.clear();
+		inView.clear();
 		Trail way = trails.remove(entity.getUUID());
 		trail = way == null ? new Trail() : way;
 		onTrail = 0;
@@ -608,7 +644,7 @@ public final class AutoDirector {
 		}
 	}
 
-	private static Map<UUID, Spotlight.Signs> signs(Map<UUID, Entity> players) {
+	private Map<UUID, Spotlight.Signs> signs(Map<UUID, Entity> players) {
 		var signs = new HashMap<UUID, Spotlight.Signs>();
 		players.forEach((who, player) -> {
 			boolean moves = Math.hypot(player.getX() - player.xo, player.getZ() - player.zo) * TICKS_PER_SECOND > STANDS_SPEED;
@@ -813,18 +849,19 @@ public final class AutoDirector {
 		boolean chase = shot.kind() == Shot.Kind.CHASE;
 		double height = !chase ? USUAL_HEIGHT : shot.end() == null ? shot.height() : Math.max(shot.height(), shot.end().height());
 		Vec3 eyes = subject.getEyePosition();
-		// Where it is or would be, but as high as it wants to be.
+		// Where it is or would be, but as high as it wants to be. It goes along with the target, and at first from beside to behind it.
 		Vec3 camera = chase ? vec(rig.pose().pos()) : vec(trail.back(eyes(subject), Math.min(trailSight, USUAL_DISTANCE)));
 		Vec3 at = new Vec3(camera.x, eyes.y + height, camera.z);
 		Vec3 way = ahead(subject).scale(DUCKS_BEFORE);
 		double free = subject.level().clip(new SightLine(eyes, eyes.add(way), subject)).getLocation().distanceTo(eyes);
 		way = way.normalize().scale(free);
-		if (height > DUCKED && !freeWay(at, way, subject)) {
+		if (height > DUCKED && !(clearBelow(at, way, subject) && clearBelow(at, new Vec3(eyes.x, at.y, eyes.z).subtract(at), subject))) {
 			duckedUntil = now() + DUCKS_AFTER;
 		}
 		Vec3 under = new Vec3(camera.x, eyes.y + DUCKED, camera.z);
 		// Not under a low ceiling, which has no end.
-		if (height > DUCKED_LOW && free(under, under.add(0, ABOVE_LENS, 0), subject) && !freeWay(under, way, subject)) {
+		if (height > DUCKED_LOW && free(under, under.add(0, ABOVE_LENS, 0), subject)
+				&& !(clearBelow(under, way, subject) && clearBelow(under, new Vec3(eyes.x, under.y, eyes.z).subtract(under), subject))) {
 			lowUntil = now() + DUCKS_AFTER;
 		}
 		rig.duck(now() < lowUntil ? DUCKED_LOW : now() < duckedUntil ? DUCKED : Double.POSITIVE_INFINITY);
@@ -1127,6 +1164,11 @@ public final class AutoDirector {
 		return Math.toDegrees(Math.atan2(from.y - to.y, Math.hypot(to.x - from.x, to.z - from.z)));
 	}
 
+	/** Whether a mob has gone into the wall, as a vex does. */
+	private static boolean inRock(@Nullable Entity mob) {
+		return mob != null && mob.level().getBlockState(BlockPos.containing(mob.getEyePosition())).isSolidRender();
+	}
+
 	/** Whether a shot is over with the mob it began with. */
 	private static boolean aboutHunter(Shot shot) {
 		return switch (shot.kind()) {
@@ -1141,7 +1183,7 @@ public final class AutoDirector {
 		Entity nearest = null;
 		double least = Double.POSITIVE_INFINITY;
 		for (Entity entity : Minecraft.getInstance().level.entitiesForRendering()) {
-			if (entity == target || !(entity instanceof Mob mob) || !(entity instanceof Enemy) || !Targets.canFollow(entity) || mob.distanceTo(target) > NOTICED) {
+			if (entity == target || !(entity instanceof Mob mob) || !(entity instanceof Enemy) || unseen(mob) || !Targets.canFollow(entity) || mob.distanceTo(target) > NOTICED) {
 				continue;
 			}
 			Vec3 way = mob.getEyePosition().subtract(target.getEyePosition());
@@ -1219,16 +1261,48 @@ public final class AutoDirector {
 		return (before - mob.distanceTo(target)) * TICKS_PER_SECOND;
 	}
 
-	/** The nearest hostile mob that seems to be after the target, or null. */
-	private static @Nullable Entity hunterOf(Entity target) {
+	/** Whether nobody can see the mob, not even by what it wears or holds. */
+	private static boolean unseen(Mob mob) {
+		return mob.isInvisible() && !mob.isCurrentlyGlowing() && Arrays.stream(EquipmentSlot.values()).allMatch(slot -> mob.getItemBySlot(slot).isEmpty());
+	}
+
+	/** Whether a mob does what the game shows of an attack before it hits. Some do so from where they are, and without looking angry. */
+	private static boolean attacks(Mob mob, Entity target) {
+		return switch (mob) {
+			case Guardian guardian -> guardian.getActiveAttackTarget() == target;
+			case Ghast ghast -> ghast.isCharging();
+			case Vex vex -> vex.isCharging();
+			case SpellcasterIllager illager -> illager.isCastingSpell();
+			case Creeper creeper -> creeper.getSwellDir() > 0;
+			case Blaze blaze -> blaze.isOnFire();
+			case Breeze breeze -> breeze.hasPose(Pose.INHALING) || breeze.hasPose(Pose.SHOOTING) || breeze.hasPose(Pose.LONG_JUMPING);
+			case Shulker shulker -> shulker.getClientPeekAmount(1) > PEEKS;
+			case PolarBear bear -> bear.isStanding() || bear.isAggressive();
+			default -> mob instanceof NeutralMob neutral && (neutral.isAngry() || mob.isAggressive());
+		};
+	}
+
+	/** Whether the mob and the target see each other, or did a moment ago: what is behind a wall is no danger that anybody can see. */
+	private boolean sawEachOther(Mob mob, Entity target) {
+		if (clear(mob.getEyePosition(), target.getEyePosition(), target)) {
+			inView.put(mob.getUUID(), now());
+			return true;
+		}
+		return now() - inView.getOrDefault(mob.getUUID(), Double.NEGATIVE_INFINITY) < OUT_OF_VIEW;
+	}
+
+	/** The nearest mob that seems to be after the target, or null. */
+	private @Nullable Entity hunterOf(Entity target) {
 		Entity nearest = null;
 		double least = Double.POSITIVE_INFINITY;
 		for (Entity entity : Minecraft.getInstance().level.entitiesForRendering()) {
-			if (entity == target || !(entity instanceof Mob mob) || !(entity instanceof Enemy) || !Targets.canFollow(entity)) {
+			if (entity == target || !(entity instanceof Mob mob) || !(entity instanceof Enemy || entity instanceof NeutralMob) || unseen(mob) || !Targets.canFollow(entity)) {
 				continue;
 			}
 			double distance = mob.distanceTo(target);
-			if (distance < least && Danger.hunts(distance, facing(mob, target), mob.isAggressive(), closing(mob, target))) {
+			boolean monster = entity instanceof Enemy;
+			// Animals come near for other reasons too.
+			if (distance < least && Danger.hunts(distance, facing(mob, target), monster && mob.isAggressive(), attacks(mob, target), monster ? closing(mob, target) : 0) && sawEachOther(mob, target)) {
 				nearest = mob;
 				least = distance;
 			}
@@ -1287,8 +1361,9 @@ public final class AutoDirector {
 			case HUNTER -> keepsComing(hunter) && hunter instanceof Mob mob && mob.isAggressive() && looksAt(hunter, target);
 			case FIRST_PERSON -> !looksIntoAChest(target) && !mobFillsView(target);
 			case STAIRS -> !outside && goodOnTrail(shot, target);
-			case FLY_BY, DOORWAY, HAND -> stands(shot, target);
-			case PASS_OVER -> roomAllAlong(shot, target, heading.yaw(1)) && roomSoon(Framing.place(shot, pos(target.getEyePosition()), heading.yaw(1)), pos(target.getEyePosition()), target);
+			case FLY_BY -> stands(shot, target) && seenAllAlong(shot, target, then -> track.to());
+			case DOORWAY, HAND -> stands(shot, target);
+			case PASS_OVER -> seenAllAlong(shot, target, then -> Framing.place(shot.after(then), pos(target.getEyePosition().add(ahead(target).scale(then))), heading.yaw(1))) && roomAllAlong(shot, target, heading.yaw(1)) && roomSoon(Framing.place(shot, pos(target.getEyePosition()), heading.yaw(1)), pos(target.getEyePosition()), target);
 			case CHASE, SIDE, ORBIT, PURSUIT, HERO, HIGH, FACE, LOW, SILHOUETTE -> {
 				if (shot.kind() == Shot.Kind.FACE && now() - movedAt < STANDS_FOR_FACE) {
 					yield false;
@@ -1298,18 +1373,18 @@ public final class AutoDirector {
 				}
 				Pos eyes = pos(target.getEyePosition());
 				Pos at = Framing.place(shot, eyes, shot.kind() == Shot.Kind.CHASE ? heading.yaw(1) : way(shot) == null ? target.getViewYRot(1) : way(shot).yaw(1));
-				yield Framing.roomy(clearDistance(target, eyes, at), Framing.distance(shot)) && !covered(at, target) && whole(at, target) && freeLens(at, eyes, target) && showsChest(at, target)
+				yield !behindThings(vec(at), vec(eyes), target) && Framing.roomy(clearDistance(target, eyes, at), Framing.distance(shot)) && !covered(at, target) && whole(at, target) && freeLens(at, eyes, target) && showsChest(at, target)
 						&& (shot.kind() != Shot.Kind.CHASE || elbowRoom(at, eyes, target, shot.distance() < WIDE ? ELBOW_ROOM : WIDE_ROOM))
 						&& (shot.kind() != Shot.Kind.HERO && shot.kind() != Shot.Kind.FACE && shot.kind() != Shot.Kind.LOW || !looksIntoAChest(target) && noPlants(shot, target, way(shot).yaw(1), ahead(target)))
 						&& (shot.kind() != Shot.Kind.PURSUIT || showsHunter(at, target))
 						&& (shot.kind() != Shot.Kind.SIDE && shot.kind() != Shot.Kind.HIGH && shot.kind() != Shot.Kind.LOW || roomSoon(at, eyes, target))
 						&& (shot.kind() != Shot.Kind.LOW || clear(vec(at), knees(vec(eyes)), target));
 			}
-			case TOP, CRANE -> roomAllAlong(shot, target)
+			case TOP, CRANE -> roomAllAlong(shot, target) && seenAllAlong(shot, target, then -> Framing.place(shot.after(then), pos(target.getEyePosition().add(ahead(target).scale(then))), target.getViewYRot(1)))
 					&& (shot.kind() != Shot.Kind.TOP || clear(target.getEyePosition(), target.getEyePosition().add(0, OPEN, 0), target)
 					&& roomAround(Framing.place(shot, pos(target.getEyePosition()), target.getViewYRot(1)), target, TOP_ROOM))
 					&& roomSoon(Framing.place(shot, pos(target.getEyePosition()), target.getViewYRot(1)), pos(target.getEyePosition()), target);
-			case MONSTER -> keepsComing(hunter) && roomAllAlong(shot, hunter) && noPlants(shot, hunter, hunter.getViewYRot(1), charge(hunter, target));
+			case MONSTER -> keepsComing(hunter) && !inRock(hunter) && roomAllAlong(shot, hunter) && noPlants(shot, hunter, hunter.getViewYRot(1), charge(hunter, target));
 			case REVEAL -> now() - movedAt >= STANDS && reveals(shot, target);
 			case SURPRISE, TOGETHER -> true;
 		};
@@ -1336,14 +1411,19 @@ public final class AutoDirector {
 		return true;
 	}
 
+	/** Where a camera on the way the target came would be. */
+	private Vec3 onTrail(Shot shot, Pos eyes) {
+		Pos on = trail.back(eyes, Math.min(shot.distance(), trailSight));
+		return new Vec3(on.x(), on.y() + Math.min(shot.height(), 0.5), on.z());
+	}
+
 	/** Whether a camera on the way the target came shows it well. */
 	private boolean goodOnTrail(Shot shot, Entity target) {
 		// Down a corridor, somebody far off is lost.
 		if (trailSight < TRAIL_LEAST || shot.distance() >= WIDE) {
 			return false;
 		}
-		Pos on = trail.back(eyes(target), Math.min(shot.distance(), trailSight));
-		Pos at = new Pos(on.x(), on.y() + Math.min(shot.height(), 0.5), on.z());
+		Pos at = pos(onTrail(shot, eyes(target)));
 		return vec(at).distanceTo(target.getEyePosition()) >= NEAREST_CHASE * 1.2 && !covered(at, target) && clear(vec(at), target.getEyePosition(), target) && showsChest(at, target);
 	}
 
@@ -1496,6 +1576,23 @@ public final class AutoDirector {
 		return true;
 	}
 
+	/** The same for all that hangs above it and beside, which is small enough to be between two lines. */
+	private static boolean clearBelow(Vec3 from, Vec3 way, Entity target) {
+		if (!freeWay(from, way, target)) {
+			return false;
+		}
+		Vec3 beside = way.multiply(1, 0, 1).normalize().yRot((float) Math.PI / 2).scale(LENS);
+		for (int side = -1; side <= 1; side++) {
+			for (double up : new double[] {ABOVE_LENS / 2, ABOVE_LENS}) {
+				Vec3 at = from.add(beside.scale(side)).add(0, up, 0);
+				if (!free(at, at.add(way), target)) {
+					return false;
+				}
+			}
+		}
+		return true;
+	}
+
 	/** Whether nothing, not even a lantern, is where the camera goes. */
 	private static boolean freeWay(Vec3 from, Vec3 way, Entity target) {
 		Vec3 beside = way.lengthSqr() < 1e-6 ? Vec3.ZERO : way.multiply(1, 0, 1).normalize().yRot((float) Math.PI / 2).scale(LENS);
@@ -1579,6 +1676,34 @@ public final class AutoDirector {
 			}
 		}
 		return true;
+	}
+
+	/** Whether no plants, signs or the like hide the target for long if it goes on like this. */
+	private static boolean seenAllAlong(Shot shot, Entity target, DoubleFunction<Pos> camera) {
+		Vec3 now = target.getEyePosition();
+		int hidden = 0;
+		for (int i = 0; i <= PLANT_LOOKS; i++) {
+			double then = shot.seconds() * i / PLANT_LOOKS;
+			Vec3 eyes = now.add(ahead(target).scale(then));
+			if (!clear(now, eyes, target)) {
+				break;
+			}
+			hidden += behindThings(vec(camera.apply(then)), eyes, target) ? 1 : 0;
+		}
+		return hidden <= PLANTS_MAY;
+	}
+
+	/** Whether a shot behind plants is left for a chase. A chase stays, as in a field of tall grass there is nothing better. */
+	private boolean plantsMatter() {
+		return switch (shot.kind()) {
+			case SIDE, ORBIT, HERO, HIGH, TOP, CRANE, TOGETHER, FACE, FLY_BY, PASS_OVER, LOW, SILHOUETTE -> true;
+			case CHASE, STAIRS, PURSUIT, CAMERA, FIRST_PERSON, HUNTER, SURPRISE, REVEAL, MONSTER, HAND, DOORWAY -> false;
+		};
+	}
+
+	/** Whether anything at all, also what one can walk through, is before both the head and the body. */
+	private static boolean behindThings(Vec3 camera, Vec3 eyes, Entity target) {
+		return !free(camera, eyes, target) && !free(camera, eyes.subtract(0, BODY, 0), target);
 	}
 
 	/** Which way a mob will go and how fast: it has only just begun to run. */
@@ -1689,6 +1814,11 @@ public final class AutoDirector {
 		return book.clip(from, eyes).isPresent() || book.clip(from, eyes.add(0, -target.getBbHeight() * CHEST, 0)).isPresent();
 	}
 
+	/** Whether it is large enough to hide somebody. */
+	private static boolean bulky(Entity entity) {
+		return entity instanceof LivingEntity || entity instanceof EndCrystal;
+	}
+
 	/** Whether somebody else, or a book, is before the target or right before the camera. */
 	private static boolean covered(Pos camera, Entity target) {
 		Vec3 from = vec(camera);
@@ -1696,7 +1826,7 @@ public final class AutoDirector {
 		if (behindABook(from, target)) {
 			return true;
 		}
-		for (Entity other : target.level().getEntities(target, new AABB(from, eyes).inflate(BY_THE_LENS), e -> e instanceof LivingEntity && Targets.canFollow(e))) {
+		for (Entity other : target.level().getEntities(target, new AABB(from, eyes).inflate(BY_THE_LENS), e -> bulky(e) && Targets.canFollow(e))) {
 			AABB box = other.getBoundingBox();
 			if (box.inflate(BY_THE_LENS).contains(from) || box.inflate(BESIDE).clip(from, eyes).isPresent()) {
 				return true;
@@ -1759,7 +1889,7 @@ public final class AutoDirector {
 	/** Whether somebody else is so near before the lens that there would be nothing else in the picture. */
 	public boolean byTheLens(Entity entity) {
 		CameraRig rig = CameraRig.get();
-		return on() && rig.active() && entity instanceof LivingEntity && entity != subject && rig.target().filter(t -> t == entity).isEmpty()
+		return on() && rig.active() && bulky(entity) && entity != subject && rig.target().filter(t -> t == entity).isEmpty()
 				&& entity.getBoundingBox().inflate(THROUGH).contains(vec(rig.pose().pos()));
 	}
 
@@ -1812,12 +1942,13 @@ public final class AutoDirector {
 	private boolean ruined(CameraRig rig, Entity target) {
 		if (rig.shown() == 0) {
 			// The camera is still where the last shot left it.
-			unseen = passes = 0;
+			unseen = passes = behind = 0;
 			return false;
 		}
 		unseen = !meantToShow(rig) || inPicture(rig, target) ? 0 : unseen + 1;
 		passes = vec(rig.pose().pos()).distanceTo(target.getEyePosition()) < TOO_NEAR ? passes + 1 : 0;
-		return unseen >= (shot.follows() ? UNSEEN_CHASE : UNSEEN) || switch (shot.kind()) {
+		behind = plantsMatter() && behindThings(vec(rig.pose().pos()), target.getEyePosition(), target) ? behind + 1 : 0;
+		return unseen >= (shot.follows() ? UNSEEN_CHASE : UNSEEN) || behind >= BEHIND_PLANTS || aboutHunter(shot) && inRock(hunter) || switch (shot.kind()) {
 			// It finds its way round corners by itself, and is only left when it is really too near.
 			case CHASE, STAIRS -> passes > PASSES || vec(rig.pose().pos()).distanceTo(target.getEyePosition()) < TOUCHES;
 			// The camera glides in, and would be too near before the next look.
@@ -1842,7 +1973,7 @@ public final class AutoDirector {
 		};
 	}
 
-	/** Whether walls leave a chase no room at the angle it has by then, as in a corridor, or did a moment ago; and on stairs. */
+	/** Whether walls leave a chase no room at the angle it has by then, as in a corridor, or did a moment ago; and on stairs, and where only the trail is free of plants and signs. */
 	private boolean narrow(Shot shot, double shown) {
 		if (!shot.follows() || trailSight < NEAREST_CHASE) {
 			return false;
@@ -1853,7 +1984,7 @@ public final class AutoDirector {
 		Pos eyes = pos(subject.getEyePosition());
 		Shot then = shot.after(shown);
 		Pos at = Framing.place(then, eyes, heading.yaw(1));
-		if (clearDistance(subject, eyes, at) < Framing.distance(then) || !elbowRoom(at, eyes, subject, ELBOW_ROOM)) {
+		if (clearDistance(subject, eyes, at) < Framing.distance(then) || !elbowRoom(at, eyes, subject, ELBOW_ROOM) || !free(vec(at), vec(eyes), subject) && free(onTrail(then, eyes), vec(eyes), subject)) {
 			if (shot == this.shot) {
 				narrowUntil = now() + ON_TRAIL;
 			}
