@@ -33,6 +33,8 @@ final class ClientTestKit {
 
 	/** Opens a flat single-player world, and closes it afterwards. */
 	static void inWorld(ClientGameTestContext context, Consumer<TestSingleplayerContext> body) {
+		// Not what the run before this one has left.
+		context.runOnClient(mc -> SettingsFile.get().set(ClientSettings.DEFAULTS));
 		context.runOnClient(ClientTestKit::drawEnough);
 		pictures = () -> context.computeOnClient(Minecraft::getFps);
 		try (TestSingleplayerContext world = context.worldBuilder().create()) {

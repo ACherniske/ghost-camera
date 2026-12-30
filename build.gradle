@@ -223,8 +223,11 @@ if (obfuscated) {
 
 // How many times as fast the game's clock goes in the client game tests. The machines of GitHub only just keep up with one.
 def testSpeed = "-Dghostcam.testSpeed=" + (findProperty("testSpeed") ?: (System.getenv("CI") ? 1 : 3))
+// Whether every block, mob and so on is tried, not only some of each.
+def sweepAll = "-Dghostcam.sweepAll=" + hasProperty("sweepAll")
 loom.runs.matching { it.name == "clientGameTest" }.configureEach {
 	vmArg testSpeed
+	vmArg sweepAll
 }
 
 // Write a JUnit-style report of the game tests (uploaded by CI).
@@ -370,7 +373,7 @@ if (stonecutter.eval(stonecutter.current.version, ">=26.3")) {
 tasks.register("runPackagedClientGameTest", net.fabricmc.loom.task.prod.ClientProductionRunTask) {
 	mods.setFrom(packagedJar, configurations.packagedMods, packagedTests.flatMap { it.archiveFile })
 	runDir = layout.buildDirectory.dir("run/packagedClient")
-	jvmArgs.addAll(packagedClientArgs + testSpeed)
+	jvmArgs.addAll(packagedClientArgs + testSpeed + sweepAll)
 }
 
 def gameTestApi = configurations.packagedGameTestApi
@@ -452,6 +455,8 @@ def joinClient = { String name, boolean camera ->
 		}
 		runDir = layout.buildDirectory.dir("run/join" + name)
 		programArgs.addAll("--username", name)
+		// Both start at the same moment, and one would find the libraries half unpacked by the other.
+		jvmArgs.add("-Dorg.lwjgl.system.SharedLibraryExtractPath=" + layout.buildDirectory.dir("run/natives" + name).get().asFile.absolutePath)
 		jvmArgs.addAll(packagedClientArgs + ["-Dfabric.client.gametest.modid=ghostcam-jointest",
 				"-Dghostcam.join.port=" + joinPort, "-Dghostcam.join.camera=" + camera])
 	}

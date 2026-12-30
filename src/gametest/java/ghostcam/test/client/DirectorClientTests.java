@@ -46,6 +46,7 @@ import net.minecraft.world.item.Items;
 import net.minecraft.world.level.ClipContext;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.phys.AABB;
+import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.HitResult;
 import net.minecraft.world.phys.Vec3;
 import static ghostcam.test.client.ClientTestKit.check;
@@ -129,6 +130,7 @@ public class DirectorClientTests extends DirectorStage {
 			kit.test("craneRises", this::craneRises, this::reset);
 			kit.test("revealComesOutFromBehindAPillar", this::revealComesOutFromBehindAPillar, this::reset);
 			kit.test("bigMobGetsItsEntrance", this::bigMobGetsItsEntrance, this::reset);
+			kit.test("mobThatGoesIntoTheRockIsLeft", this::mobThatGoesIntoTheRockIsLeft, this::reset);
 			kit.test("dangerIsToldFromWideToClose", this::dangerIsToldFromWideToClose, this::reset);
 			kit.test("entranceKeepsOutOfTheGrass", this::entranceKeepsOutOfTheGrass, this::reset);
 			kit.test("entranceKeepsOutOfTheGrassOnItsWay", this::entranceKeepsOutOfTheGrassOnItsWay, this::reset);
@@ -256,11 +258,11 @@ public class DirectorClientTests extends DirectorStage {
 		check(camera().pos().equals(at), "at the camera, was " + camera());
 		check(offCentre("Hamlet") < 1, "and turned to Hamlet, off by " + offCentre("Hamlet"));
 		check(context.computeOnClient(mc -> CameraRig.get().fov()) == 50, "with its field of view");
-		command("fill %d %d %d %d %d %d stone".formatted((int) Math.floor(start.x) + 3, (int) start.y, (int) start.z + 5, (int) Math.floor(start.x) + 3, (int) start.y + 6, (int) start.z + 15));
+		command("fill %d %d %d %d %d %d stone".formatted((int) Math.floor(start.x) + 3, (int) start.y, (int) Math.floor(start.z) + 5, (int) Math.floor(start.x) + 3, (int) start.y + 6, (int) Math.floor(start.z) + 15));
 		// Nobody looks at a wall for a second.
 		context.waitTicks(12);
 		boolean left = context.computeOnClient(mc -> AutoDirector.get().shot().filter(s -> s.kind() == Shot.Kind.CAMERA).isEmpty());
-		command("fill %d %d %d %d %d %d air".formatted((int) Math.floor(start.x) + 3, (int) start.y, (int) start.z + 5, (int) Math.floor(start.x) + 3, (int) start.y + 6, (int) start.z + 15));
+		command("fill %d %d %d %d %d %d air".formatted((int) Math.floor(start.x) + 3, (int) start.y, (int) Math.floor(start.z) + 5, (int) Math.floor(start.x) + 3, (int) start.y + 6, (int) Math.floor(start.z) + 15));
 		check(left, "a wall in the way ends the shot");
 	}
 
@@ -755,7 +757,7 @@ public class DirectorClientTests extends DirectorStage {
 	private void aDeathIsHeld() {
 		motion(0);
 		join("alice", start.add(0, 0, 8));
-		String box = "%d %d %d %d %d %d".formatted((int) Math.floor(start.x) - 1, (int) start.y, (int) start.z + 7, (int) Math.floor(start.x) + 1, (int) start.y + 3, (int) start.z + 9);
+		String box = "%d %d %d %d %d %d".formatted((int) Math.floor(start.x) - 1, (int) start.y, (int) Math.floor(start.z) + 7, (int) Math.floor(start.x) + 1, (int) start.y + 3, (int) Math.floor(start.z) + 9);
 		command("fill " + box + " stone hollow");
 		try {
 			context.waitTicks(5);
@@ -886,7 +888,7 @@ public class DirectorClientTests extends DirectorStage {
 		motion(0);
 		int x = (int) Math.floor(start.x);
 		int y = (int) start.y;
-		int z = (int) start.z;
+		int z = (int) Math.floor(start.z);
 		String all = "%d %d %d %d %d %d".formatted(x - 2, y, z + 4, x + 2, y + 28, z + 24);
 		command("fill " + all + " stone");
 		command("fill %d %d %d %d %d %d air".formatted(x - 1, y + 24, z + 5, x + 1, y + 26, z + 23));
@@ -930,7 +932,7 @@ public class DirectorClientTests extends DirectorStage {
 		motion(0);
 		int x = (int) Math.floor(start.x);
 		int y = (int) start.y;
-		int z = (int) start.z;
+		int z = (int) Math.floor(start.z);
 		String all = "%d %d %d %d %d %d".formatted(x - 2, y, z + 6, x + 30, y + 3, z + 30);
 		command("fill " + all + " stone");
 		command("fill %d %d %d %d %d %d air".formatted(x - 1, y, z + 6, x + 1, y + 2, z + 25));
@@ -968,7 +970,7 @@ public class DirectorClientTests extends DirectorStage {
 		motion(0);
 		int x = (int) Math.floor(start.x);
 		int y = (int) start.y;
-		int z = (int) start.z;
+		int z = (int) Math.floor(start.z);
 		String all = "%d %d %d %d %d %d".formatted(x - 2, y, z + 6, x + 2, y + 3, z + 30);
 		command("fill " + all + " stone");
 		command("fill %d %d %d %d %d %d air".formatted(x - 1, y, z + 6, x + 1, y + 2, z + 29));
@@ -994,7 +996,7 @@ public class DirectorClientTests extends DirectorStage {
 		motion(0);
 		int x = (int) Math.floor(start.x);
 		int y = (int) start.y;
-		int z = (int) start.z;
+		int z = (int) Math.floor(start.z);
 		for (int i = 0; i < 16; i++) {
 			command("fill %d %d %d %d %d %d stone".formatted(x - 2, y, z + 14 + i, x + 2, y + i, z + 14 + i));
 			if (i < 15) {
@@ -1030,7 +1032,7 @@ public class DirectorClientTests extends DirectorStage {
 		motion(0);
 		int x = (int) Math.floor(start.x);
 		int y = (int) start.y;
-		int z = (int) start.z;
+		int z = (int) Math.floor(start.z);
 		String all = "%d %d %d %d %d %d".formatted(x - 12, y, z + 4, x + 12, y + 8, z + 40);
 		command("fill " + all + " stone hollow");
 		command("fill %d %d %d %d %d %d stone".formatted(x - 11, y, z + 5, x + 11, y + 7, z + 15));
@@ -1058,7 +1060,7 @@ public class DirectorClientTests extends DirectorStage {
 		motion(0);
 		int x = (int) Math.floor(start.x);
 		int y = (int) start.y;
-		int z = (int) start.z;
+		int z = (int) Math.floor(start.z);
 		String all = "%d %d %d %d %d %d".formatted(x - 12, y, z + 4, x + 12, y + 8, z + 40);
 		command("fill " + all + " stone hollow");
 		command("fill %d %d %d %d %d %d stone".formatted(x - 11, y, z + 5, x + 11, y + 7, z + 15));
@@ -1183,10 +1185,10 @@ public class DirectorClientTests extends DirectorStage {
 	private void chaseIntoATunnelMovesToItsMiddle() {
 		motion(0);
 		join("alice", start.add(0, 0, 8));
-		String at = "%d %d %d %d %d %d".formatted((int) Math.floor(start.x) - 2, (int) start.y - 1, (int) start.z + 14, (int) Math.floor(start.x) + 2, (int) start.y + 3, (int) start.z + 60);
+		String at = "%d %d %d %d %d %d".formatted((int) Math.floor(start.x) - 2, (int) start.y - 1, (int) Math.floor(start.z) + 14, (int) Math.floor(start.x) + 2, (int) start.y + 3, (int) Math.floor(start.z) + 60);
 		command("fill " + at + " stone hollow");
 		// Three wide and three high, and open at the front.
-		command("fill %d %d %d %d %d %d air".formatted((int) Math.floor(start.x) - 1, (int) start.y, (int) start.z + 14, (int) Math.floor(start.x) + 1, (int) start.y + 2, (int) start.z + 14));
+		command("fill %d %d %d %d %d %d air".formatted((int) Math.floor(start.x) - 1, (int) start.y, (int) Math.floor(start.z) + 14, (int) Math.floor(start.x) + 1, (int) start.y + 2, (int) Math.floor(start.z) + 14));
 		try {
 			film("alice");
 			Shot last = shot();
@@ -1205,7 +1207,7 @@ public class DirectorClientTests extends DirectorStage {
 			check(off < 0.35, "in the middle of the tunnel, off by " + off + " in " + chase);
 		} finally {
 			command("fill " + at + " air replace stone");
-			command("fill %d %d %d %d %d %d grass_block".formatted((int) Math.floor(start.x) - 2, (int) start.y - 1, (int) start.z + 14, (int) Math.floor(start.x) + 2, (int) start.y - 1, (int) start.z + 60));
+			command("fill %d %d %d %d %d %d grass_block".formatted((int) Math.floor(start.x) - 2, (int) start.y - 1, (int) Math.floor(start.z) + 14, (int) Math.floor(start.x) + 2, (int) start.y - 1, (int) Math.floor(start.z) + 60));
 		}
 	}
 
@@ -1213,21 +1215,21 @@ public class DirectorClientTests extends DirectorStage {
 		join("alice", start.add(0, 0, 8));
 		var open = firstShots();
 		check(open.contains(Shot.Kind.HIGH) && open.contains(Shot.Kind.SIDE), "from above and from the side in the open, was " + open);
-		String at = "%d %d %d %d %d %d".formatted((int) Math.floor(start.x) - 2, (int) start.y - 1, (int) start.z + 15, (int) Math.floor(start.x) + 2, (int) start.y + 3, (int) start.z + 40);
+		String at = "%d %d %d %d %d %d".formatted((int) Math.floor(start.x) - 2, (int) start.y - 1, (int) Math.floor(start.z) + 15, (int) Math.floor(start.x) + 2, (int) start.y + 3, (int) Math.floor(start.z) + 40);
 		command("fill " + at + " stone hollow");
-		command("fill %d %d %d %d %d %d air".formatted((int) Math.floor(start.x) - 1, (int) start.y, (int) start.z + 15, (int) Math.floor(start.x) + 1, (int) start.y + 2, (int) start.z + 15));
+		command("fill %d %d %d %d %d %d air".formatted((int) Math.floor(start.x) - 1, (int) start.y, (int) Math.floor(start.z) + 15, (int) Math.floor(start.x) + 1, (int) start.y + 2, (int) Math.floor(start.z) + 15));
 		try {
 			var door = firstShots();
 			check(!door.contains(Shot.Kind.HIGH) && !door.contains(Shot.Kind.SIDE), "she is in the tunnel in a second, was " + door);
 		} finally {
 			command("fill " + at + " air replace stone");
-			command("fill %d %d %d %d %d %d grass_block".formatted((int) Math.floor(start.x) - 2, (int) start.y - 1, (int) start.z + 15, (int) Math.floor(start.x) + 2, (int) start.y - 1, (int) start.z + 40));
+			command("fill %d %d %d %d %d %d grass_block".formatted((int) Math.floor(start.x) - 2, (int) start.y - 1, (int) Math.floor(start.z) + 15, (int) Math.floor(start.x) + 2, (int) start.y - 1, (int) Math.floor(start.z) + 40));
 		}
 	}
 
 	private void wallAheadLeavesNoShotFromTheSide() {
 		join("alice", start.add(0, 0, 8));
-		String at = "%d %d %d %d %d %d".formatted((int) Math.floor(start.x) - 12, (int) start.y, (int) start.z + 17, (int) Math.floor(start.x) + 12, (int) start.y + 5, (int) start.z + 17);
+		String at = "%d %d %d %d %d %d".formatted((int) Math.floor(start.x) - 12, (int) start.y, (int) Math.floor(start.z) + 17, (int) Math.floor(start.x) + 12, (int) start.y + 5, (int) Math.floor(start.z) + 17);
 		command("fill " + at + " stone");
 		try {
 			var kinds = firstShots();
@@ -1277,7 +1279,7 @@ public class DirectorClientTests extends DirectorStage {
 	private void chaseInATunnelKeepsOffTheWalls() {
 		join("alice", start.add(0, 0, 8));
 		// Three wide and three high.
-		String at = "%d %d %d %d %d %d".formatted((int) Math.floor(start.x) - 2, (int) start.y - 1, (int) start.z, (int) Math.floor(start.x) + 2, (int) start.y + 3, (int) start.z + 110);
+		String at = "%d %d %d %d %d %d".formatted((int) Math.floor(start.x) - 2, (int) start.y - 1, (int) Math.floor(start.z), (int) Math.floor(start.x) + 2, (int) start.y + 3, (int) Math.floor(start.z) + 110);
 		command("fill " + at + " stone hollow");
 		try {
 			film("alice");
@@ -1296,7 +1298,7 @@ public class DirectorClientTests extends DirectorStage {
 			check(chases > 30, "a chase, was " + chases);
 		} finally {
 			command("fill " + at + " air replace stone");
-			command("fill %d %d %d %d %d %d grass_block".formatted((int) Math.floor(start.x) - 2, (int) start.y - 1, (int) start.z, (int) Math.floor(start.x) + 2, (int) start.y - 1, (int) start.z + 110));
+			command("fill %d %d %d %d %d %d grass_block".formatted((int) Math.floor(start.x) - 2, (int) start.y - 1, (int) Math.floor(start.z), (int) Math.floor(start.x) + 2, (int) start.y - 1, (int) Math.floor(start.z) + 110));
 		}
 	}
 
@@ -1367,7 +1369,8 @@ public class DirectorClientTests extends DirectorStage {
 			summon("ravager", "Beast", start.add(5, 0, 2), 0);
 			attack("Beast");
 			film("alice");
-			var shown = java.util.EnumSet.noneOf(Shot.Kind.class);
+			var shown = EnumSet.noneOf(Shot.Kind.class);
+			int[] danger = {0};
 			double z = 8;
 			for (int i = 0; i < 260; i++) {
 				z += 0.25;
@@ -1388,9 +1391,11 @@ public class DirectorClientTests extends DirectorStage {
 				context.waitTick();
 				if (i > 20) {
 					shown.add(kind());
+					danger[0] += context.computeOnClient(mc -> AutoDirector.get().inDanger()) ? 1 : 0;
 				}
 			}
-			check(java.util.EnumSet.of(Shot.Kind.CHASE, Shot.Kind.STAIRS).containsAll(shown), "only from behind, were " + shown);
+			shown.retainAll(EnumSet.of(Shot.Kind.PURSUIT, Shot.Kind.HUNTER, Shot.Kind.MONSTER, Shot.Kind.SURPRISE));
+			check(shown.isEmpty() && danger[0] == 0, "nothing of a mob nobody can see, were " + shown + " and " + danger[0] + " ticks of danger");
 		} finally {
 			command("fill " + passage + "air");
 		}
@@ -1632,6 +1637,33 @@ public class DirectorClientTests extends DirectorStage {
 		for (int i = 0; i < 200; i++) {
 			context.waitTick();
 			check(kind() != Shot.Kind.MONSTER, "only once");
+		}
+	}
+
+	/** As a vex does that goes back through the wall. */
+	private void mobThatGoesIntoTheRockIsLeft() {
+		for (Shot.Kind kind : new Shot.Kind[] {Shot.Kind.MONSTER, Shot.Kind.SURPRISE}) {
+			boolean seen = kind == Shot.Kind.MONSTER;
+			join("alice", start.add(0, 0, seen ? 16 : 14));
+			if (seen) {
+				world.getServer().runOnServer(s -> s.getPlayerList().getPlayers().getLast().setYHeadRot(180));
+			}
+			film("alice");
+			context.waitTicks(seen ? 30 : 65);
+			summon("ravager", "Beast", start.add(0, 0, seen ? 4 : 5), 0);
+			attack("Beast");
+			waitForKind(kind);
+			context.waitTicks(5);
+			String rock = box(-2, 0, 2, 2, 4, 6);
+			command("fill " + rock + "stone");
+			try {
+				waitUntil(mc -> mc.level.getBlockState(BlockPos.containing(entity(mc, "Beast").orElseThrow().getEyePosition())).isSolidRender(), "it is in the rock");
+				context.waitTicks(3);
+				check(kind() != kind, "no shot of what is in the rock, was " + shot());
+			} finally {
+				command("fill " + rock + "air");
+			}
+			reset();
 		}
 	}
 
@@ -2139,10 +2171,10 @@ public class DirectorClientTests extends DirectorStage {
 	/** Lanterns hang from the ceiling of a corridor, where a high camera would hit each of them. */
 	private void chaseKeepsOffLanterns() {
 		join("alice", start.add(0, 0, 8));
-		String at = "%d %d %d %d %d %d".formatted((int) Math.floor(start.x) - 2, (int) start.y - 1, (int) start.z, (int) Math.floor(start.x) + 2, (int) start.y + 4, (int) start.z + 110);
+		String at = "%d %d %d %d %d %d".formatted((int) Math.floor(start.x) - 2, (int) start.y - 1, (int) Math.floor(start.z), (int) Math.floor(start.x) + 2, (int) start.y + 4, (int) Math.floor(start.z) + 110);
 		command("fill " + at + " stone hollow");
 		for (int z = 4; z < 110; z += 5) {
-			command("setblock %d %d %d lantern[hanging=true]".formatted((int) Math.floor(start.x), (int) start.y + 3, (int) start.z + z));
+			command("setblock %d %d %d lantern[hanging=true]".formatted((int) Math.floor(start.x), (int) start.y + 3, (int) Math.floor(start.z) + z));
 		}
 		try {
 			film("alice");
@@ -2164,7 +2196,7 @@ public class DirectorClientTests extends DirectorStage {
 			check(chases > 30, "a chase, was " + chases);
 		} finally {
 			command("fill " + at + " air");
-			command("fill %d %d %d %d %d %d grass_block".formatted((int) Math.floor(start.x) - 2, (int) start.y - 1, (int) start.z, (int) Math.floor(start.x) + 2, (int) start.y - 1, (int) start.z + 110));
+			command("fill %d %d %d %d %d %d grass_block".formatted((int) Math.floor(start.x) - 2, (int) start.y - 1, (int) Math.floor(start.z), (int) Math.floor(start.x) + 2, (int) start.y - 1, (int) Math.floor(start.z) + 110));
 		}
 	}
 
@@ -2181,6 +2213,7 @@ public class DirectorClientTests extends DirectorStage {
 				var chest = BlockPos.containing(start.add(0, 0, 4));
 				s.overworld().blockEvent(chest, s.overworld().getBlockState(chest).getBlock(), 1, 1);
 			});
+			waitUntil(mc -> entity(mc, "alice").orElseThrow().pick(5, 1, false) instanceof BlockHitResult hit && hit.getBlockPos().equals(BlockPos.containing(start.add(0, 0, 4))), "she looks at the chest");
 			context.waitTicks(10);
 			int[] near = {0};
 			eachShot(120, shot -> {
@@ -2189,7 +2222,7 @@ public class DirectorClientTests extends DirectorStage {
 					Pos at = camera().pos();
 					Vec3 chest = Vec3.atCenterOf(BlockPos.containing(start.add(0, 0, 4)));
 					var hit = context.computeOnClient(mc -> mc.level.clip(new ClipContext(new Vec3(at.x(), at.y(), at.z()), chest, ClipContext.Block.VISUAL, ClipContext.Fluid.NONE, mc.player)));
-					check(hit.getType() == HitResult.Type.MISS || hit.getBlockPos().equals(BlockPos.containing(chest)), "the chest in sight in " + shot);
+					check(hit.getType() == HitResult.Type.MISS || hit.getBlockPos().equals(BlockPos.containing(chest)), "the chest in sight in " + shot + " from " + at + ", but " + hit.getBlockPos() + " is before it, she is at " + context.computeOnClient(mc -> entity(mc, "alice").orElseThrow().position() + " looking " + entity(mc, "alice").orElseThrow().getXRot()));
 				}
 			});
 			check(near[0] > 15, "shots from near, was " + near[0]);
@@ -2381,10 +2414,10 @@ public class DirectorClientTests extends DirectorStage {
 	/** Under a ceiling as low as they are, a camera above her would have each of them right before it. */
 	private void noLanternBeforeTheLens() {
 		join("alice", start.add(0, 0, 8));
-		String at = "%d %d %d %d %d %d".formatted((int) Math.floor(start.x) - 2, (int) start.y - 1, (int) start.z, (int) Math.floor(start.x) + 2, (int) start.y + 3, (int) start.z + 110);
+		String at = "%d %d %d %d %d %d".formatted((int) Math.floor(start.x) - 2, (int) start.y - 1, (int) Math.floor(start.z), (int) Math.floor(start.x) + 2, (int) start.y + 3, (int) Math.floor(start.z) + 110);
 		command("fill " + at + " stone hollow");
 		for (int z = 4; z < 110; z += 5) {
-			command("setblock %d %d %d lantern[hanging=true]".formatted((int) Math.floor(start.x), (int) start.y + 2, (int) start.z + z));
+			command("setblock %d %d %d lantern[hanging=true]".formatted((int) Math.floor(start.x), (int) start.y + 2, (int) Math.floor(start.z) + z));
 		}
 		try {
 			film("alice");
@@ -2418,11 +2451,10 @@ public class DirectorClientTests extends DirectorStage {
 				}
 			}
 			check(chases > 30, "a chase, was " + chases);
-			// Now and then one is a hair over that for a single tick, at the edge of the picture.
-			check(hidden <= 1, "a lantern before the lens for " + hidden + " of " + chases + " ticks, the worst " + when);
+			check(hidden == 0, "a lantern before the lens for " + hidden + " of " + chases + " ticks, the worst " + when);
 		} finally {
 			command("fill " + at + " air");
-			command("fill %d %d %d %d %d %d grass_block".formatted((int) Math.floor(start.x) - 2, (int) start.y - 1, (int) start.z, (int) Math.floor(start.x) + 2, (int) start.y - 1, (int) start.z + 110));
+			command("fill %d %d %d %d %d %d grass_block".formatted((int) Math.floor(start.x) - 2, (int) start.y - 1, (int) Math.floor(start.z), (int) Math.floor(start.x) + 2, (int) start.y - 1, (int) Math.floor(start.z) + 110));
 		}
 	}
 

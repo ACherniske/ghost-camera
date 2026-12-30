@@ -190,7 +190,7 @@ abstract class DirectorStage implements FabricClientGameTest {
 	String box(int x, int y, int z, int toX, int toY, int toZ) {
 		int sx = (int) Math.floor(start.x);
 		int sy = (int) start.y;
-		int sz = (int) start.z;
+		int sz = (int) Math.floor(start.z);
 		return "%d %d %d %d %d %d ".formatted(sx + x, sy + y, sz + z, sx + toX, sy + toY, sz + toZ);
 	}
 

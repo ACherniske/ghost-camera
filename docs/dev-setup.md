@@ -15,7 +15,7 @@ Everything runs locally with one Minecraft account. Dev runs are offline-mode, s
 | `./gradlew :26.3:build` | Builds the mod jar into `versions/26.3/build/libs/`. |
 | `./gradlew build` | Builds a jar for every version of Minecraft. |
 | `./gradlew :26.3:runGameTest` | Server game tests, without a window. |
-| `./gradlew :26.3:runClientGameTest` | Client game tests. Opens a real game window for several minutes; don't click in it. Its clock goes three times as fast; `-PtestSpeed=1` is the normal speed. |
+| `./gradlew :26.3:runClientGameTest` | Client game tests. Opens a real game window for several minutes; don't click in it. Its clock goes three times as fast; `-PtestSpeed=1` is the normal speed. One test class films every block, mob, effect and so on of the game, but only one in eight of them; before a release add `-PsweepAll` for all, which takes a quarter of an hour more. |
 | `./gradlew :26.3:runPackagedGameTest` and `:26.3:runPackagedClientGameTest` | The same tests with the finished jar in a normal game, as GitHub runs them. `-PmodJar=<file>` takes another jar. |
 | `./gradlew :26.3:runJoinTest` | A server on its own, a player without the mod and a camera on a bad connection, all three at once. Takes a minute. `-PserverJar=<file>` gives the server another jar than the camera, such as an older release. |
 | `./gradlew :26.3:runServer` | Local test server in `run/`. |
