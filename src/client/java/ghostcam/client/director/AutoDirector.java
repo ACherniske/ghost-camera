@@ -734,9 +734,9 @@ public final class AutoDirector {
 		return all;
 	}
 
-	/** On the ground, or held by water or a ladder: what is higher is a jump. */
+	/** On the ground, or held by water, a ladder or a bed: what is higher is a jump. */
 	private static boolean stands(Entity target) {
-		return target.onGround() || target.isInWater() || target.isPassenger() || target instanceof LivingEntity living && living.onClimbable();
+		return target.onGround() || target.isInWater() || target.isPassenger() || target instanceof LivingEntity living && (living.onClimbable() || living.isSleeping());
 	}
 
 	/** Whether the target has come into a big room, and the best corner of the one it is in. */
