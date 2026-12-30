@@ -1,6 +1,7 @@
 package ghostcam.core.camera;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import ghostcam.core.camera.Follow.Target;
 import ghostcam.core.geom.Pos;
@@ -217,5 +218,28 @@ class UnevenFramesTest {
 	void throughATunnel() {
 		World world = (x, y, z) -> y > 0 && y < 2 && (Math.abs(x) < 0.5 && z > 0 && z < 20.5 || z > 19.5 && z < 20.5 && x > -0.5 && x < 12.5 || x > 11.5 && x < 12.5 && z > 19.5 && z < 50);
 		filmed(run(world, (x, z) -> 0, 0, 2, 0, 20, 12, 20, 12, 45));
+	}
+
+	/** On wings in a circle, 25 blocks a second. Now and then two pictures come at almost the same moment, though they show her at different places. */
+	@Test
+	void picturesAtTheSameMomentDoNotHurlItAway() {
+		var random = new Random(1);
+		double most = 0;
+		for (Follow.Style chase : CHASES) {
+			for (int run = 0; run < RUNS; run++) {
+				var follow = new Follow();
+				follow.setStyle(chase);
+				var pose = new CameraPose(new Pos(0, 0, 0), 0, 0);
+				double round = 0;
+				for (int picture = 0; picture < 2000; picture++) {
+					round += 25.0 / 20 / 80;
+					double seconds = random.nextInt(20) == 0 ? 1e-5 : 1.0 / 80;
+					Pos eyes = new Pos(20 * Math.sin(round), 40 + 5 * Math.sin(round * 1.2), 20 * Math.cos(round));
+					pose = follow.frame(FollowMode.CHASE, pose, new Target(eyes, (float) Math.toDegrees(-round) - 90, 0), seconds, UnevenFramesTest::dist);
+					most = Math.max(most, dist(pose.pos(), eyes) - Math.hypot(chase.distance(), chase.height()));
+				}
+			}
+		}
+		assertTrue(most < 6, "it falls back by " + most);
 	}
 }

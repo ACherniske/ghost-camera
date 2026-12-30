@@ -307,7 +307,7 @@ public final class Follow {
 		Pos from = minus(plus(current.pos(), moved), next.pos());
 		if (flight == null) {
 			flight = from;
-			flightSpeed = wasOff == null || wasFor <= 0 ? NONE : new Pos((was.x() - wasOff.x()) / wasFor, (was.y() - wasOff.y()) / wasFor, (was.z() - wasOff.z()) / wasFor);
+			flightSpeed = wasOff == null || wasFor <= 0 ? NONE : slower(new Pos((was.x() - wasOff.x()) / wasFor, (was.y() - wasOff.y()) / wasFor, (was.z() - wasOff.z()) / wasFor));
 		} else if (distance(flight, from) > RUSHES * seconds) {
 			// Now it is another place again.
 			flight = from;
@@ -368,6 +368,12 @@ public final class Follow {
 			before = on;
 		}
 		return null;
+	}
+
+	/** Two pictures at almost the same moment would make it a thousand blocks a second. */
+	private static Pos slower(Pos speed) {
+		double fast = distance(speed, NONE);
+		return fast <= RUSHES ? speed : along(NONE, speed, RUSHES / fast);
 	}
 
 	private static boolean free(Pos from, Pos to, Sight sight) {
@@ -559,9 +565,10 @@ public final class Follow {
 		double leaves = 0;
 		double rises = 0;
 		if (wasOff != null && wasFor > 0) {
-			turns = Math.IEEEremainder(way - Math.atan2(wasOff.z(), wasOff.x()), 2 * Math.PI) / wasFor;
-			leaves = (away - Math.hypot(wasOff.x(), wasOff.z())) / wasFor;
-			rises = (from.y() - wasOff.y()) / wasFor;
+			double fastest = RUSHES / Math.max(away, 1);
+			turns = Math.clamp(Math.IEEEremainder(way - Math.atan2(wasOff.z(), wasOff.x()), 2 * Math.PI) / wasFor, -fastest, fastest);
+			leaves = Math.clamp((away - Math.hypot(wasOff.x(), wasOff.z())) / wasFor, -RUSHES, RUSHES);
+			rises = Math.clamp((from.y() - wasOff.y()) / wasFor, -RUSHES, RUSHES);
 		}
 		if (Math.abs(round) > Math.PI / 2 && turns * round > 0 && Math.abs(turns) > 1) {
 			// It is already on the way round the other side.
