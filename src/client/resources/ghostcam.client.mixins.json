@@ -1,0 +1,30 @@
+{
+	"required": true,
+	"package": "ghostcam.client.mixin",
+	"compatibilityLevel": "JAVA_25",
+	"client": [
+		"BookScreenAccess",
+		"BossBarsAccess",
+		"CameraMixin",
+		"ClientLevelMixin",
+		"ClientPacketListenerMixin",
+		"ContainerScreenAccess",
+		"EntityRendererMixin",
+		"GameRendererMixin",
+		"HudMixin",
+		"KeyboardInputMixin",
+		"LevelEventHandlerMixin",
+		"LevelExtractorMixin",
+		"LightmapRenderStateExtractorMixin",
+		"LocalPlayerMixin",
+		"MinecraftMixin",
+		"MouseHandlerMixin",
+		"SightMixin",
+		"HandsBefore263Mixin",
+		"ScreenEffectsBefore263Mixin",
+		"SoundEngineMixin"
+	],
+	"injectors": {
+		"defaultRequire": 1
+	}
+}

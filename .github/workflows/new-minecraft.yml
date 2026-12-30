@@ -1,0 +1,25 @@
+# Look for a new release of Minecraft every day, and open an issue for it. GitHub then tells the owner.
+name: new-minecraft
+
+on:
+  schedule:
+    - cron: '17 14 * * *'
+  workflow_dispatch:
+    inputs:
+      leave_out:
+        description: To try it, a version to treat as not supported yet, such as 26.4.1
+        default: ''
+
+permissions:
+  contents: read
+  issues: write
+
+jobs:
+  look:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+      - run: python3 .github/scripts/new_minecraft.py
+        env:
+          GH_TOKEN: ${{ github.token }}
+          LEAVE_OUT: ${{ inputs.leave_out }}

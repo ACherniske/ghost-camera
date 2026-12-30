@@ -1,0 +1,32 @@
+{
+	"schemaVersion": 1,
+	"id": "ghostcam",
+	"version": "${version}",
+	"name": "Ghost Camera",
+	"description": "Spectator and cinematic camera for minigames: follow players and mobs, preset cameras, zones, and full audio at a distance.",
+	"authors": ["ACherniske"],
+	"license": "MIT",
+	"icon": "assets/ghostcam/icon.png",
+	"environment": "*",
+	"entrypoints": {
+		"main": ["ghostcam.GhostCam"],
+		"client": ["ghostcam.client.GhostCamClient"],
+		"voicechat": ["ghostcam.server.voice.GhostVoicePlugin"]
+	},
+	"mixins": [
+		"ghostcam.mixins.json",
+		{
+			"config": "ghostcam.client.mixins.json",
+			"environment": "client"
+		}
+	],
+	"depends": {
+		"fabricloader": ">=0.20.1",
+		"minecraft": "${minecraft_range}",
+		"java": ">=${java_version}",
+		"fabric-api": "*"
+	},
+	"breaks": {
+		"freecam": "*"
+	}
+}

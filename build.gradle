@@ -1,0 +1,308 @@
+// Minecraft 1 still comes with obfuscated names, which the older kind of Loom turns into the ones used here.
+def obfuscated = stonecutter.eval(stonecutter.current.version, "<26")
+apply plugin: obfuscated ? 'net.fabricmc.fabric-loom-remap' : 'net.fabricmc.fabric-loom'
+def java_version = obfuscated ? 21 : 25
+
+// One jar for each version of Minecraft, told apart by the end of its name.
+version = "${project.version}+${project.minecraft_version}"
+base.archivesName = rootProject.name
+
+// The sources are for the version in stonecutter.gradle. These names differ in others; all else that does is behind "//? if" there.
+def renamed = [
+	'>=26.4': [
+		'net.minecraft.client.renderer.RenderPipelines': 'net.minecraft.client.gui.GuiPipeline',
+		'RenderPipelines.GUI_TEXTURED': 'GuiPipeline.TEXTURED',
+		'com.mojang.renderpearl.api.pipeline.RenderPipeline;': 'net.minecraft.client.gui.GuiPipeline;',
+		'com/mojang/renderpearl/api/pipeline/RenderPipeline;': 'net/minecraft/client/gui/GuiPipeline;',
+		'RenderPipeline pipeline': 'GuiPipeline pipeline',
+		'LevelRenderContext': 'LevelSubmitContext',
+		'com.mojang.brigadier.arguments.StringArgumentType': 'net.minecraft.commands.arguments.StringArgument',
+		'StringArgumentType.': 'StringArgument.',
+		'packet.getPlayerId()': 'packet.playerId()',
+		'packet.getItemId()': 'packet.itemId()',
+		'packet.getAmount()': 'packet.amount()',
+		'ClientboundTakeItemEntityPacket;getItemId()I': 'ClientboundTakeItemEntityPacket;itemId()I',
+	],
+	'<26.3': [
+		'living.isSwinging()': 'living.swinging',
+		'bundle.itemCopies()': 'bundle.itemCopyStream()',
+		'display.type()': 'display.getType()',
+		'display.title()': 'display.getTitle()',
+		'display.icon()': 'display.getIcon()',
+		'display.announceToChat()': 'display.shouldAnnounceChat()',
+		'com.mojang.renderpearl.api.pipeline.RenderPipeline;': 'com.mojang.blaze3d.pipeline.RenderPipeline;',
+		'com/mojang/renderpearl/api/pipeline/RenderPipeline;': 'com/mojang/blaze3d/pipeline/RenderPipeline;',
+		'Frustum;DDDFJ)Z': 'Frustum;DDD)Z',
+		'InputConstants.Type.KEYBOARD': 'InputConstants.Type.KEYSYM',
+		'rm.entityIds()': 'rm.getEntityIds()',
+		'new Vec3(p.x(), p.y(), p.z()).distanceTo(pos) < 0.01': 'new Vec3(p.getX(), p.getY(), p.getZ()).distanceTo(pos) < 0.01',
+		'swing(InteractionHand.OFF_HAND, SwingAnimation.DEFAULT, false)': 'swing(InteractionHand.OFF_HAND)',
+		'setPermanentlyInvulnerable(true)': 'setInvulnerable(true)',
+	],
+	'<26.2': [
+		'Items.BANNER.black()': 'Items.BLACK_BANNER',
+		'Items.DYE.white()': 'Items.WHITE_DYE',
+		'.gui.setScreen(': '.setScreen(',
+		'.gui.screen()': '.screen',
+		'.gui.hud.': '.gui.',
+		'net.minecraft.client.gui.Hud;': 'net.minecraft.client.gui.Gui;',
+		'net/minecraft/client/gui/Hud;': 'net/minecraft/client/gui/Gui;',
+		'Hud.class': 'Gui.class',
+		'Hud.getMobEffectSprite(': 'Gui.getMobEffectSprite(',
+		'Hud hud,': 'Gui hud,',
+		'gameRenderer.mainCamera()': 'gameRenderer.getMainCamera()',
+		'gameRenderer.gameRenderState()': 'gameRenderer.getGameRenderState()',
+		'GameRenderer;nightVisionScale(': 'GameRenderer;getNightVisionScale(',
+		'entity.EntityTypes;': 'entity.EntityType;',
+		'EntityTypes.': 'EntityType.',
+		'SpeleothemBlock': 'PointedDripstoneBlock',
+		'submitHandsWithItems': 'renderHandsWithItems',
+		'submitArmWithItem': 'renderArmWithItem',
+		'net.minecraft.client.renderer.extract.LevelExtractor;': 'net.minecraft.client.renderer.LevelRenderer;',
+		'LevelExtractor.class': 'LevelRenderer.class',
+		'Lnet/minecraft/client/renderer/extract/LevelExtractor;isEntityVisible(': 'Lnet/minecraft/client/renderer/entity/EntityRenderDispatcher;shouldRender(',
+	],
+	'>=26 <26.2': [
+		'world.getConnection().waitForChunksRender()': 'world.getClientLevel().waitForChunksRender()',
+	],
+	'<26': [
+		'world.getConnection().waitForChunksRender()': 'world.getClientWorld().waitForChunksRender()',
+		'GuiGraphicsExtractor': 'GuiGraphics',
+		'graphics.text(': 'graphics.drawString(',
+		'graphics.centeredText(': 'graphics.drawCenteredString(',
+		'graphics.textWithBackdrop(': 'graphics.drawStringWithBackdrop(',
+		'graphics.fakeItem(': 'graphics.renderFakeItem(',
+		'graphics.itemDecorations(': 'graphics.renderItemDecorations(',
+		'graphics.outline(': 'graphics.renderOutline(',
+		'graphics.map(': 'graphics.submitMapRenderState(',
+		'ChunkPos.pack(': 'ChunkPos.asLong(',
+		'ChunkPos.unpack(packed)': 'new ChunkPos(packed)',
+		'ChunkPos.containing(': 'new ChunkPos(',
+		'PayloadTypeRegistry.serverboundPlay()': 'PayloadTypeRegistry.playC2S()',
+		'PayloadTypeRegistry.clientboundPlay()': 'PayloadTypeRegistry.playS2C()',
+		'ServerEntityLevelChangeEvents': 'ServerEntityWorldChangeEvents',
+		'AFTER_PLAYER_CHANGE_LEVEL': 'AFTER_PLAYER_CHANGE_WORLD',
+		'client.keymapping.v1.KeyMappingHelper': 'client.keybinding.v1.KeyBindingHelper',
+		'KeyMappingHelper.registerKeyMapping(': 'KeyBindingHelper.registerKeyBinding(',
+		'net.minecraft.client.renderer.state.level.': 'net.minecraft.client.renderer.state.',
+		'net/minecraft/client/renderer/state/level/': 'net/minecraft/client/renderer/state/',
+		'addClientSystemMessage(': 'addMessage(',
+		'box.nonEmptyItemCopyStream()': 'box.nonEmptyStream().map(ItemStack::copy)',
+		'net.minecraft.util.LightCoordsUtil;': 'net.minecraft.client.renderer.LightTexture;',
+		'LightCoordsUtil.FULL_BRIGHT': 'LightTexture.FULL_BRIGHT',
+		'extractContent(': 'renderContent(',
+		'chunk.pack()': 'chunk.toLong()',
+		'chunkAt(cameraOf(zone)).z()': 'chunkAt(cameraOf(zone)).z',
+		'new ClientboundSetTimePacket(1L, Map.of())': 'new ClientboundSetTimePacket(1L, 1L, true)',
+		'ItemStackTemplate.fromNonEmptyStack(new ItemStack(Items.ARROW, 23))': 'new ItemStack(Items.ARROW, 23)',
+		'ItemStackTemplate.fromNonEmptyStack(new ItemStack(Items.EMERALD, 11))': 'new ItemStack(Items.EMERALD, 11)',
+		'pos.pack()': 'pos.toLong()',
+		'cameraChunk.pack()': 'cameraChunk.toLong()',
+		'chunk.x(), chunk.z()': 'chunk.x, chunk.z',
+		'zoneChunk.x(), zoneChunk.z()': 'zoneChunk.x, zoneChunk.z',
+		'camera.x() + 5, camera.z())': 'camera.x + 5, camera.z)',
+		'camera.x() + 2, camera.z())': 'camera.x + 2, camera.z)',
+		'16) + 1, camera.z()': '16) + 1, camera.z',
+		'16) + 2, camera.z()': '16) + 2, camera.z',
+		'net.minecraft.world.inventory.ContainerInput;': 'net.minecraft.world.inventory.ClickType;',
+		'ContainerInput.': 'ClickType.',
+		'multiplayer.chat.GuiMessage': 'GuiMessage',
+		'KeyMappingHelper.getBoundKeyOf(': 'KeyBindingHelper.getBoundKeyOf(',
+		'"extractItemHotbar"': '"renderItemHotbar"',
+		'"extractVignette"': '"renderVignette"',
+		'"extractOverlayMessage"': '"renderOverlayMessage"',
+		';textWithBackdrop(': ';drawStringWithBackdrop(',
+		'"textWithBackdrop"': '"drawStringWithBackdrop"',
+		'"text(Lnet': '"drawString(Lnet',
+		'method = "map"': 'method = "submitMapRenderState"',
+		'"extractCameraOverlays"': '"renderCameraOverlays"',
+		'"extractCrosshair"': '"renderCrosshair"',
+		'"extractEffects"': '"renderEffects"',
+		'"extractHotbarAndDecorations"': '"renderHotbarAndDecorations"',
+		'client.rendering.v1.level.LevelRenderContext;': 'client.rendering.v1.world.WorldRenderContext;',
+		'client.rendering.v1.level.LevelRenderEvents;': 'client.rendering.v1.world.WorldRenderEvents;',
+		'LevelRenderContext context': 'WorldRenderContext context',
+		'LevelRenderEvents.COLLECT_SUBMITS': 'WorldRenderEvents.BEFORE_ENTITIES',
+		'context.poseStack()': 'context.matrices()',
+		'context.submitNodeCollector()': 'context.commandQueue()',
+		'context.levelState()': 'context.worldState()',
+		'net.minecraft.client.renderer.LightmapRenderStateExtractor;': 'net.minecraft.client.renderer.LightTexture;',
+		'LightmapRenderStateExtractor.class': 'LightTexture.class',
+		'net/minecraft/client/renderer/LightmapRenderStateExtractor;': 'net/minecraft/client/renderer/LightTexture;',
+		'server.getDataStorage()': 'server.overworld().getDataStorage()',
+	],
+]
+stonecutter {
+	replacements {
+		renamed.each { versions, names ->
+			if (eval(current.version, versions)) {
+				names.each { from, to -> string(true) { replace from, to } }
+			}
+		}
+	}
+}
+
+repositories {
+	// Modrinth maven: dev-runtime copies of mods that are common on servers, so the
+	// mod is tried next to them (see docs/dev-setup.md).
+	exclusiveContent {
+		forRepository {
+			maven {
+				name = "Modrinth"
+				url = "https://api.modrinth.com/maven"
+			}
+		}
+		filter {
+			includeGroup "maven.modrinth"
+		}
+	}
+}
+
+loom {
+	splitEnvironmentSourceSets()
+	if (obfuscated) {
+		createRemapConfigurations(sourceSets.test)
+	}
+
+	runs {
+		// All versions share the worlds and settings of the project folder.
+		// Not the tests, which empty theirs.
+		server {
+			runDir "../../run"
+		}
+		client {
+			runDir "../../run"
+			programArgs "--username", "Viewer"
+		}
+		clientRunner {
+			client()
+			configName = "Minecraft Client (Runner1)"
+			programArgs "--username", "Runner1"
+			runDir "../../run/runner"
+		}
+	}
+
+	mods {
+		"ghostcam" {
+			sourceSet sourceSets.main
+			sourceSet sourceSets.client
+		}
+	}
+}
+
+fabricApi {
+	configureTests {
+		createSourceSet = true
+		modId = "ghostcam-test"
+		enableGameTests = true
+		enableClientGameTests = true
+		// The author accepted the Minecraft EULA for the game-test server (2026-12-13).
+		eula = true
+	}
+}
+
+if (obfuscated) {
+	// It waits for each packet to arrive, but those to the players of the tests never do. Off by default since 26.1.
+	loom.runs.matching { it.name == "clientGameTest" }.configureEach {
+		vmArg "-Dfabric.client.gametest.disableNetworkSynchronizer=true"
+	}
+}
+
+// Write a JUnit-style report of the game tests (uploaded by CI).
+loom.runs.matching { it.name == "gameTest" }.configureEach {
+	vmArg "-Dfabric-api.gametest.report-file=${project.layout.buildDirectory.file("game-test-report.xml").get().asFile.absolutePath}"
+}
+
+dependencies {
+	// Versions are in gradle.properties.
+	minecraft "com.mojang:minecraft:${project.minecraft_version}"
+	if (obfuscated) {
+		mappings loom.officialMojangMappings()
+	}
+	// Mods need the same change of names.
+	def mod = { String name -> obfuscated ? "mod" + name.capitalize() : name }
+	add mod("implementation"), "net.fabricmc:fabric-loader:${project.loader_version}"
+
+	add mod("implementation"), "net.fabricmc.fabric-api:fabric-api:${project.fabric_api_version}"
+
+	// Only its plugin interface is used, and only if a server has it.
+	add mod("compileOnly"), "maven.modrinth:simple-voice-chat:${project.voicechat_version}"
+	add mod("testImplementation"), "maven.modrinth:simple-voice-chat:${project.voicechat_version}"
+
+	// Dev runtime only: mods that are common on servers (never shipped).
+	if (project.hasProperty("carpet_version")) {
+		add mod("localRuntime"), "maven.modrinth:carpet:${project.carpet_version}"
+	}
+	add mod("localRuntime"), "maven.modrinth:lithium:${project.lithium_version}"
+	add mod("localRuntime"), "maven.modrinth:simple-voice-chat:${project.voicechat_version}"
+	if (project.hasProperty("audioplayer_version")) {
+		add mod("localRuntime"), "maven.modrinth:audioplayer:${project.audioplayer_version}"
+	}
+	// Sodium only with -Pwith_sodium.
+	if (project.hasProperty("with_sodium")) {
+		add mod("localRuntime"), "maven.modrinth:sodium:${project.sodium_version}"
+	}
+
+	testImplementation "org.junit.jupiter:junit-jupiter:${project.junit_version}"
+	testRuntimeOnly "org.junit.platform:junit-platform-launcher"
+}
+
+test {
+	useJUnitPlatform()
+}
+
+processResources {
+	def values = ["version": project.version, "minecraft_range": project.minecraft_range, "java_version": java_version]
+	inputs.properties values
+
+	filesMatching("fabric.mod.json") {
+		expand values
+	}
+}
+
+tasks.withType(ProcessResources).configureEach {
+	inputs.property("java_version", java_version)
+	filesMatching("*.mixins.json") {
+		filter { line -> line.replace("JAVA_25", "JAVA_${java_version}") }
+	}
+	// The look of the picture is drawn with a file of Minecraft's own, and in its dialect.
+	def triangle = stonecutter.eval(stonecutter.current.version, ">=26.4")
+	def plain_shaders = stonecutter.eval(stonecutter.current.version, "<26.3")
+	inputs.properties(["triangle": triangle, "plain_shaders": plain_shaders])
+	if (triangle) {
+		filesMatching("**/post_effect/*.json") {
+			filter { line -> line.replace("minecraft:core/screenquad", "minecraft:core/screentriangle") }
+		}
+	}
+	if (plain_shaders) {
+		filesMatching("**/*.fsh") {
+			filter { line -> line.startsWith("#extension") ? null : line.replace("layout(location = 0) ", "") }
+		}
+	}
+	// These are only there for the versions before the one in their name.
+	def left_out = ["26.1", "26.3"].findAll { stonecutter.eval(stonecutter.current.version, ">=" + it) }.collect { "Before" + it.replace(".", "") }
+	inputs.property("left_out", left_out)
+	filesMatching("*.mixins.json") {
+		filter { line -> left_out.any { line.contains(it) } ? null : line }
+	}
+}
+
+tasks.withType(JavaCompile).configureEach {
+	options.release = java_version
+}
+
+java {
+	withSourcesJar()
+
+	sourceCompatibility = JavaVersion.toVersion(java_version)
+	targetCompatibility = JavaVersion.toVersion(java_version)
+}
+
+jar {
+	def projectName = rootProject.name
+	inputs.property "projectName", projectName
+
+	from(rootProject.file("LICENSE")) {
+		rename { "${it}_$projectName"}
+	}
+}

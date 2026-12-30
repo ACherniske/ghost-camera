@@ -1,0 +1,65 @@
+# When main moves, publish a GitHub Release for the version in gradle.properties, with one jar for each
+# version of Minecraft, unless that version was already released. Bump `version` to release again.
+name: release
+
+on:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      exists: ${{ steps.version.outputs.exists }}
+    steps:
+      - uses: actions/checkout@v7
+      - name: Read version
+        id: version
+        run: |
+          version=$(sed -n 's/^version=//p' gradle.properties | tr -d '[:space:]')
+          if [ -z "$version" ]; then echo "::error::no version in gradle.properties"; exit 1; fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          if gh release view "v$version" > /dev/null 2>&1; then
+            echo "Release v$version already exists; skipping."
+            echo "exists=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "exists=false" >> "$GITHUB_OUTPUT"
+          fi
+        env:
+          GH_TOKEN: ${{ github.token }}
+
+  build:
+    needs: check
+    if: needs.check.outputs.exists == 'false'
+    uses: ./.github/workflows/build.yml
+    with:
+      every_client: true
+
+  release:
+    needs: [check, build]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      # The jars that were tested, not new ones.
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: ghostcam-*
+          path: jars
+          merge-multiple: true
+      - name: Create release
+        run: |
+          ls -l jars
+          gh release create "v$VERSION" jars/*.jar --repo "$GITHUB_REPOSITORY" \
+            --target "$GITHUB_SHA" --title "Ghost Camera $VERSION" --generate-notes
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.check.outputs.version }}

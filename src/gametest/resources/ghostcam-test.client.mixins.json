@@ -1,0 +1,26 @@
+{
+	"required": true,
+	"package": "ghostcam.test.client.mixin",
+	"compatibilityLevel": "JAVA_25",
+	"client": [
+		"BodyBefore263Access",
+		"ChatAccess",
+		"ClipboardMixin",
+		"GuiTextProbeMixin",
+		"FireProbeMixin",
+		"FovBefore261Access",
+		"HandsProbeMixin",
+		"HudProbeMixin",
+		"LeavingBefore263Mixin",
+		"LevelBefore261Access",
+		"LevelExtractorProbeMixin",
+		"LightBefore261ProbeMixin",
+		"PacketProbeMixin",
+		"RendererBefore263ProbeMixin",
+		"SightBefore261ProbeMixin",
+		"SoundManagerProbeMixin"
+	],
+	"injectors": {
+		"defaultRequire": 1
+	}
+}
