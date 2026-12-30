@@ -33,7 +33,7 @@ class AreaScreen extends ListScreen {
 	}
 
 	private Optional<Area> area() {
-		return zone().flatMap(z -> z.areas().stream().filter(a -> a.id().equals(id)).findFirst());
+		return zone().flatMap(z -> z.areas().stream().filter(a -> a.id().equals(id)).findFirst()).map(a -> ZoneEditor.get().expected(zone, a));
 	}
 
 	private boolean timed() {

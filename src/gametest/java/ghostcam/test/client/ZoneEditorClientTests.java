@@ -78,6 +78,7 @@ public class ZoneEditorClientTests implements FabricClientGameTest {
 			kit.test("boxesAreAddedAndRemoved", this::boxesAreAddedAndRemoved, this::reset);
 			kit.test("shotIsSharedAndShown", this::shotIsSharedAndShown, this::reset);
 			kit.test("areaOrdersItsCameras", this::areaOrdersItsCameras, this::reset);
+			kit.test("quickChoicesAreAllKept", this::quickChoicesAreAllKept, this::reset);
 			kit.test("roomsAreTimed", this::roomsAreTimed, this::reset);
 			kit.test("viewersAndGroupAreSet", this::viewersAndGroupAreSet, this::reset);
 			kit.test("directorUsesSharedCameras", this::directorUsesSharedCameras, this::reset);
@@ -255,6 +256,13 @@ public class ZoneEditorClientTests implements FabricClientGameTest {
 		context.waitTicks(4);
 	}
 
+	/** Until the server has answered. */
+	private void waitForLabel(String label) {
+		for (int i = 0; i < 100 && !labels().contains(label); i++) {
+			context.waitTick();
+		}
+	}
+
 	private void choose(String row) {
 		click(row, -10);
 	}
@@ -410,12 +418,37 @@ public class ZoneEditorClientTests implements FabricClientGameTest {
 		choose("Area: Yard");
 		choose("Use camera A");
 		choose("Use camera B");
+		waitForLabel("2. B");
 		check(labels().stream().filter(l -> l.matches("\\d\\. .*")).toList().equals(List.of("1. A", "2. B")), "in order, were " + labels());
 		int remove = context.computeOnClient(mc -> mc.font.width("Remove"));
 		click("2. B", remove + 20);
 		check(zone().areas().equals(List.of(new Area("yard", "Yard", List.of(box(start, start.offset(4, 4, 4))), List.of("b", "a")))), "B first, was " + zone().areas());
 		click("2. A", 5);
 		check(zone().areas().getFirst().cameraIds().equals(List.of("b")), "A removed, was " + zone().areas());
+	}
+
+	/** On a slow server the second choice comes before the answer to the first. */
+	private void quickChoicesAreAllKept() {
+		makeZone("Home");
+		for (String name : List.of("A", "B", "C")) {
+			ask(new ZoneEdit.AddCamera("home", camera(name, start.offset(0, 5, 0))));
+		}
+		mark(start, start.offset(4, 4, 4));
+		edit("Home");
+		section("Areas");
+		choose("New area");
+		typeName("Yard");
+		choose("Area: Yard");
+		context.runOnClient(mc -> {
+			for (String name : List.of("A", "B", "C")) {
+				rows(mc).stream().filter(e -> label(e).startsWith("Use camera " + name)).findFirst().orElseThrow().keyPressed(Widgets.enter());
+				mc.gui.screen().tick();
+			}
+		});
+		waitForLabel("3. C");
+		context.waitTicks(20);
+		check(zone().areas().getFirst().cameraIds().equals(List.of("a", "b", "c")), "all three, were " + zone().areas());
+		check(labels().containsAll(List.of("1. A", "2. B", "3. C")), "all three shown, were " + labels());
 	}
 
 	private void roomsAreTimed() {
