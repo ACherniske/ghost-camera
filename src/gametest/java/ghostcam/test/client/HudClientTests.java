@@ -336,6 +336,11 @@ public class HudClientTests implements FabricClientGameTest {
 
 	/** Alice stands in the zone, and the camera follows her. */
 	private void followAlice() {
+		followAlice(false);
+	}
+
+	/** With the director from the start, which then says whom it films. */
+	private void followAlice(boolean directed) {
 		viewArena();
 		world.getServer().runOnServer(s -> {
 			var cookie = CommonListenerCookie.createInitial(new GameProfile(UUID.randomUUID(), "alice"), false);
@@ -350,7 +355,12 @@ public class HudClientTests implements FabricClientGameTest {
 			player.getInventory().setItem(3, new ItemStack(Items.TORCH, 17));
 		});
 		waitUntil(mc -> alice(mc) != null && alice(mc).position().distanceTo(far) < 0.1, "alice in sight");
-		context.runOnClient(mc -> CameraRig.get().follow(alice(mc)));
+		context.runOnClient(mc -> {
+			CameraRig.get().follow(alice(mc));
+			if (directed) {
+				AutoDirector.get().toggle();
+			}
+		});
 		context.waitTicks(10);
 	}
 
@@ -546,12 +556,11 @@ public class HudClientTests implements FabricClientGameTest {
 	}
 
 	private void toastIsNotOverThePanel() {
-		followAlice();
+		followAlice(true);
 		wears(p -> p.openMenu(new SimpleMenuProvider((id, inventory, q) -> ChestMenu.threeRows(id, inventory), Component.literal("A chest with quite a long name on it"))));
 		waitUntil(mc -> FrameProbe.allTexts.contains("A chest with quite a long name on it"), "the chest");
 		context.waitTicks(10);
 		advance("nether/all_effects");
-		context.runOnClient(mc -> AutoDirector.get().toggle());
 		context.waitTicks(14);
 		context.takeScreenshot("info-toast-chest");
 		double end = context.computeOnClient(mc -> FrameProbe.textAt.get("How Did We Get Here?") + (double) mc.font.width("How Did We Get Here?") / mc.getWindow().getGuiScaledWidth());
@@ -1411,9 +1420,8 @@ public class HudClientTests implements FabricClientGameTest {
 	}
 
 	private void captionIsNotOverThePanel() {
-		followAlice();
+		followAlice(true);
 		open(Blocks.ANVIL, "Repair", AnvilMenu::new, m -> { });
-		context.runOnClient(mc -> AutoDirector.get().toggle());
 		context.waitTicks(10);
 		double at = context.computeOnClient(mc -> FrameProbe.textAt.get("alice"));
 		double panel = context.computeOnClient(mc -> FrameProbe.textAt.get("Repair"));

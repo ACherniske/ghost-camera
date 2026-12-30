@@ -7,8 +7,11 @@ import ghostcam.core.camera.ClientSettings.Toggle;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.function.Consumer;
+import java.util.function.IntSupplier;
 import net.fabricmc.fabric.api.client.gametest.v1.context.ClientGameTestContext;
 import net.fabricmc.fabric.api.client.gametest.v1.context.TestSingleplayerContext;
+import net.minecraft.client.InactivityFpsLimit;
+import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.components.Button;
 import net.minecraft.locale.Language;
 import org.slf4j.Logger;
@@ -23,15 +26,26 @@ final class ClientTestKit {
 			.withTimerWood(ClientSettings.SignWood.WARPED).with(Toggle.RARE_FINDS, true).with(Toggle.BIG_KILLS, true).with(Toggle.TOOLS, true).with(Toggle.ADVANCEMENTS, true)
 			.with(Toggle.CAMERA_TEXTS, true).with(Toggle.SHOW_CAMERAS, false).with(Toggle.MARKERS_THROUGH_WALLS, false);
 
+	private static IntSupplier pictures = () -> 0;
+
 	private final List<String> failed = new ArrayList<>();
 	private int run;
 
 	/** Opens a flat single-player world, and closes it afterwards. */
 	static void inWorld(ClientGameTestContext context, Consumer<TestSingleplayerContext> body) {
+		context.runOnClient(ClientTestKit::drawEnough);
+		pictures = () -> context.computeOnClient(Minecraft::getFps);
 		try (TestSingleplayerContext world = context.worldBuilder().create()) {
 			world.getConnection().waitForChunksRender();
 			body.accept(world);
 		}
+	}
+
+	/** Four pictures a tick at least, however fast the clock goes: with three some checks went wrong. */
+	private static void drawEnough(Minecraft mc) {
+		mc.options.enableVsync().set(false);
+		mc.options.framerateLimit().set(TestClock.SPEED == 1 ? 120 : 250);
+		mc.options.inactivityFpsLimit().set(InactivityFpsLimit.MINIMIZED);
 	}
 
 	/** {@code after} always runs, so one failed test does not disturb the next. */
@@ -42,7 +56,8 @@ final class ClientTestKit {
 			LOGGER.info("PASSED {}", name);
 		} catch (AssertionError | RuntimeException e) {
 			failed.add(name);
-			LOGGER.error("FAILED {}: {}", name, e.toString(), e);
+			// By the game's own clock, so 20 is one a tick. Too few of them may be the reason.
+			LOGGER.error("FAILED {}: {}, at {} pictures a second", name, e.toString(), pictures.getAsInt(), e);
 		} finally {
 			after.run();
 		}

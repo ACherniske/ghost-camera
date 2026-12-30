@@ -5,11 +5,14 @@ import static ghostcam.test.client.ClientTestKit.check;
 import ghostcam.client.camera.CameraRig;
 import ghostcam.core.camera.CameraPose;
 import ghostcam.core.geom.Pos;
+import ghostcam.test.client.mixin.LastInputAccess;
 import net.fabricmc.fabric.api.client.gametest.v1.FabricClientGameTest;
 import net.fabricmc.fabric.api.client.gametest.v1.context.ClientGameTestContext;
 import net.fabricmc.fabric.api.client.gametest.v1.context.TestSingleplayerContext;
 import net.minecraft.client.CameraType;
+import net.minecraft.client.InactivityFpsLimit;
 import net.minecraft.client.Minecraft;
+import net.minecraft.util.Util;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.decoration.ArmorStand;
 import net.minecraft.world.level.GameType;
@@ -42,6 +45,7 @@ public class CameraClientTests implements FabricClientGameTest {
 			kit.test("glowOutlinesStayOn", this::glowOutlinesStayOn, this::reset);
 			kit.test("anotherCameraEntityTurnsItOff", this::anotherCameraEntityTurnsItOff, this::reset);
 			kit.test("spectatingAnotherEntityKeepsItOff", this::spectatingAnotherEntityKeepsItOff, this::reset);
+			kit.test("noInputDoesNotSlowThePicture", this::noInputDoesNotSlowThePicture, this::reset);
 			kit.test("offIsVanilla", this::offIsVanilla, this::reset);
 		});
 		kit.test("leavingWorldResetsRig", this::leavingWorldResetsRig, () -> { });
@@ -239,6 +243,26 @@ public class CameraClientTests implements FabricClientGameTest {
 			mc.setCameraEntity(mc.player);
 		});
 		world.getServer().runCommand("kill @e[type=armor_stand]");
+	}
+
+	/** Minecraft draws less and less for who does nothing, but the director films on its own. */
+	private void noInputDoesNotSlowThePicture() {
+		context.runOnClient(mc -> mc.options.inactivityFpsLimit().set(InactivityFpsLimit.AFK));
+		turnOn();
+		int limit = context.computeOnClient(mc -> mc.options.framerateLimit().get());
+		for (int minutes : new int[] {2, 11}) {
+			context.runOnClient(mc -> {
+				((LastInputAccess) mc.getFramerateLimitTracker()).setLatestInputTime(Util.getMillis() - minutes * 60_000L);
+				int now = mc.getFramerateLimitTracker().getFramerateLimit();
+				check(now == limit, limit + " pictures a second after " + minutes + " minutes, was " + now);
+			});
+		}
+		context.runOnClient(mc -> {
+			CameraRig.get().turnOff();
+			check(mc.getFramerateLimitTracker().getFramerateLimit() == 10, "as Minecraft does without the camera");
+			mc.getFramerateLimitTracker().onInputReceived();
+			mc.options.inactivityFpsLimit().set(InactivityFpsLimit.MINIMIZED);
+		});
 	}
 
 	private void offIsVanilla() {

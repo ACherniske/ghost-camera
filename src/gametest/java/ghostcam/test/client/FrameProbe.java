@@ -16,6 +16,9 @@ public final class FrameProbe {
 	public record Drawn(EntityType<?> type, Vec3 at) {
 	}
 
+	/** Whether an invisible player is drawn as a spectator would see them. */
+	public static boolean seeThrough;
+
 	/** A hand in front of the camera, with how far it is lowered (0 to 1) and swung. */
 	public record Hand(InteractionHand hand, Item item, float lowered, float swing) {
 	}
