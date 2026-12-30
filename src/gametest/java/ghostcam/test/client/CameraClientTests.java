@@ -12,6 +12,7 @@ import net.fabricmc.fabric.api.client.gametest.v1.context.TestSingleplayerContex
 import net.minecraft.client.CameraType;
 import net.minecraft.client.InactivityFpsLimit;
 import net.minecraft.client.Minecraft;
+import net.minecraft.network.protocol.game.ClientboundGameEventPacket;
 import net.minecraft.util.Util;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.decoration.ArmorStand;
@@ -21,6 +22,7 @@ import net.minecraft.world.phys.Vec3;
 /** The camera on and off, seen from what the game really draws. */
 public class CameraClientTests implements FabricClientGameTest {
 	private static final int FRAMES = 3;
+	private static final String CURSE = "entity.elder_guardian.curse";
 
 	private ClientGameTestContext context;
 	private TestSingleplayerContext world;
@@ -42,6 +44,7 @@ public class CameraClientTests implements FabricClientGameTest {
 			kit.test("ownBodyIsDrawnOnceTheCameraIsOut", this::ownBodyIsDrawnOnceTheCameraIsOut, this::reset);
 			kit.test("hotbarAndHandsAreHidden", this::hotbarAndHandsAreHidden, this::reset);
 			kit.test("bodySwirlIsNotShown", this::bodySwirlIsNotShown, this::reset);
+			kit.test("wardenAndElderGuardianDoNotSpoilTheFilm", this::wardenAndElderGuardianDoNotSpoilTheFilm, this::reset);
 			kit.test("glowOutlinesStayOn", this::glowOutlinesStayOn, this::reset);
 			kit.test("anotherCameraEntityTurnsItOff", this::anotherCameraEntityTurnsItOff, this::reset);
 			kit.test("spectatingAnotherEntityKeepsItOff", this::spectatingAnotherEntityKeepsItOff, this::reset);
@@ -210,6 +213,38 @@ public class CameraClientTests implements FabricClientGameTest {
 		turnOn();
 		context.runOnClient(mc -> check(FrameProbe.nausea == 0, "no nausea swirl, was " + FrameProbe.nausea));
 		context.runOnClient(mc -> check(FrameProbe.portal == 0, "no portal swirl, was " + FrameProbe.portal));
+	}
+
+	/** Both reach through walls, and whoever films may be near them. */
+	private void wardenAndElderGuardianDoNotSpoilTheFilm() {
+		world.getServer().runCommand("effect give @a minecraft:darkness 60 0 true");
+		context.waitTicks(40);
+		check(darkness() > 0, "the body's own view is dark first");
+		haunt();
+		check(ghosts() > 0 && context.computeOnClient(mc -> FrameProbe.sounds.contains(CURSE)), "the ghost comes to the body's own view first");
+		context.runOnClient(mc -> mc.particleEngine.clearParticles());
+		turnOn();
+		check(darkness() == 0, "a film is not dark, was " + darkness());
+		haunt();
+		check(ghosts() == 0 && context.computeOnClient(mc -> !FrameProbe.sounds.contains(CURSE)), "no ghost in a film");
+	}
+
+	/** What an elder guardian does to all that are near. */
+	private void haunt() {
+		context.runOnClient(mc -> FrameProbe.sounds.clear());
+		world.getServer().runOnServer(server -> server.getPlayerList().broadcastAll(new ClientboundGameEventPacket(ClientboundGameEventPacket.GUARDIAN_ELDER_EFFECT, 1)));
+		context.waitTicks(3);
+	}
+
+	private int ghosts() {
+		return context.computeOnClient(mc -> Integer.parseInt(mc.particleEngine.countParticles().replaceAll(".*\\D(?=\\d+$)", "")));
+	}
+
+	private float darkness() {
+		//? if >=26
+		return context.computeOnClient(mc -> mc.gameRenderer.gameRenderState().lightmapRenderState.darknessEffectScale + mc.options.gamma().get().floatValue() - mc.gameRenderer.gameRenderState().lightmapRenderState.brightness);
+		//? if <26
+		//return context.computeOnClient(mc -> FrameProbe.light.get(4) + mc.options.gamma().get().floatValue() - FrameProbe.light.get(6));
 	}
 
 	private void glowOutlinesStayOn() {
