@@ -318,9 +318,22 @@ public final class Follow {
 		Pos off = new Pos((flight.x() + part.x()) * left, (flight.y() + part.y()) * left, (flight.z() + part.z()) * left);
 		Pos at = plus(next.pos(), off);
 		boolean far = distance(way, NONE) > 2 * HOPS;
-		if (distance(off, NONE) < SAME || sight.clearDistance(current.pos(), next.pos()) < distance(way, NONE) - SAME || far && past(current.pos(), next.pos(), eyes) < HEAD) {
+		boolean arrives = distance(off, NONE) < SAME;
+		boolean blocked = !free(current.pos(), next.pos(), sight) || far && past(current.pos(), next.pos(), eyes) < HEAD;
+		if (arrives && !blocked) {
+			// However far that is: somebody who falls gets blocks further between two pictures.
 			flight = null;
-			Pos on = distance(off, NONE) >= SAME ? onTheWay(current.pos(), eyes, (RUSHES + distance(moved, NONE) / Math.max(seconds, 1e-6)) * seconds, sight) : null;
+			hopeless = 0;
+			return next;
+		}
+		if (!blocked && !free(current.pos(), at, sight)) {
+			// The curve it flies cuts an edge, as of a floor, and inside that it would see no way on: it goes straight.
+			at = along(current.pos(), next.pos(), Math.clamp(1 - distance(off, NONE) / distance(way, NONE), 0, 1));
+			off = minus(at, next.pos());
+		}
+		if (blocked) {
+			flight = null;
+			Pos on = !arrives ? onTheWay(current.pos(), eyes, (RUSHES + distance(moved, NONE) / Math.max(seconds, 1e-6)) * seconds, sight) : null;
 			if (on != null) {
 				hopeless = 0;
 				// The wall it goes round is none beside its place.
