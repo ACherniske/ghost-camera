@@ -12,7 +12,7 @@
   <img src="https://img.shields.io/badge/loader-Fabric-dbd0b4" alt="Fabric">
   <img src="https://img.shields.io/badge/Java-21_|_25-e76f00" alt="Java 21 or 25">
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-23b3b6" alt="MIT license"></a>
-  <img src="https://img.shields.io/badge/status-in_development-e0a33c" alt="In development">
+  <img src="https://img.shields.io/badge/status-test_release-e0a33c" alt="Test release">
 </p>
 
 <p align="center">
@@ -22,7 +22,7 @@
 Ghost Camera is made for filming runs in minigame maps. Your body stays where it is and is never moved by the camera.
 
 > [!NOTE]
-> The mod is not finished and has no release yet. You can [build it yourself](#install).
+> 0.1.0 is a first test release. It has been played most on Minecraft 26.3; the other versions have only had automated tests so far.
 
 ## The director
 
@@ -52,8 +52,8 @@ With the mod on the server, the camera can go to a zone from any distance in the
 
 You need Minecraft 1.21.11, 26.1, 26.2, 26.3 or 26.4, [Fabric Loader](https://fabricmc.net/use/) 0.20.1 or newer, [Fabric API](https://modrinth.com/mod/fabric-api) and the Java your Minecraft uses (21 for 1.21.11, 25 for the others). It can't run together with Freecam.
 
-1. Get the code and run `./gradlew :26.3:build` (on Windows `.\gradlew.bat :26.3:build`). For another Minecraft, use the name of its folder in `versions`.
-2. Put `ghostcam-<version>+<minecraft>.jar` from `versions/26.3/build/libs` in your `mods` folder.
+1. Download the jar for your Minecraft from [Releases](https://github.com/ACherniske/ghost-camera/releases). The end of its name is the version, as in `ghostcam-0.1.0+26.3.jar`. The one for `26.1.2` is for all of 26.1, and `26.4.1` for all of 26.4.
+2. Put it in your `mods` folder, together with Fabric API.
 3. Put it on the server too, if you can:
 
 | | Only on your side | On the server too |
@@ -62,6 +62,8 @@ You need Minecraft 1.21.11, 26.1, 26.2, 26.3 or 26.4, [Fabric Loader](https://fa
 | Hearts and pickups | Yes | Yes |
 | Panels, other popups, run timer | No | Yes |
 | Hear what the player hears | No | Yes, and voices with Simple Voice Chat |
+
+To build it yourself, see [Development](docs/dev-setup.md).
 
 ## Main keys
 
