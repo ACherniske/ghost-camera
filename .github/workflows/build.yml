@@ -54,8 +54,9 @@ jobs:
       - uses: gradle/actions/setup-gradle@v6
       - name: Build and test
         run: ./gradlew :${{ matrix.minecraft }}:build
+      # With the jar as players get it: a name that is not translated for Minecraft 1 only fails there.
       - name: Game tests
-        run: ./gradlew :${{ matrix.minecraft }}:runGameTest
+        run: ./gradlew :${{ matrix.minecraft }}:runPackagedGameTest
       - name: Upload mod jar
         uses: actions/upload-artifact@v7
         with:
@@ -71,7 +72,7 @@ jobs:
           name: test-report-${{ matrix.minecraft }}
           path: |
             versions/${{ matrix.minecraft }}/build/reports/tests/test/
-            versions/${{ matrix.minecraft }}/build/game-test-report.xml
+            versions/${{ matrix.minecraft }}/build/packaged-game-test-report.xml
 
   client:
     needs: versions
@@ -98,4 +99,10 @@ jobs:
         # There is no sound card, and without one Minecraft turns its sound off. This plays it to nowhere.
         env:
           ALSOFT_DRIVERS: 'null'
-        run: ./gradlew :${{ matrix.minecraft }}:runClientGameTest
+        run: ./gradlew :${{ matrix.minecraft }}:runPackagedClientGameTest
+      # A server on its own, a player without the mod and a camera with a bad connection.
+      - name: Join test
+        timeout-minutes: 20
+        env:
+          ALSOFT_DRIVERS: 'null'
+        run: ./gradlew :${{ matrix.minecraft }}:runJoinTest

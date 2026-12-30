@@ -1,0 +1,30 @@
+{
+  "version": 1,
+  "cameras": [
+    {
+      "number": 1,
+      "dimension": "minecraft:overworld",
+      "id": "1",
+      "name": "Türm 1",
+      "x": 1.25,
+      "y": 64.5,
+      "z": -1000000.0,
+      "yaw": 170.5,
+      "pitch": -12.5,
+      "fov": 42.5,
+      "kind": "FIXED"
+    },
+    {
+      "number": 9,
+      "dimension": "minecraft:the_nether",
+      "id": "9",
+      "name": "Türm 9",
+      "x": 1.25,
+      "y": 64.5,
+      "z": -1000000.0,
+      "yaw": 170.5,
+      "pitch": -12.5,
+      "kind": "LOOK_AT_TARGET"
+    }
+  ]
+}

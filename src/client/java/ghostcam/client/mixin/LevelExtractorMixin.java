@@ -1,5 +1,7 @@
 package ghostcam.client.mixin;
 
+import com.llamalad7.mixinextras.expression.Definition;
+import com.llamalad7.mixinextras.expression.Expression;
 import com.llamalad7.mixinextras.injector.ModifyExpressionValue;
 import com.llamalad7.mixinextras.sugar.Local;
 import ghostcam.client.camera.CameraRig;
@@ -7,6 +9,7 @@ import ghostcam.client.director.AutoDirector;
 import net.minecraft.client.Camera;
 import net.minecraft.client.DeltaTracker;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.client.renderer.extract.LevelExtractor;
 //? if >=26.3
 import net.minecraft.client.renderer.state.level.PlayerRenderState;
@@ -22,7 +25,10 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 @Mixin(LevelExtractor.class)
 abstract class LevelExtractorMixin {
 	/** Minecraft skips the own body here unless it is the camera. */
-	@ModifyExpressionValue(method = "extractVisibleEntities", at = @At(value = "CONSTANT", args = "classValue=net/minecraft/client/player/LocalPlayer"))
+	// Not by the name as a text, which would stay as it is in the jar for 1.21.11.
+	@Definition(id = "LocalPlayer", type = LocalPlayer.class)
+	@Expression("? instanceof LocalPlayer")
+	@ModifyExpressionValue(method = "extractVisibleEntities", at = @At("MIXINEXTRAS:EXPRESSION"))
 	private boolean ghostcam$drawOwnBody(boolean isOwnBody) {
 		CameraRig rig = CameraRig.get();
 		// Of a spectator there would only be a head, which floats where the player is.

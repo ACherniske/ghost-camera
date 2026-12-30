@@ -6,6 +6,7 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.entity.state.AvatarRenderState;
 import net.minecraft.client.renderer.extract.LevelExtractor;
 import net.minecraft.client.renderer.state.level.LevelRenderState;
+import net.minecraft.client.renderer.entity.state.AvatarRenderState;
 import net.minecraft.world.phys.Vec3;
 import org.spongepowered.asm.mixin.Final;
 import org.spongepowered.asm.mixin.Mixin;
@@ -41,6 +42,7 @@ abstract class LevelExtractorProbeMixin {
 		var body = Minecraft.getInstance().player.position();
 		FrameProbe.ownBodyDrawn = levelRenderState.entityRenderStates.stream()
 				.anyMatch(s -> s instanceof AvatarRenderState && body.distanceToSqr(s.x, s.y, s.z) < 0.01);
+		FrameProbe.seeThrough = levelRenderState.entityRenderStates.stream().anyMatch(e -> e instanceof AvatarRenderState a && a.isInvisible && !a.isInvisibleToPlayer);
 		FrameProbe.entities = levelRenderState.entityRenderStates.stream()
 				.map(s -> new FrameProbe.Drawn(s.entityType, new Vec3(s.x, s.y, s.z))).toList();
 		FrameProbe.hands.clear();

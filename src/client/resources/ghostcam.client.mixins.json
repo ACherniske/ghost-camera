@@ -10,12 +10,14 @@
 		"ClientPacketListenerMixin",
 		"ContainerScreenAccess",
 		"EntityRendererMixin",
+		"FramerateLimitTrackerMixin",
 		"GameRendererMixin",
 		"HudMixin",
 		"KeyboardInputMixin",
 		"LevelEventHandlerMixin",
 		"LevelExtractorMixin",
 		"LightmapRenderStateExtractorMixin",
+		"LivingEntityRendererMixin",
 		"LocalPlayerMixin",
 		"MinecraftMixin",
 		"MouseHandlerMixin",
@@ -24,6 +26,9 @@
 		"ScreenEffectsBefore263Mixin",
 		"SoundEngineMixin"
 	],
+	"mixinextras": {
+		"minVersion": "0.5.0"
+	},
 	"injectors": {
 		"defaultRequire": 1
 	}

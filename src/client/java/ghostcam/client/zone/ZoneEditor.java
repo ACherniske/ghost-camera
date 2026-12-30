@@ -5,10 +5,13 @@ import ghostcam.client.camera.CameraRig;
 import ghostcam.client.view.GhostView;
 import ghostcam.core.geom.Box3i;
 import ghostcam.core.view.ChunkPlanner;
+import ghostcam.core.zone.Area;
 import ghostcam.core.zone.ZoneEdit;
 import ghostcam.core.zone.ZoneInfo;
 import ghostcam.net.ZoneEditPayload;
 import ghostcam.net.ZoneEditResultPayload;
+import java.util.ArrayDeque;
+import java.util.Deque;
 import java.util.List;
 import java.util.Optional;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayConnectionEvents;
@@ -31,8 +34,12 @@ public final class ZoneEditor {
 	private String dimension = "";
 	/** The zone whose outlines are on, or empty. */
 	private String outlined = "";
-	/** Whether the edit that waits for an answer uses up the marked box. */
-	private boolean usesBox;
+	/** What the server has not answered yet, the first one first. */
+	private final Deque<Asked> asked = new ArrayDeque<>();
+
+	/** @param usesBox whether it uses up the marked box */
+	private record Asked(ZoneEdit edit, boolean usesBox) {
+	}
 
 	private ZoneEditor() {
 	}
@@ -51,7 +58,7 @@ public final class ZoneEditor {
 		first = null;
 		second = null;
 		outlined = "";
-		usesBox = false;
+		asked.clear();
 	}
 
 	/** The marked box, once it has both corners. */
@@ -117,18 +124,31 @@ public final class ZoneEditor {
 			CameraFile.tell(Component.translatable("ghostcam.edit.no_server"));
 			return;
 		}
-		usesBox = edit instanceof ZoneEdit.Create || edit instanceof ZoneEdit.AddBox || edit instanceof ZoneEdit.PutArea(String z, var area)
+		boolean usesBox = edit instanceof ZoneEdit.Create || edit instanceof ZoneEdit.AddBox || edit instanceof ZoneEdit.PutArea(String z, var area)
 				&& box().filter(area.boxes()::contains).isPresent();
+		asked.add(new Asked(edit, usesBox));
 		ClientPlayNetworking.send(new ZoneEditPayload(edit));
 	}
 
+	/** An area as it will be once the server has done all it was asked for. */
+	public Area expected(String zone, Area known) {
+		Area area = known;
+		for (Asked one : asked) {
+			if (one.edit() instanceof ZoneEdit.PutArea(String z, Area put) && z.equals(zone) && put.id().equals(known.id())) {
+				area = put;
+			}
+		}
+		return area;
+	}
+
 	private void answered(Optional<String> refused) {
+		Asked done = asked.poll();
 		if (refused.isPresent()) {
 			CameraFile.tell(why(refused.get()));
 			return;
 		}
 		CameraFile.tell(Component.translatable("ghostcam.edit.done"));
-		if (usesBox) {
+		if (done != null && done.usesBox()) {
 			first = null;
 			second = null;
 		}

@@ -1,0 +1,119 @@
+{
+  "version": 1,
+  "zones": [
+    {
+      "id": "do3",
+      "name": "Dungeon",
+      "dimension": "minecraft:overworld",
+      "boxes": [
+        [
+          -100,
+          -64,
+          -100,
+          100,
+          120,
+          100
+        ],
+        [
+          101,
+          0,
+          0,
+          150,
+          50,
+          20
+        ]
+      ],
+      "owners": [
+        "00000000-0000-0000-0000-00000000000a"
+      ],
+      "viewers": {
+        "type": "listed",
+        "players": [
+          "00000000-0000-0000-0000-00000000000a",
+          "00000000-0000-0000-0000-00000000000b"
+        ]
+      },
+      "areas": [
+        {
+          "id": "hall",
+          "name": "Hall",
+          "boxes": [
+            [
+              -10,
+              0,
+              -10,
+              10,
+              80,
+              10
+            ]
+          ],
+          "cameraIds": [
+            "c2",
+            "c1"
+          ]
+        }
+      ],
+      "cameras": [
+        {
+          "id": "c1",
+          "name": "Türm c1",
+          "x": 1.25,
+          "y": 64.5,
+          "z": -1000000.0,
+          "yaw": 170.5,
+          "pitch": -12.5,
+          "fov": 70.0,
+          "kind": "FIXED"
+        },
+        {
+          "id": "c2",
+          "name": "Türm c2",
+          "x": 1.25,
+          "y": 64.5,
+          "z": -1000000.0,
+          "yaw": 170.5,
+          "pitch": -12.5,
+          "kind": "LOOK_AT_TARGET"
+        }
+      ],
+      "settings": {
+        "holdSeconds": 6.5,
+        "defaultAudioMode": "CAMERA",
+        "broadcastGroup": "Stream",
+        "timer": {
+          "everywhere": true,
+          "areas": [
+            "hall"
+          ]
+        }
+      }
+    },
+    {
+      "id": "plain",
+      "name": "Plain",
+      "dimension": "minecraft:the_nether",
+      "boxes": [
+        [
+          0,
+          0,
+          0,
+          1,
+          1,
+          1
+        ]
+      ],
+      "owners": [
+        "00000000-0000-0000-0000-00000000000b"
+      ],
+      "viewers": {
+        "type": "everyone"
+      },
+      "areas": [],
+      "cameras": [],
+      "settings": {
+        "holdSeconds": 4.0,
+        "defaultAudioMode": "RUNNER"
+      }
+    }
+  ]
+}

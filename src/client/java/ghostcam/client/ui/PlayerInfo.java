@@ -54,6 +54,8 @@ public final class PlayerInfo {
 	private static PlayerInfo instance = new PlayerInfo();
 	private static final int TICKS = 20;
 	private static final int CAPTION_TICKS = 3 * TICKS;
+	/** For so long the name is over the head before one has read it. */
+	private static final int NAME_SEEN = TICKS / 2;
 	private static final int CAPTION_TOP = 40;
 	/** How far a caption goes aside for a panel, of the picture's width. */
 	private static final double ASIDE = 0.22;
@@ -95,6 +97,9 @@ public final class PlayerInfo {
 	private final MapRenderState map = new MapRenderState();
 	private @Nullable Component caption;
 	private int captionTicks;
+	/** Whose name Minecraft itself shows, and for how many ticks. */
+	private @Nullable UUID seenOf;
+	private int nameSeen;
 	/** Who the director has said it films. */
 	private @Nullable UUID named;
 	private double tint;
@@ -182,6 +187,10 @@ public final class PlayerInfo {
 			shownFor = null;
 			vitals.reset(0);
 			captionTicks = 0;
+			nameSeen = 0;
+			if (!AutoDirector.get().on()) {
+				named = null;
+			}
 			containerIn = mapIn = 0;
 			tint = red = 0;
 			alarm.reset();
@@ -195,7 +204,15 @@ public final class PlayerInfo {
 			containerIn = mapIn = 0;
 		}
 		if (!AutoDirector.get().on()) {
-			named = null;
+			// By hand, their name is over their head. Said again by the director, it would look left behind.
+			nameSeen = CameraRig.get().mode() == FollowMode.FIRST_PERSON ? 0 : player.getUUID().equals(seenOf) ? nameSeen + 1 : 1;
+			seenOf = player.getUUID();
+			if (nameSeen >= NAME_SEEN) {
+				named = seenOf;
+			} else if (!seenOf.equals(named)) {
+				named = null;
+			}
+			captionTicks = 0;
 		} else if (!player.getUUID().equals(named)) {
 			// Once, and not again when they come back from the dead.
 			named = player.getUUID();

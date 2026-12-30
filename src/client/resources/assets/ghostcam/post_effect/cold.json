@@ -16,24 +16,6 @@
 			"uniforms": {
 				"GradeConfig": [
 					{
-						"name": "Shadows",
-						"type": "vec3",
-						"value": [
-							0.86,
-							0.96,
-							1.12
-						]
-					},
-					{
-						"name": "Lights",
-						"type": "vec3",
-						"value": [
-							0.94,
-							1.0,
-							1.06
-						]
-					},
-					{
 						"name": "Saturation",
 						"type": "float",
 						"value": 0.85
@@ -47,6 +29,26 @@
 						"name": "Vignette",
 						"type": "float",
 						"value": 0.55
+					},
+					{
+						"name": "Shadows",
+						"type": "vec4",
+						"value": [
+							0.86,
+							0.96,
+							1.12,
+							1
+						]
+					},
+					{
+						"name": "Lights",
+						"type": "vec4",
+						"value": [
+							0.94,
+							1.0,
+							1.06,
+							1
+						]
 					}
 				]
 			}
