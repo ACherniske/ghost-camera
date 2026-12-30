@@ -1,5 +1,6 @@
 package ghostcam.client.mixin;
 
+import ghostcam.client.camera.CameraRig;
 import ghostcam.client.director.AutoDirector;
 import ghostcam.client.ui.PlayerInfo;
 import net.minecraft.client.multiplayer.ClientLevel;
@@ -7,6 +8,7 @@ import net.minecraft.client.multiplayer.ClientPacketListener;
 import net.minecraft.network.protocol.game.ClientboundDamageEventPacket;
 import net.minecraft.network.protocol.game.ClientboundEntityEventPacket;
 import net.minecraft.network.protocol.game.ClientboundExplodePacket;
+import net.minecraft.network.protocol.game.ClientboundGameEventPacket;
 import net.minecraft.network.protocol.game.ClientboundTakeItemEntityPacket;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
@@ -24,6 +26,14 @@ abstract class ClientPacketListenerMixin {
 	@Inject(method = "handleExplosion", at = @At("TAIL"))
 	private void ghostcam$shake(ClientboundExplodePacket packet, CallbackInfo ci) {
 		AutoDirector.get().exploded(packet.center());
+	}
+
+	/** The ghost that an elder guardian sends to everyone near it is for the body, not for the film. On the game's own thread. */
+	@Inject(method = "handleGameEvent", at = @At(value = "INVOKE", target = "Lnet/minecraft/network/protocol/game/ClientboundGameEventPacket;getEvent()Lnet/minecraft/network/protocol/game/ClientboundGameEventPacket$Type;", ordinal = 0), cancellable = true)
+	private void ghostcam$noGhost(ClientboundGameEventPacket packet, CallbackInfo ci) {
+		if (packet.getEvent() == ClientboundGameEventPacket.GUARDIAN_ELDER_EFFECT && CameraRig.get().active()) {
+			ci.cancel();
+		}
 	}
 
 	/** The first of two calls is on a network thread. */

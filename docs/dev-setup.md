@@ -15,13 +15,17 @@ Everything runs locally with one Minecraft account. Dev runs are offline-mode, s
 | `./gradlew :26.3:build` | Builds the mod jar into `versions/26.3/build/libs/`. |
 | `./gradlew build` | Builds a jar for every version of Minecraft. |
 | `./gradlew :26.3:runGameTest` | Server game tests, without a window. |
-| `./gradlew :26.3:runClientGameTest` | Client game tests. Opens a real game window for several minutes; don't click in it. |
+| `./gradlew :26.3:runClientGameTest` | Client game tests. Opens a real game window for several minutes; don't click in it. Its clock goes three times as fast; `-PtestSpeed=1` is the normal speed. One test class films every block, mob, effect and so on of the game, but only one in eight of them; before a release add `-PsweepAll` for all, which takes a quarter of an hour more. |
+| `./gradlew :26.3:runPackagedGameTest` and `:26.3:runPackagedClientGameTest` | The same tests with the finished jar in a normal game, as GitHub runs them. `-PmodJar=<file>` takes another jar. |
+| `./gradlew :26.3:runJoinTest` | A server on its own, a player without the mod and a camera on a bad connection, all three at once. Takes a minute. `-PserverJar=<file>` gives the server another jar than the camera, such as an older release. |
 | `./gradlew :26.3:runServer` | Local test server in `run/`. |
 | `./gradlew :26.3:runClient` | Game window logged in as **Viewer**. |
 | `./gradlew :26.3:runClientRunner` | Second game window as **Runner1** (own folder `run/runner`). |
 | `./gradlew :26.3:runClient -Pwith_sodium` | Same, with Sodium added (for the Sodium checks). |
 
 Always name a version for the commands that start a game. Without one, Gradle starts it for all of them.
+
+For most changes the tests on 26.3 are enough. All versions are tested before a release. A client game test that fails on a busy computer may only have had too few pictures: see whether it also does with `-PtestSpeed=1`.
 
 ## Versions of Minecraft
 
@@ -32,7 +36,7 @@ One set of sources makes all jars, with [Stonecutter](https://stonecutter.kikugi
 - All other differences are in the code, behind comments such as `//? if >=26.4 {`. The part for other versions is commented out.
 - Mixins with `Before263` or `Before261` in their name are only in the jars for versions before that.
 
-To add a version, add it to `settings.gradle`, make its folder and run its `build`, `runGameTest` and `runClientGameTest`.
+To add a version, add it to `settings.gradle`, make its folder and run its `build`, `runPackagedGameTest`, `runPackagedClientGameTest` and `runJoinTest`.
 
 The versions share the worlds in `run`. A world opened in a newer version can't go back, so use a copy to try an older one.
 

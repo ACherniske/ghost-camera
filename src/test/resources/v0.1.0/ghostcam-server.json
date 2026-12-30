@@ -1,0 +1,10 @@
+{
+  "enabled": true,
+  "createZones": [
+    "00000000-0000-0000-0000-00000000000a"
+  ],
+  "useGhost": "everyone",
+  "maxZoneChunks": 1234,
+  "wholeZoneMaxChunks": 99,
+  "maxGhostViewers": 5
+}

@@ -5,11 +5,15 @@ import static ghostcam.test.client.ClientTestKit.check;
 import ghostcam.client.camera.CameraRig;
 import ghostcam.core.camera.CameraPose;
 import ghostcam.core.geom.Pos;
+import ghostcam.test.client.mixin.LastInputAccess;
 import net.fabricmc.fabric.api.client.gametest.v1.FabricClientGameTest;
 import net.fabricmc.fabric.api.client.gametest.v1.context.ClientGameTestContext;
 import net.fabricmc.fabric.api.client.gametest.v1.context.TestSingleplayerContext;
 import net.minecraft.client.CameraType;
+import net.minecraft.client.InactivityFpsLimit;
 import net.minecraft.client.Minecraft;
+import net.minecraft.network.protocol.game.ClientboundGameEventPacket;
+import net.minecraft.util.Util;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.decoration.ArmorStand;
 import net.minecraft.world.level.GameType;
@@ -18,6 +22,7 @@ import net.minecraft.world.phys.Vec3;
 /** The camera on and off, seen from what the game really draws. */
 public class CameraClientTests implements FabricClientGameTest {
 	private static final int FRAMES = 3;
+	private static final String CURSE = "entity.elder_guardian.curse";
 
 	private ClientGameTestContext context;
 	private TestSingleplayerContext world;
@@ -39,9 +44,11 @@ public class CameraClientTests implements FabricClientGameTest {
 			kit.test("ownBodyIsDrawnOnceTheCameraIsOut", this::ownBodyIsDrawnOnceTheCameraIsOut, this::reset);
 			kit.test("hotbarAndHandsAreHidden", this::hotbarAndHandsAreHidden, this::reset);
 			kit.test("bodySwirlIsNotShown", this::bodySwirlIsNotShown, this::reset);
+			kit.test("wardenAndElderGuardianDoNotSpoilTheFilm", this::wardenAndElderGuardianDoNotSpoilTheFilm, this::reset);
 			kit.test("glowOutlinesStayOn", this::glowOutlinesStayOn, this::reset);
 			kit.test("anotherCameraEntityTurnsItOff", this::anotherCameraEntityTurnsItOff, this::reset);
 			kit.test("spectatingAnotherEntityKeepsItOff", this::spectatingAnotherEntityKeepsItOff, this::reset);
+			kit.test("noInputDoesNotSlowThePicture", this::noInputDoesNotSlowThePicture, this::reset);
 			kit.test("offIsVanilla", this::offIsVanilla, this::reset);
 		});
 		kit.test("leavingWorldResetsRig", this::leavingWorldResetsRig, () -> { });
@@ -208,6 +215,38 @@ public class CameraClientTests implements FabricClientGameTest {
 		context.runOnClient(mc -> check(FrameProbe.portal == 0, "no portal swirl, was " + FrameProbe.portal));
 	}
 
+	/** Both reach through walls, and whoever films may be near them. */
+	private void wardenAndElderGuardianDoNotSpoilTheFilm() {
+		world.getServer().runCommand("effect give @a minecraft:darkness 60 0 true");
+		context.waitTicks(40);
+		check(darkness() > 0, "the body's own view is dark first");
+		haunt();
+		check(ghosts() > 0 && context.computeOnClient(mc -> FrameProbe.sounds.contains(CURSE)), "the ghost comes to the body's own view first");
+		context.runOnClient(mc -> mc.particleEngine.clearParticles());
+		turnOn();
+		check(darkness() == 0, "a film is not dark, was " + darkness());
+		haunt();
+		check(ghosts() == 0 && context.computeOnClient(mc -> !FrameProbe.sounds.contains(CURSE)), "no ghost in a film");
+	}
+
+	/** What an elder guardian does to all that are near. */
+	private void haunt() {
+		context.runOnClient(mc -> FrameProbe.sounds.clear());
+		world.getServer().runOnServer(server -> server.getPlayerList().broadcastAll(new ClientboundGameEventPacket(ClientboundGameEventPacket.GUARDIAN_ELDER_EFFECT, 1)));
+		context.waitTicks(3);
+	}
+
+	private int ghosts() {
+		return context.computeOnClient(mc -> Integer.parseInt(mc.particleEngine.countParticles().replaceAll(".*\\D(?=\\d+$)", "")));
+	}
+
+	private float darkness() {
+		//? if >=26
+		return context.computeOnClient(mc -> mc.gameRenderer.gameRenderState().lightmapRenderState.darknessEffectScale + mc.options.gamma().get().floatValue() - mc.gameRenderer.gameRenderState().lightmapRenderState.brightness);
+		//? if <26
+		//return context.computeOnClient(mc -> FrameProbe.light.get(4) + mc.options.gamma().get().floatValue() - FrameProbe.light.get(6));
+	}
+
 	private void glowOutlinesStayOn() {
 		turnOn();
 		context.runOnClient(mc -> {
@@ -239,6 +278,26 @@ public class CameraClientTests implements FabricClientGameTest {
 			mc.setCameraEntity(mc.player);
 		});
 		world.getServer().runCommand("kill @e[type=armor_stand]");
+	}
+
+	/** Minecraft draws less and less for who does nothing, but the director films on its own. */
+	private void noInputDoesNotSlowThePicture() {
+		context.runOnClient(mc -> mc.options.inactivityFpsLimit().set(InactivityFpsLimit.AFK));
+		turnOn();
+		int limit = context.computeOnClient(mc -> mc.options.framerateLimit().get());
+		for (int minutes : new int[] {2, 11}) {
+			context.runOnClient(mc -> {
+				((LastInputAccess) mc.getFramerateLimitTracker()).setLatestInputTime(Util.getMillis() - minutes * 60_000L);
+				int now = mc.getFramerateLimitTracker().getFramerateLimit();
+				check(now == limit, limit + " pictures a second after " + minutes + " minutes, was " + now);
+			});
+		}
+		context.runOnClient(mc -> {
+			CameraRig.get().turnOff();
+			check(mc.getFramerateLimitTracker().getFramerateLimit() == 10, "as Minecraft does without the camera");
+			mc.getFramerateLimitTracker().onInputReceived();
+			mc.options.inactivityFpsLimit().set(InactivityFpsLimit.MINIMIZED);
+		});
 	}
 
 	private void offIsVanilla() {

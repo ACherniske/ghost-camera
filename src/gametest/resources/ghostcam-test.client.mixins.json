@@ -6,19 +6,22 @@
 		"BodyBefore263Access",
 		"ChatAccess",
 		"ClipboardMixin",
-		"GuiTextProbeMixin",
 		"FireProbeMixin",
 		"FovBefore261Access",
+		"GuiTextProbeMixin",
 		"HandsProbeMixin",
 		"HudProbeMixin",
+		"LastInputAccess",
 		"LeavingBefore263Mixin",
 		"LevelBefore261Access",
 		"LevelExtractorProbeMixin",
 		"LightBefore261ProbeMixin",
+		"MinecraftServerMixin",
 		"PacketProbeMixin",
 		"RendererBefore263ProbeMixin",
 		"SightBefore261ProbeMixin",
-		"SoundManagerProbeMixin"
+		"SoundManagerProbeMixin",
+		"UtilMixin"
 	],
 	"injectors": {
 		"defaultRequire": 1

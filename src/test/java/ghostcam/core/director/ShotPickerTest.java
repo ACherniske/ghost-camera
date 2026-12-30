@@ -783,11 +783,16 @@ class ShotPickerTest {
 
 	@Test
 	void huntersAreNearLookAndCome() {
-		assertTrue(Danger.hunts(16, 0.7, false, 0.1));
-		assertFalse(Danger.hunts(16.1, 1, true, 5));
-		assertFalse(Danger.hunts(5, 0.69, true, 5));
-		assertFalse(Danger.hunts(5, 1, false, 0));
-		assertTrue(Danger.hunts(5, 1, true, -1), "a slow attacker falls behind and is still after it");
+		assertTrue(Danger.hunts(16, 0.7, false, false, 0.1));
+		assertFalse(Danger.hunts(16.1, 1, true, false, 5));
+		assertFalse(Danger.hunts(5, 0.69, true, false, 5));
+		assertFalse(Danger.hunts(5, 1, false, false, 0));
+		assertTrue(Danger.hunts(40, 0.7, false, true, -1), "a ghast that is about to shoot");
+		assertFalse(Danger.hunts(49, 1, false, true, 0));
+		assertFalse(Danger.hunts(9, 0.69, false, true, 0), "it attacks somebody else");
+		assertFalse(Danger.hunts(5, -0.1, false, true, 0), "it attacks somebody behind it");
+		assertTrue(Danger.hunts(8, 0.1, false, true, 0), "an angry bee that flies in curves");
+		assertTrue(Danger.hunts(5, 1, true, false, -1), "a slow attacker falls behind and is still after it");
 	}
 
 	@Test

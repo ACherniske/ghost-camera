@@ -307,7 +307,7 @@ public final class Follow {
 		Pos from = minus(plus(current.pos(), moved), next.pos());
 		if (flight == null) {
 			flight = from;
-			flightSpeed = wasOff == null || wasFor <= 0 ? NONE : new Pos((was.x() - wasOff.x()) / wasFor, (was.y() - wasOff.y()) / wasFor, (was.z() - wasOff.z()) / wasFor);
+			flightSpeed = wasOff == null || wasFor <= 0 ? NONE : slower(new Pos((was.x() - wasOff.x()) / wasFor, (was.y() - wasOff.y()) / wasFor, (was.z() - wasOff.z()) / wasFor));
 		} else if (distance(flight, from) > RUSHES * seconds) {
 			// Now it is another place again.
 			flight = from;
@@ -318,9 +318,22 @@ public final class Follow {
 		Pos off = new Pos((flight.x() + part.x()) * left, (flight.y() + part.y()) * left, (flight.z() + part.z()) * left);
 		Pos at = plus(next.pos(), off);
 		boolean far = distance(way, NONE) > 2 * HOPS;
-		if (distance(off, NONE) < SAME || sight.clearDistance(current.pos(), next.pos()) < distance(way, NONE) - SAME || far && past(current.pos(), next.pos(), eyes) < HEAD) {
+		boolean arrives = distance(off, NONE) < SAME;
+		boolean blocked = !free(current.pos(), next.pos(), sight) || far && past(current.pos(), next.pos(), eyes) < HEAD;
+		if (arrives && !blocked) {
+			// However far that is: somebody who falls gets blocks further between two pictures.
 			flight = null;
-			Pos on = distance(off, NONE) >= SAME ? onTheWay(current.pos(), eyes, (RUSHES + distance(moved, NONE) / Math.max(seconds, 1e-6)) * seconds, sight) : null;
+			hopeless = 0;
+			return next;
+		}
+		if (!blocked && !free(current.pos(), at, sight)) {
+			// The curve it flies cuts an edge, as of a floor, and inside that it would see no way on: it goes straight.
+			at = along(current.pos(), next.pos(), Math.clamp(1 - distance(off, NONE) / distance(way, NONE), 0, 1));
+			off = minus(at, next.pos());
+		}
+		if (blocked) {
+			flight = null;
+			Pos on = !arrives ? onTheWay(current.pos(), eyes, (RUSHES + distance(moved, NONE) / Math.max(seconds, 1e-6)) * seconds, sight) : null;
 			if (on != null) {
 				hopeless = 0;
 				// The wall it goes round is none beside its place.
@@ -355,6 +368,12 @@ public final class Follow {
 			before = on;
 		}
 		return null;
+	}
+
+	/** Two pictures at almost the same moment would make it a thousand blocks a second. */
+	private static Pos slower(Pos speed) {
+		double fast = distance(speed, NONE);
+		return fast <= RUSHES ? speed : along(NONE, speed, RUSHES / fast);
 	}
 
 	private static boolean free(Pos from, Pos to, Sight sight) {
@@ -546,9 +565,10 @@ public final class Follow {
 		double leaves = 0;
 		double rises = 0;
 		if (wasOff != null && wasFor > 0) {
-			turns = Math.IEEEremainder(way - Math.atan2(wasOff.z(), wasOff.x()), 2 * Math.PI) / wasFor;
-			leaves = (away - Math.hypot(wasOff.x(), wasOff.z())) / wasFor;
-			rises = (from.y() - wasOff.y()) / wasFor;
+			double fastest = RUSHES / Math.max(away, 1);
+			turns = Math.clamp(Math.IEEEremainder(way - Math.atan2(wasOff.z(), wasOff.x()), 2 * Math.PI) / wasFor, -fastest, fastest);
+			leaves = Math.clamp((away - Math.hypot(wasOff.x(), wasOff.z())) / wasFor, -RUSHES, RUSHES);
+			rises = Math.clamp((from.y() - wasOff.y()) / wasFor, -RUSHES, RUSHES);
 		}
 		if (Math.abs(round) > Math.PI / 2 && turns * round > 0 && Math.abs(turns) > 1) {
 			// It is already on the way round the other side.

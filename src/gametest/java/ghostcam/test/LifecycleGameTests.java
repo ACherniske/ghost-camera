@@ -27,7 +27,9 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.OptionalInt;
 import java.util.Set;
+import java.util.concurrent.CompletableFuture;
 import net.fabricmc.fabric.api.gametest.v1.GameTest;
+import net.fabricmc.fabric.api.networking.v1.ServerPlayConnectionEvents;
 import net.fabricmc.loader.api.FabricLoader;
 import net.minecraft.core.BlockPos;
 import net.minecraft.gametest.framework.GameTestHelper;
@@ -38,6 +40,7 @@ import net.minecraft.network.protocol.Packet;
 import net.minecraft.network.protocol.game.ClientboundSetChunkCacheCenterPacket;
 import net.minecraft.network.protocol.game.ClientboundSetChunkCacheRadiusPacket;
 import net.minecraft.network.protocol.game.ServerboundPlayerLoadedPacket;
+import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ChunkTrackingView;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
@@ -449,6 +452,32 @@ public class LifecycleGameTests {
 					helper.assertValueEqual(sessions.activeCount(), before - 1, "sessions after the disconnect");
 					helper.assertValueEqual(revoked(player), List.of(), "nothing is sent to a player who left");
 				})
+				.thenSucceed();
+	}
+
+	/**
+	 * The disconnect mostly comes on a network thread. A server that stops runs whatever it is given there at once,
+	 * beside its own thread, and may then wait for the end of it forever.
+	 */
+	@GameTest
+	public void disconnectGivesTheServerNoTask(GameTestHelper helper) {
+		GhostSessions sessions = GhostTestKit.sessions(helper);
+		Zone zone = GhostTestKit.zoneOverTest(helper, new Access.Everyone());
+		ServerPlayer player = viewerFor(helper, zone);
+		MinecraftServer server = helper.getLevel().getServer();
+		ghosting(helper, sessions, player, zone)
+				.thenExecute(() -> {
+					int least = Integer.MAX_VALUE;
+					for (int i = 0; i < 5; i++) {
+						// Others may give it something at the same time, but not every time.
+						int before = server.getPendingTasksCount();
+						CompletableFuture.runAsync(() -> ServerPlayConnectionEvents.DISCONNECT.invoker().onPlayDisconnect(player.connection, server)).join();
+						least = Math.min(least, server.getPendingTasksCount() - before);
+					}
+					helper.assertValueEqual(least, 0, "tasks for the server");
+				})
+				.thenIdle(1)
+				.thenExecute(() -> helper.assertTrue(GhostSessions.sessionFor(player).isEmpty(), "the session has ended"))
 				.thenSucceed();
 	}
 }

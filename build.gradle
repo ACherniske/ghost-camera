@@ -1,3 +1,5 @@
+import java.time.Duration
+
 // Minecraft 1 still comes with obfuscated names, which the older kind of Loom turns into the ones used here.
 def obfuscated = stonecutter.eval(stonecutter.current.version, "<26")
 apply plugin: obfuscated ? 'net.fabricmc.fabric-loom-remap' : 'net.fabricmc.fabric-loom'
@@ -201,11 +203,31 @@ fabricApi {
 	}
 }
 
+sourceSets {
+	jointest {
+		compileClasspath += sourceSets.gametest.compileClasspath + sourceSets.gametest.output
+	}
+}
+
+configurations {
+	packagedMods
+	packagedGameTestApi
+}
+
 if (obfuscated) {
 	// It waits for each packet to arrive, but those to the players of the tests never do. Off by default since 26.1.
 	loom.runs.matching { it.name == "clientGameTest" }.configureEach {
 		vmArg "-Dfabric.client.gametest.disableNetworkSynchronizer=true"
 	}
+}
+
+// How many times as fast the game's clock goes in the client game tests. The machines of GitHub only just keep up with one.
+def testSpeed = "-Dghostcam.testSpeed=" + (findProperty("testSpeed") ?: (System.getenv("CI") ? 1 : 3))
+// Whether every block, mob and so on is tried, not only some of each.
+def sweepAll = "-Dghostcam.sweepAll=" + hasProperty("sweepAll")
+loom.runs.matching { it.name == "clientGameTest" }.configureEach {
+	vmArg testSpeed
+	vmArg sweepAll
 }
 
 // Write a JUnit-style report of the game tests (uploaded by CI).
@@ -242,6 +264,10 @@ dependencies {
 	if (project.hasProperty("with_sodium")) {
 		add mod("localRuntime"), "maven.modrinth:sodium:${project.sodium_version}"
 	}
+
+	packagedMods("net.fabricmc.fabric-api:fabric-api:${project.fabric_api_version}") { transitive = false }
+	packagedMods(fabricApi.module("fabric-client-gametest-api-v1", project.fabric_api_version)) { transitive = false }
+	packagedGameTestApi(fabricApi.module("fabric-gametest-api-v1", project.fabric_api_version)) { transitive = false }
 
 	testImplementation "org.junit.jupiter:junit-jupiter:${project.junit_version}"
 	testRuntimeOnly "org.junit.platform:junit-platform-launcher"
@@ -305,4 +331,148 @@ jar {
 	from(rootProject.file("LICENSE")) {
 		rename { "${it}_$projectName"}
 	}
+}
+
+// The same tests with the jar as players get it, in a game without the development tools.
+// Names that are not translated for Minecraft 1 only go wrong there.
+def packagedTestJar = { String name ->
+	def plain = tasks.register(name + "Jar", Jar) {
+		from sourceSets.named(name).map { it.output }
+		archiveClassifier = name
+		destinationDirectory = layout.buildDirectory.dir("packaged")
+	}
+	if (!obfuscated) {
+		return plain
+	}
+	return tasks.register("remap" + name.capitalize() + "Jar", net.fabricmc.loom.task.RemapJarTask) {
+		inputFile = plain.flatMap { it.archiveFile }
+		classpath.from sourceSets.named(name).map { it.compileClasspath }
+		archiveClassifier = name + "-remapped"
+		destinationDirectory = layout.buildDirectory.dir("packaged")
+		addNestedDependencies = false
+	}
+}
+def packagedTests = packagedTestJar("gametest")
+// -PmodJar=<file> takes another jar, such as a released one.
+def packagedJar = project.hasProperty("modJar") ? rootProject.file(project.property("modJar"))
+		: tasks.named(obfuscated ? "remapJar" : "jar").flatMap { it.archiveFile }
+
+def packagedClientArgs = ["-Dfabric.client.gametest"]
+if (obfuscated) {
+	packagedClientArgs += "-Dfabric.client.gametest.disableNetworkSynchronizer=true"
+} else {
+	packagedClientArgs += "--enable-native-access=ALL-UNNAMED"
+}
+// Those that Minecraft's own launcher gives; 26.3 crashes without the first.
+if (stonecutter.eval(stonecutter.current.version, ">=26.3")) {
+	packagedClientArgs += ["-XX:StackShadowPages=32", "--add-exports", "java.base/jdk.internal.misc=ALL-UNNAMED"]
+} else if (!obfuscated) {
+	packagedClientArgs += "--sun-misc-unsafe-memory-access=allow"
+}
+
+tasks.register("runPackagedClientGameTest", net.fabricmc.loom.task.prod.ClientProductionRunTask) {
+	mods.setFrom(packagedJar, configurations.packagedMods, packagedTests.flatMap { it.archiveFile })
+	runDir = layout.buildDirectory.dir("run/packagedClient")
+	jvmArgs.addAll(packagedClientArgs + testSpeed + sweepAll)
+}
+
+def gameTestApi = configurations.packagedGameTestApi
+if (obfuscated) {
+	// Fabric's module for Minecraft 1 has the name of Rotation.NONE translated, which enums do not follow, and does not start with it.
+	def original = gameTestApi
+	gameTestApi = tasks.register("fixGameTestApi") {
+		def fixed = layout.buildDirectory.file("packaged/fabric-gametest-api-fixed.jar")
+		inputs.files original
+		outputs.file fixed
+		doLast {
+			new java.util.zip.ZipFile(original.singleFile).withCloseable { zip ->
+				new java.util.zip.ZipOutputStream(fixed.get().asFile.newOutputStream()).withCloseable { out ->
+					// Without the signatures, which no longer fit.
+					zip.entries().findAll { !it.name.startsWith("META-INF/") }.each { entry ->
+						byte[] bytes = zip.getInputStream(entry).bytes
+						if (entry.name == "net/fabricmc/fabric/api/gametest/v1/GameTest.class") {
+							bytes = new String(bytes, "ISO-8859-1").replace("\0\13field_11467", "\0\4NONE").getBytes("ISO-8859-1")
+						}
+						out.putNextEntry(new java.util.zip.ZipEntry(entry.name))
+						out.write(bytes)
+					}
+				}
+			}
+		}
+	}
+}
+
+tasks.register("runPackagedGameTest", net.fabricmc.loom.task.prod.ServerProductionRunTask) {
+	mods.setFrom(packagedJar, configurations.packagedMods, gameTestApi, packagedTests.flatMap { it.archiveFile })
+	runDir = layout.buildDirectory.dir("run/packagedServer")
+	installerVersion = "2.0.1"
+	jvmArgs.addAll("-Dfabric-api.gametest", "-Dfabric-api.gametest.report-file=${layout.buildDirectory.file("packaged-game-test-report.xml").get().asFile.absolutePath}")
+	doFirst {
+		// Accepted by the author, see configureTests.
+		def dir = runDir.get().asFile
+		dir.mkdirs()
+		new File(dir, "eula.txt").text = "eula=true\n"
+	}
+}
+
+// A dedicated server, a player without the mod, and a camera with it on a bad connection: three programs at once.
+// -PserverJar=<file> gives the server another jar than the camera has.
+def joinTests = packagedTestJar("jointest")
+def joinPort = findProperty("joinPort") ?: "25701"
+def joinServer = tasks.register("joinServer", net.fabricmc.loom.task.prod.ServerProductionRunTask) {
+	mods.setFrom(project.hasProperty("serverJar") ? rootProject.file(project.property("serverJar")) : packagedJar,
+			configurations.packagedMods.filter { !it.name.contains("gametest") })
+	runDir = layout.buildDirectory.dir("run/joinServer")
+	installerVersion = "2.0.1"
+	programArgs.add("nogui")
+	def dir = runDir.get().asFile
+	doFirst {
+		new File(dir, "world").deleteDir()
+		dir.mkdirs()
+		// Accepted by the author, see configureTests.
+		new File(dir, "eula.txt").text = "eula=true\n"
+		new File(dir, "server.properties").text = """\
+				online-mode=false
+				enforce-secure-profile=false
+				server-ip=127.0.0.1
+				server-port=${joinPort}
+				level-type=minecraft\\:flat
+				generate-structures=false
+				difficulty=peaceful
+				spawn-protection=0
+				""".stripIndent()
+		// Without Mojang's names, who a player is comes from the name.
+		def id = { String name -> UUID.nameUUIDFromBytes(("OfflinePlayer:" + name).getBytes("UTF-8")) }
+		new File(dir, "whitelist.json").text = """[{"uuid": "${id("Camera")}", "name": "Camera"}, {"uuid": "${id("Actor")}", "name": "Actor"}]"""
+		new File(dir, "ops.json").text = """[{"uuid": "${id("Camera")}", "name": "Camera", "level": 4, "bypassesPlayerLimit": false}]"""
+	}
+}
+def joinClient = { String name, boolean camera ->
+	tasks.register("join" + name, net.fabricmc.loom.task.prod.ClientProductionRunTask) {
+		mods.setFrom(configurations.packagedMods, joinTests.flatMap { it.archiveFile })
+		if (camera) {
+			mods.from(packagedJar, packagedTests.flatMap { it.archiveFile })
+		}
+		runDir = layout.buildDirectory.dir("run/join" + name)
+		programArgs.addAll("--username", name)
+		// Both start at the same moment, and one would find the libraries half unpacked by the other.
+		jvmArgs.add("-Dorg.lwjgl.system.SharedLibraryExtractPath=" + layout.buildDirectory.dir("run/natives" + name).get().asFile.absolutePath)
+		jvmArgs.addAll(packagedClientArgs + ["-Dfabric.client.gametest.modid=ghostcam-jointest",
+				"-Dghostcam.join.port=" + joinPort, "-Dghostcam.join.camera=" + camera])
+	}
+}
+def joinPrograms = [joinServer, joinClient("Actor", false), joinClient("Camera", true)]
+joinPrograms.each { program ->
+	program.configure {
+		// None may still be there when the others have ended.
+		timeout = Duration.ofMinutes(10)
+	}
+}
+tasks.register("runJoinTest") {
+	dependsOn joinPrograms
+}
+
+// A test that ran before still has to run again.
+tasks.withType(net.fabricmc.loom.task.prod.AbstractProductionRunTask).configureEach {
+	outputs.upToDateWhen { false }
 }

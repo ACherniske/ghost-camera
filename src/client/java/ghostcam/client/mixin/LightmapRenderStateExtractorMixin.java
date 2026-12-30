@@ -20,12 +20,12 @@ import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.ModifyArg;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
-/** In first person darkness and night vision are the followed player's. The director lifts dark places a little. */
+/** In first person darkness and night vision are the followed player's. In other shots no darkness, as a warden near the body gives it, comes into the picture. The director lifts dark places a little. */
 @Mixin(LightmapRenderStateExtractor.class)
 abstract class LightmapRenderStateExtractorMixin {
 	@WrapOperation(method = {"extract", "updateLightTexture"}, at = @At(value = "INVOKE", target = "Lnet/minecraft/client/player/LocalPlayer;getEffectBlendFactor(Lnet/minecraft/core/Holder;F)F"))
 	private float ghostcam$darknessOfTheTarget(LocalPlayer body, Holder<MobEffect> effect, float partialTicks, Operation<Float> original) {
-		return CameraRig.get().sight().map(e -> e.getEffectBlendFactor(effect, partialTicks)).orElseGet(() -> original.call(body, effect, partialTicks));
+		return CameraRig.get().sight().map(e -> e.getEffectBlendFactor(effect, partialTicks)).orElseGet(() -> CameraRig.get().active() ? 0 : original.call(body, effect, partialTicks));
 	}
 
 	@WrapOperation(method = {"extract", "updateLightTexture"}, at = @At(value = "INVOKE", target = "Lnet/minecraft/client/player/LocalPlayer;hasEffect(Lnet/minecraft/core/Holder;)Z"))
