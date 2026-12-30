@@ -22,7 +22,7 @@
 Ghost Camera is made for filming runs in minigame maps. Your body stays where it is and is never moved by the camera.
 
 > [!NOTE]
-> 0.1.0 is a first test release. It has been played most on Minecraft 26.3; the other versions have only had automated tests so far.
+> 0.1.1 is a test release. It has been played most on Minecraft 26.3; the other versions have only had automated tests so far.
 
 ## The director
 
@@ -52,7 +52,7 @@ With the mod on the server, the camera can go to a zone from any distance in the
 
 You need Minecraft 1.21.11, 26.1, 26.2, 26.3 or 26.4, [Fabric Loader](https://fabricmc.net/use/) 0.20.1 or newer, [Fabric API](https://modrinth.com/mod/fabric-api) and the Java your Minecraft uses (21 for 1.21.11, 25 for the others). It can't run together with Freecam.
 
-1. Download the jar for your Minecraft from [Releases](https://github.com/ACherniske/ghost-camera/releases). The end of its name is the version, as in `ghostcam-0.1.0+26.3.jar`. The one for `26.1.2` is for all of 26.1, and `26.4.1` for all of 26.4.
+1. Download the jar for your Minecraft from [Releases](https://github.com/ACherniske/ghost-camera/releases). The end of its name is the version, as in `ghostcam-0.1.1+26.3.jar`. The one for `26.1.2` is for all of 26.1, and `26.4.1` for all of 26.4.
 2. Put it in your `mods` folder, together with Fabric API.
 3. Put it on the server too, if you can:
 
