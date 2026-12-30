@@ -34,8 +34,10 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.OptionalInt;
+import java.util.Queue;
 import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.function.Consumer;
 import java.util.function.Supplier;
 import java.util.stream.IntStream;
@@ -74,6 +76,8 @@ public final class GhostSessions {
 	private volatile PayloadSink sink;
 	private final Map<UUID, Pending> pending = new LinkedHashMap<>();
 	private final Map<UUID, GhostSession> sessions = new HashMap<>();
+	/** Whose connection has closed since the last tick; filled by network threads. */
+	private final Queue<ServerPlayer> left = new ConcurrentLinkedQueue<>();
 	/** The last reason sent to each player, so a repeated deny is not sent again. */
 	private final Map<UUID, LastReason> lastReason = new HashMap<>();
 
@@ -248,6 +252,9 @@ public final class GhostSessions {
 	}
 
 	public void tick(MinecraftServer server) {
+		for (ServerPlayer gone = left.poll(); gone != null; gone = left.poll()) {
+			drop(gone);
+		}
 		for (GhostSession s : List.copyOf(sessions.values())) {
 			ServerPlayer player = s.player();
 			if (server.getPlayerList().getPlayer(player.getUUID()) != player) {
@@ -437,6 +444,18 @@ public final class GhostSessions {
 	/** One change to a zone, asked for by a client. */
 	public void edit(ServerPlayer player, ZoneEditPayload payload) {
 		editing.edit(player, payload);
+	}
+
+	/**
+	 * A connection has closed, which is mostly told on a network thread. That may not give the server a task: one that
+	 * stops would run it at once, beside its own thread, and lose count of what it still has to do.
+	 */
+	void disconnected(MinecraftServer server, ServerPlayer player) {
+		if (server.isSameThread()) {
+			drop(player);
+		} else {
+			left.add(player);
+		}
 	}
 
 	/** Forgets a player who left; nothing is sent. */

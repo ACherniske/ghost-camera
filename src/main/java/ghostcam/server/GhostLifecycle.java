@@ -18,9 +18,8 @@ public final class GhostLifecycle {
 
 	public static void register() {
 		ServerPlayConnectionEvents.JOIN.register((listener, sender, server) -> ZoneBroadcast.sendTo(listener.player));
-		// Fired when the connection closes, usually on a network thread; execute runs at once on the server thread.
 		ServerPlayConnectionEvents.DISCONNECT.register((listener, server) ->
-				server.execute(() -> GhostSessions.running(server).ifPresent(s -> s.drop(listener.player))));
+				GhostSessions.running(server).ifPresent(s -> s.disconnected(server, listener.player)));
 		ServerLivingEntityEvents.AFTER_DEATH.register((entity, source) ->
 				forPlayer(entity, player -> GhostSessions.get(player.level().getServer()).end(player, "death")));
 		// Before the level-change event, which a respawn into another dimension also fires.
